@@ -1,0 +1,10 @@
+{
+  "name": "portfolio",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "stamp": "node tools/stamp.mjs",
+    "test": "node tools/stamp.mjs --check && node --test test/unit.test.mjs",
+    "test:offline": "node test/offline.mjs"
+  }
+}
