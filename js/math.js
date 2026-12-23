@@ -30,6 +30,8 @@ export function totals(items, quotes) {
 const usd = (n, digits) => n.toLocaleString('en-US', {style: 'currency', currency: 'USD', minimumFractionDigits: 2, maximumFractionDigits: digits});
 export const money = n => usd(n, 2);
 export const price = n => usd(n, Math.abs(n) < 1 ? 6 : 2);
+// For chart labels, where cents on a large number only take up room.
+export const rough = n => Math.abs(n) >= 1000 ? n.toLocaleString('en-US', {style: 'currency', currency: 'USD', maximumFractionDigits: 0}) : price(n);
 const signed = (n, text) => (n > 0 ? '+' : n < 0 ? '\u2212' : '') + text;
 // Decide the sign after rounding, so a hair below zero does not show as "-$0.00".
 const settle = (n, digits) => +n.toFixed(digits) || 0;
@@ -41,4 +43,39 @@ export function when(ms, now = Date.now()) {
   const d = new Date(ms), today = new Date(now).toDateString() === d.toDateString();
   const time = d.toLocaleTimeString([], {hour: 'numeric', minute: '2-digit'});
   return today ? time : `${d.toLocaleDateString([], {month: 'short', day: 'numeric'})}, ${time}`;
+}
+
+// ---- series for charts ----
+const DAY = 86_400_000;
+const dayOf = (type, ms) => type === 'crypto' ? Math.floor(ms / DAY) * DAY : Date.parse(new Date(ms).toLocaleDateString('en-CA', {timeZone: 'America/New_York'}));
+
+// Saved daily closes with the latest price as the final point. Null when there is nothing worth drawing.
+export function series(item, history, quote) {
+  let points = history?.points ?? [];
+  if (points.length && quote) {
+    const today = dayOf(item.type, quote.at);
+    if (today >= points.at(-1)[0]) points = [...points.filter(p => p[0] < today), [today, quote.price]];
+  }
+  return points.length > 1 ? points : null;
+}
+
+// What today's holdings would have been worth on each past day. A day with no trading uses the price before it.
+export function holdingsSeries(items, history, quotes) {
+  const held = items.filter(isHeld).map(i => ({shares: i.shares, points: series(i, history[i.id], quotes[i.id])}));
+  if (!held.length || held.some(h => !h.points)) return null;
+  const from = Math.max(...held.map(h => h.points[0][0]));
+  const days = [...new Set(held.flatMap(h => h.points.map(p => p[0])))].filter(d => d >= from).sort((a, b) => a - b);
+  const at = held.map(() => 0);
+  const sums = days.map(d => [d, held.reduce((sum, h, n) => {
+    while (at[n] + 1 < h.points.length && h.points[at[n] + 1][0] <= d) at[n]++;
+    return sum + h.shares * h.points[at[n]][1];
+  }, 0)]);
+  return sums.length > 1 ? sums : null;
+}
+
+export function sorted(items, quotes, how) {
+  const move = i => { const q = quotes[i.id]; return q?.prev ? Math.abs(q.price / q.prev - 1) : -1; };
+  if (how === 'move') return [...items].sort((a, b) => move(b) - move(a));
+  if (how === 'name') return [...items].sort((a, b) => a.symbol.localeCompare(b.symbol));
+  return items;
 }

@@ -1,11 +1,11 @@
 // Keeps prices current: at launch, the moment a connection returns, on reopening the app, and every minute while it is open.
 // Saved prices are only ever replaced by newer ones. A failed refresh leaves them as they were.
-const EVERY = 60_000, TIMEOUT = 10_000, AT_ONCE = 6;
+const EVERY = 60_000, AT_ONCE = 6;
 const PER_PASS = 50; // Finnhub allows 60 a minute. A longer list takes turns, oldest price first.
 const RETRY = [1_000, 2_000, 4_000, 8_000, 15_000, 30_000, 60_000];
 
 // status: updating | live | offline | unreachable
-export function createSync({store, getQuote, isOnline, isVisible, onChange, now = Date.now}) {
+export function createSync({store, getQuote, isOnline, isVisible, onChange, onLive = () => {}, now = Date.now}) {
   const sync = {status: isOnline() ? 'updating' : 'offline', problems: {}, refresh, wake, offline};
   let run = null, timer = null, failures = 0;
 
@@ -42,9 +42,8 @@ export function createSync({store, getQuote, isOnline, isVisible, onChange, now 
       while (queue.length && run === mine) {
         const item = queue.shift();
         if (limited && item.type === 'stock') continue;
-        const signal = AbortSignal.any ? AbortSignal.any([mine.signal, AbortSignal.timeout(TIMEOUT)]) : timed(mine.signal);
         try {
-          const quote = await getQuote(item, {key, signal});
+          const quote = await getQuote(item, {key, signal: mine.signal});
           if (run !== mine) return;
           reached = saved = true;
           delete sync.problems[item.id];
@@ -68,12 +67,7 @@ export function createSync({store, getQuote, isOnline, isVisible, onChange, now 
     if (failed) later(RETRY[Math.min(failures++, RETRY.length - 1)]);
     else { failures = 0; later(EVERY); }
     onChange();
+    if (reached) onLive();
   }
   return sync;
-}
-
-function timed(outer) {
-  const c = new AbortController(), t = setTimeout(() => c.abort(), TIMEOUT);
-  outer.addEventListener('abort', () => { clearTimeout(t); c.abort(); }, {once: true});
-  return c.signal;
 }

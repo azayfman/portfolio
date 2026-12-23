@@ -1,10 +1,11 @@
 // Keeps the app itself on the device so it opens with no connection. Prices are not handled here: see js/store.js.
 // VERSION is a fingerprint of the files below. Run "node tools/stamp.mjs" after changing any of them,
 // or installed copies will stay on the old version.
-const VERSION = 'f80b11bcc6b1';
+const VERSION = '8b42b60c6513';
 const FILES = [
   'index.html', 'manifest.webmanifest', 'css/app.css',
   'js/app.js', 'js/store.js', 'js/providers.js', 'js/sync.js', 'js/math.js',
+  'js/chart.js', 'js/backfill.js',
   'icons/icon-192.png', 'icons/icon-512.png', 'icons/apple-touch-icon.png',
 ];
 // Other apps on this address have caches too, so only ever touch names with this prefix.

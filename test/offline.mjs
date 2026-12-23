@@ -2,11 +2,17 @@
 // Needs Playwright. SHOTS=<folder> also saves screenshots.
 import assert from 'node:assert/strict';
 import {createServer} from 'node:http';
-import {readFile} from 'node:fs/promises';
+import {cp, mkdtemp, readFile, rm, writeFile} from 'node:fs/promises';
+import {execFileSync} from 'node:child_process';
+import {tmpdir} from 'node:os';
+import {join} from 'node:path';
+import {fileURLToPath, pathToFileURL} from 'node:url';
 import {createRequire} from 'node:module';
 const {chromium} = createRequire(import.meta.url)('playwright');
 
-const root = new URL('../', import.meta.url), types = {html: 'text/html', js: 'text/javascript', css: 'text/css', png: 'image/png', webmanifest: 'application/manifest+json'};
+const root = pathToFileURL(await mkdtemp(join(tmpdir(), 'portfolio-')) + '/'); // a copy, so the update check can change it
+await cp(new URL('../', import.meta.url), root, {recursive: true, filter: path => !/\.git$|node_modules/.test(path)});
+const types = {html: 'text/html', js: 'text/javascript', css: 'text/css', png: 'image/png', webmanifest: 'application/manifest+json'};
 let served = 0;
 // Served from a subfolder, as GitHub Pages does.
 const server = createServer(async (req, res) => {
@@ -23,8 +29,20 @@ const context = await browser.newContext({viewport: {width: 393, height: 852}, d
 context.setDefaultTimeout(4000);
 let btc = 47000, calls = 0;
 const cors = {'access-control-allow-origin': '*'};
-await context.route('https://api.exchange.coinbase.com/**', r => { calls++; return r.fulfill({headers: cors, json: {open: '46000', high: '48000', low: '45000', last: String(btc)}}); });
-await context.route('https://finnhub.io/**', r => { calls++; return new URL(r.request().url()).searchParams.get('token') === 'good'
+const DAY = 86_400_000, days = n => Array.from({length: n}, (_, i) => Date.now() - i * DAY), wave = i => 1 + Math.sin(i / 19) / 12 - i / 1800;
+await context.route('https://api.exchange.coinbase.com/**', r => {
+  calls++;
+  const {pathname} = new URL(r.request().url());
+  if (pathname === '/products') return r.fulfill({headers: cors, json: ['BTC', 'SOL'].map(c => ({base_currency: c, quote_currency: 'USD', status: 'online'}))});
+  if (pathname === '/currencies') return r.fulfill({headers: cors, json: [{id: 'BTC', name: 'Bitcoin'}, {id: 'SOL', name: 'Solana'}]});
+  if (pathname.endsWith('/candles')) return r.fulfill({headers: cors, json: days(290).map((t, i) => [Math.floor(t / DAY) * 86400, 0, 0, 0, 47000 * wave(i)])});
+  return r.fulfill({headers: cors, json: {open: '46000', high: '48000', low: '45000', last: String(btc)}});
+});
+await context.route('https://api.twelvedata.com/**', r => { calls++; return r.fulfill({headers: cors, json: new URL(r.request().url()).searchParams.get('apikey') === 'charts'
+  ? {values: days(253).map((t, i) => ({datetime: new Date(t).toISOString().slice(0, 10), close: String(505 * wave(i + 9))}))} : {status: 'error', code: 401}}); });
+await context.route('https://finnhub.io/**', r => { calls++; const u = new URL(r.request().url());
+  if (u.pathname.endsWith('/search')) return r.fulfill({headers: cors, json: {result: [{symbol: 'VOO', description: 'VANGUARD S&P 500 ETF'}]}});
+  return u.searchParams.get('token') === 'good'
   ? r.fulfill({headers: cors, json: {c: 500, pc: 505, o: 504, h: 506, l: 499, t: 1700000000}}) : r.fulfill({status: 401, headers: cors, json: {error: 'Invalid API key.'}}); });
 let page = await context.newPage();
 const errors = [];
@@ -41,21 +59,29 @@ await shot('1-first-open');
 
 await page.getByRole('button', {name: 'Add the key'}).click();
 await page.getByLabel('Finnhub key').fill('bad');
-await page.getByRole('button', {name: 'Save key'}).click();
+await page.getByRole('button', {name: 'Save key'}).first().click();
 await see('Finnhub refused this key');
 await page.getByLabel('Finnhub key').fill('good');
-await page.getByRole('button', {name: 'Save key'}).click();
+await page.getByRole('button', {name: 'Save key'}).first().click();
 await see('Saved. Stock prices are working.');
+await page.getByLabel('Twelve Data key').fill('wrong');
+await page.getByRole('button', {name: 'Save key'}).last().click();
+await see('Twelve Data refused this key');
+await page.getByLabel('Twelve Data key').fill('charts');
+await page.getByRole('button', {name: 'Save key'}).last().click();
+await see('Saved. Charts load');
 await shot('2-settings');
 
 await page.getByRole('button', {name: 'Portfolio', exact: true}).click();
 await page.getByRole('button', {name: 'Add a holding'}).click();
 await page.getByRole('radio', {name: 'Crypto'}).check();
-await page.getByLabel('Symbol').fill('btc');
+await page.locator('#symbol').fill('bitco');
+await page.getByRole('button', {name: 'BTC Bitcoin'}).click();
 await page.locator('#sheet .primary').click();
 await see('BTC is already on your list');
 await page.getByRole('radio', {name: 'Stock or ETF'}).check();
-await page.getByLabel('Symbol').fill('voo');
+await page.locator('#symbol').fill('vanguard');
+await page.getByRole('button', {name: /^VOO/}).click();
 await page.getByLabel('Amount you own').fill('10');
 await page.getByLabel('Average cost').fill('400');
 await shot('3-add');
@@ -64,12 +90,46 @@ await see('$5,000.00');
 await page.getByRole('button', {name: 'Watchlist'}).click();
 await page.getByRole('button', {name: /^BTC/}).click();
 await page.getByLabel('Amount you own').fill('0.5');
+await page.locator('#sheet .plot svg').waitFor();
 await shot('4-detail');
 await page.getByRole('button', {name: 'Save', exact: true}).click();
 await page.getByRole('button', {name: 'Portfolio', exact: true}).click();
 await see('$28,500.00');
 await see('+$1,000.00 (+25.00%)');
+await page.locator('#view .plot svg').waitFor();
 await shot('5-portfolio');
+const plot = await page.locator('#view .plot').boundingBox();
+await page.mouse.move(plot.x + plot.width / 2, plot.y + 50);
+await page.waitForTimeout(100);
+assert.match(await page.locator('.readout').textContent(), /\d{4}: \$[\d,.]+ /);
+await shot('5b-reading');
+await page.mouse.move(5, 5);
+await page.getByRole('button', {name: 'Hide amounts'}).click();
+assert.ok(!/\$\d/.test(await page.locator('#view').innerText()), 'hidden amounts must not leak');
+await shot('5c-hidden');
+await page.getByRole('button', {name: 'Show amounts'}).click();
+
+// A backup restores what was removed.
+await page.getByRole('button', {name: 'Settings'}).click();
+await page.evaluate(() => { navigator.canShare = () => false; });
+const [download] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', {name: 'Save a backup'}).click()]);
+const backup = await download.path();
+page.on('dialog', d => d.accept());
+await page.getByRole('button', {name: 'Watchlist'}).click();
+await page.getByRole('button', {name: /^VOO/}).click();
+await page.getByRole('button', {name: 'Remove VOO'}).click();
+await page.getByRole('button', {name: /^VOO/}).waitFor({state: 'detached'});
+await page.getByRole('button', {name: 'Settings'}).click();
+await page.locator('input[type=file]').setInputFiles({name: 'x.json', mimeType: 'application/json', buffer: Buffer.from('{}')});
+await see("That file isn't a backup");
+await page.locator('input[type=file]').setInputFiles({name: 'b.json', mimeType: 'application/json', buffer: await readFile(backup)});
+await see('Restored 5 symbols');
+await page.getByRole('button', {name: 'Watchlist'}).click();
+await see('$500.00');
+await shot('5d-watchlist');
+await page.reload();
+await page.getByRole('button', {name: 'Portfolio', exact: true}).click();
+await page.locator('#view .plot svg').waitFor();
 
 // Lose the connection, close the app, and open it again from nothing.
 await page.evaluate(() => navigator.serviceWorker.ready);
@@ -82,6 +142,7 @@ watch(page);
 await page.goto(url);
 await see('$28,500.00');
 await see(/^Offline\. Prices from/);
+await page.locator('#view .plot svg').waitFor();
 await shot('6-reopened-offline');
 assert.deepEqual([served, calls], before, 'the offline app must not have needed the network');
 
@@ -93,6 +154,20 @@ const took = Date.now() - start;
 assert.match(await status(), /^Updated/);
 await shot('7-reconnected');
 
+// A new version arrives in the background and is there the next time the app opens. Saved data stays.
+const html = new URL('index.html', root), stamp = () => execFileSync('node', [fileURLToPath(new URL('tools/stamp.mjs', root))]);
+await writeFile(html, (await readFile(html, 'utf8')).replace('<title>Portfolio<', '<title>Newer<'));
+stamp();
+await page.evaluate(async () => {
+  const done = new Promise(r => navigator.serviceWorker.addEventListener('controllerchange', r, {once: true}));
+  await (await navigator.serviceWorker.ready).update();
+  await done;
+});
+await page.reload();
+assert.equal(await page.title(), 'Newer');
+await see('$30,000.00');
+assert.equal((await page.evaluate(() => caches.keys())).length, 1, 'the old version must be cleared away');
+
 const wide = await page.evaluate(() => document.documentElement.scrollWidth > innerWidth);
 assert.equal(wide, false, 'nothing may overflow sideways');
 const keys = await page.evaluate(async () => [Object.keys(localStorage), await caches.keys()]);
@@ -101,3 +176,4 @@ assert.deepEqual(errors, []);
 console.log(`Passed. Prices were updated ${took} ms after reconnecting.`);
 await browser.close();
 server.close();
+await rm(root, {recursive: true});

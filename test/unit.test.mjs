@@ -1,9 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {createStore, cleanSymbol, cleanAmount} from '../js/store.js';
+import {createStore, cleanSymbol, cleanAmount, makeBackup, readBackup} from '../js/store.js';
 import {createSync} from '../js/sync.js';
-import {getQuote, QuoteError} from '../js/providers.js';
-import {totals, change, percent, price} from '../js/math.js';
+import {createBackfill} from '../js/backfill.js';
+import {getQuote, getHistory, matchCoins, QuoteError} from '../js/providers.js';
+import {totals, change, percent, price, series, holdingsSeries, sorted} from '../js/math.js';
 
 function memory(start = {}) {
   const data = {...start};
@@ -31,7 +32,7 @@ test('symbols and amounts are cleaned', () => {
 
 test('state and prices survive a restart', () => {
   const disk = memory(), a = createStore(disk);
-  const item = a.add('stock', 'AAPL', 2, 100);
+  const item = a.add('stock', 'AAPL', {shares: 2, cost: 100, name: 'Apple'});
   a.saveQuote(item.id, {price: 150});
   const b = createStore(disk);
   assert.deepEqual(b.find('stock:AAPL'), item);
@@ -133,4 +134,77 @@ test('provider answers become quotes or named problems', async t => {
   }
   reply = null;
   await assert.rejects(getQuote(coin, {}), fails('network'));
+});
+
+const D = 86_400_000;
+test('backups round trip without keys, and other files are refused', () => {
+  const s = createStore(memory());
+  s.set({key: 'SECRET', chartKey: 'SECRET'});
+  s.add('stock', 'AAPL', {shares: 2, cost: 100, name: 'Apple'});
+  const text = makeBackup(s.state.items);
+  assert.ok(!text.includes('SECRET'));
+  assert.deepEqual(readBackup(text), s.state.items);
+  for (const bad of ['nope', '{}', '[]', '{"app":"portfolio","v":99,"items":[]}', '{"app":"portfolio","v":1}']) assert.equal(readBackup(bad), null);
+  assert.deepEqual(readBackup('{"app":"portfolio","v":1,"items":[{"symbol":"<b>"},{"symbol":"x","shares":"-1","name":{}}]}'), [{id: 'stock:X', type: 'stock', symbol: 'X', name: null, shares: null, cost: null}]);
+});
+
+test('the latest price replaces today and extends the line', () => {
+  const coin = {type: 'crypto'}, h = {points: [[0, 1], [D, 2]]};
+  assert.deepEqual(series(coin, h, {price: 9, at: D + 5}), [[0, 1], [D, 9]]);
+  assert.deepEqual(series(coin, h, {price: 9, at: 3 * D}), [[0, 1], [D, 2], [3 * D, 9]]);
+  assert.equal(series(coin, undefined, {price: 9, at: 0}), null);
+  // 1 am UTC is still the previous trading day in New York
+  const day = Date.UTC(2026, 11, 22);
+  assert.deepEqual(series({type: 'stock'}, {points: [[day - D, 1], [day, 2]]}, {price: 3, at: day + 25 * 3_600_000}).at(-1), [day, 3]);
+});
+
+test('past value carries closed days forward and starts when every holding has a price', () => {
+  const items = [{id: 'a', type: 'stock', shares: 2}, {id: 'b', type: 'crypto', shares: 1}, {id: 'c', type: 'stock', shares: null}];
+  const history = {a: {points: [[D, 10], [3 * D, 20]]}, b: {points: [[0, 1], [D, 1], [2 * D, 2], [3 * D, 3]]}};
+  assert.deepEqual(holdingsSeries(items, history, {}), [[D, 21], [2 * D, 22], [3 * D, 43]]);
+  assert.equal(holdingsSeries(items, {a: history.a}, {}), null);
+});
+
+test('sorting and coin search', () => {
+  const items = [{id: 'b', symbol: 'B'}, {id: 'a', symbol: 'A'}, {id: 'c', symbol: 'C'}], q = {b: {price: 11, prev: 10}, a: {price: 5, prev: 10}};
+  assert.equal(sorted(items, q, 'move').map(i => i.id).join(''), 'abc');
+  assert.equal(sorted(items, q, 'name').map(i => i.id).join(''), 'abc');
+  assert.equal(sorted(items, q, 'added').map(i => i.id).join(''), 'bac');
+  assert.equal(matchCoins([{symbol: 'LAYER', name: 'Solayer'}, {symbol: 'SOL', name: 'Solana'}], 'sol')[0].symbol, 'SOL');
+});
+
+test('past prices are collected once a day, within the free limit', async () => {
+  let time = 1e12, asked = [];
+  const store = createStore(memory()), item = (type, n) => ({id: `${type}:${n}`, type, symbol: n, shares: null, cost: null});
+  store.set({chartKey: 'k', items: [...'ABCDEFGHI'].map(n => item('stock', n)).concat(item('crypto', 'BTC'))});
+  const fill = createBackfill({store, onChange() {}, now: () => time, getHistory: async i => { asked.push(i.symbol); if (i.symbol === 'B') throw new QuoteError('unknown'); return [[0, 1]]; }});
+  await fill.run();
+  assert.equal(asked.join(' '), 'BTC A B C D E F G');
+  await fill.run();
+  assert.equal(asked.length, 8, 'a second refresh in the same minute asks for nothing');
+  time += 60_000;
+  store.set({items: [...store.state.items, item('stock', 'J')]});
+  await fill.run();
+  assert.equal(asked.slice(8).join(' '), 'H I J');
+  store.add('stock', 'K');
+  await fill.run();
+  assert.equal(asked.at(-1), 'K', 'a new stock is asked for at once while there is allowance left');
+  time += 60_000;
+  await fill.run();
+  assert.equal(asked.length, 12);
+  time += 25 * 3_600_000;
+  await fill.run();
+  assert.ok(asked.length > 12);
+});
+
+test('history answers', async t => {
+  let body;
+  t.mock.method(globalThis, 'fetch', async () => new Response(JSON.stringify(body)));
+  const stock = {type: 'stock', symbol: 'SPY'}, options = {chartKey: 'k'};
+  body = {values: [{datetime: '2026-01-03', close: '2'}, {datetime: '2026-01-02', close: '1'}]};
+  assert.deepEqual(await getHistory(stock, options), [[Date.UTC(2026, 0, 2), 1], [Date.UTC(2026, 0, 3), 2]]);
+  for (const [code, kind] of [[401, 'key'], [429, 'limit'], [404, 'unknown'], [500, 'network']]) {
+    body = {status: 'error', code};
+    await assert.rejects(getHistory(stock, options), e => e.kind === kind);
+  }
 });

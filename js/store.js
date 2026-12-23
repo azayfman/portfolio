@@ -1,9 +1,9 @@
 // Everything the app remembers, kept on this device.
 // Keys start with "pf:" because every GitHub Pages site under one account shares the same browser storage.
-const STATE = 'pf:state', QUOTES = 'pf:quotes';
+const STATE = 'pf:state', QUOTES = 'pf:quotes', HISTORY = 'pf:history', COINS = 'pf:coins';
 export const VERSION = 1;
 
-const STARTERS = [['stock', 'SPY'], ['stock', 'QQQ'], ['crypto', 'BTC'], ['crypto', 'ETH']];
+const STARTERS = [['stock', 'SPY', 'S&P 500 ETF'], ['stock', 'QQQ', 'Nasdaq-100 ETF'], ['crypto', 'BTC', 'Bitcoin'], ['crypto', 'ETH', 'Ethereum']];
 export const idOf = (type, symbol) => `${type}:${symbol}`;
 
 export function cleanSymbol(type, raw) {
@@ -20,24 +20,37 @@ export function cleanAmount(raw) {
   return Number.isFinite(n) && n >= 0 ? n : undefined;
 }
 
-const makeItem = (type, symbol, shares = null, cost = null) => ({id: idOf(type, symbol), type, symbol, shares, cost});
+const makeItem = (type, symbol, name = null, shares = null, cost = null) => ({id: idOf(type, symbol), type, symbol, name, shares, cost});
 
 function defaults() {
-  return {v: VERSION, items: STARTERS.map(([t, s]) => makeItem(t, s)), key: '', tab: 'watchlist', syncedAt: null};
+  return {v: VERSION, items: STARTERS.map(s => makeItem(...s)), key: '', chartKey: '', tab: 'watchlist', sort: 'added', range: '3M', hidden: false, syncedAt: null};
 }
 
 // Older saves are upgraded here when the shape changes: add a step per version.
 function restore(raw) {
-  if (!raw || !Array.isArray(raw.items)) return null;
+  const items = cleanItems(raw?.items);
+  return items && {...defaults(), ...raw, v: VERSION, items};
+}
+
+function cleanItems(list) {
+  if (!Array.isArray(list)) return null;
   const items = new Map();
-  for (const i of raw.items) {
+  for (const i of list) {
     const type = i?.type === 'crypto' ? 'crypto' : 'stock', symbol = cleanSymbol(type, i?.symbol);
     if (symbol) {
-      const item = makeItem(type, symbol, cleanAmount(i.shares) ?? null, cleanAmount(i.cost) ?? null);
+      const item = makeItem(type, symbol, typeof i.name === 'string' ? i.name.slice(0, 80) : null, cleanAmount(i.shares) ?? null, cleanAmount(i.cost) ?? null);
       items.set(item.id, item);
     }
   }
-  return {...defaults(), ...raw, v: VERSION, items: [...items.values()]};
+  return [...items.values()];
+}
+
+// Keys are left out of backups on purpose: a backup file is easy to pass around.
+export const makeBackup = items => JSON.stringify({app: 'portfolio', v: VERSION, saved: new Date().toISOString(), items}, null, 2);
+export function readBackup(text) {
+  let raw;
+  try { raw = JSON.parse(text); } catch { return null; }
+  return raw?.app === 'portfolio' && raw.v <= VERSION ? cleanItems(raw.items) : null;
 }
 
 export function createStore(storage) {
@@ -59,25 +72,38 @@ export function createStore(storage) {
   const store = {
     state: restore(read(STATE)) ?? defaults(),
     quotes: read(QUOTES) ?? {},
+    history: read(HISTORY) ?? {}, // id -> {points, fetchedAt}
+    coins: read(COINS), // {list, fetchedAt}
     saveFailed: false,
     find: id => store.state.items.find(i => i.id === id),
     set(patch) { Object.assign(store.state, patch); write(STATE, store.state); },
-    add(type, symbol, shares, cost) {
-      const item = makeItem(type, symbol, shares, cost);
+    add(type, symbol, {name, shares, cost} = {}) {
+      const item = makeItem(type, symbol, name, shares, cost);
       store.set({items: [...store.state.items, item]});
       return item;
     },
     edit(id, patch) { store.set({items: store.state.items.map(i => i.id === id ? {...i, ...patch} : i)}); },
     remove(id) {
-      store.set({items: store.state.items.filter(i => i.id !== id)});
-      delete store.quotes[id];
+      store.replace(store.state.items.filter(i => i.id !== id));
+    },
+    // Swaps the whole list and drops saved prices nothing uses any more.
+    replace(items) {
+      store.set({items});
+      for (const saved of [store.quotes, store.history]) for (const id of Object.keys(saved)) if (!store.find(id)) delete saved[id];
       write(QUOTES, store.quotes);
+      write(HISTORY, store.history);
     },
     saveQuote(id, quote) {
       if (!store.find(id)) return; // removed while its price was loading
       store.quotes[id] = quote;
       write(QUOTES, store.quotes);
     },
+    saveHistory(id, points, fetchedAt) {
+      if (!store.find(id)) return;
+      store.history[id] = {points, fetchedAt};
+      write(HISTORY, store.history);
+    },
+    saveCoins(list, fetchedAt) { store.coins = {list, fetchedAt}; write(COINS, store.coins); },
   };
   return store;
 }

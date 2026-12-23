@@ -8,7 +8,16 @@ export class QuoteError extends Error {
   constructor(kind, message = kind) { super(message); this.kind = kind; }
 }
 
-async function getJSON(url, signal) {
+// Gives up after 10 seconds, or as soon as the caller's signal says to.
+async function getJSON(url, outer) {
+  const stop = new AbortController(), abort = () => stop.abort(), timer = setTimeout(abort, 10_000);
+  if (outer?.aborted) abort();
+  outer?.addEventListener('abort', abort);
+  try { return await request(url, stop.signal); }
+  finally { clearTimeout(timer); outer?.removeEventListener('abort', abort); }
+}
+
+async function request(url, signal) {
   let res;
   try { res = await fetch(url, {signal, cache: 'no-store', credentials: 'omit'}); }
   catch { throw new QuoteError('network'); }
@@ -38,3 +47,50 @@ async function coinbase(symbol, {signal}) {
 
 export const PROVIDERS = {stock: finnhub, crypto: coinbase};
 export const getQuote = (item, options) => PROVIDERS[item.type](item.symbol, options);
+
+// ---- daily closing prices for charts: [[day, close], ...], oldest first ----
+const DAY = 86_400_000;
+
+async function coinbaseHistory(symbol, {signal}) {
+  const url = `https://api.exchange.coinbase.com/products/${encodeURIComponent(symbol)}-USD/candles?granularity=86400`;
+  const rows = await getJSON(url, signal); // newest first, about 350 days
+  if (!Array.isArray(rows) || !rows.length) throw new QuoteError('unknown');
+  if (rows.length >= 300) { // a second, short request completes the year
+    const end = rows.at(-1)[0] * 1000 - DAY, start = Date.now() - 366 * DAY;
+    if (end > start) rows.push(...await getJSON(`${url}&start=${new Date(start).toISOString()}&end=${new Date(end).toISOString()}`, signal));
+  }
+  return tidy(rows.map(r => [r[0] * 1000, num(r[4])]));
+}
+
+// Finnhub charges for past prices, so stock charts use Twelve Data. Free key, 8 requests a minute and 800 a day.
+async function twelveHistory(symbol, {chartKey, signal}) {
+  if (!chartKey) throw new QuoteError('key');
+  const r = await getJSON(`https://api.twelvedata.com/time_series?symbol=${encodeURIComponent(symbol)}&interval=1day&outputsize=253&apikey=${encodeURIComponent(chartKey)}`, signal);
+  if (r.status === 'error') throw new QuoteError({401: 'key', 429: 'limit'}[r.code] ?? (r.code >= 500 ? 'network' : 'unknown'));
+  if (!r.values?.length) throw new QuoteError('unknown');
+  return tidy(r.values.map(v => [Date.parse(v.datetime.slice(0, 10)), num(v.close)]));
+}
+
+const tidy = points => [...new Map(points.filter(p => p[0] && p[1])).entries()].sort((a, b) => a[0] - b[0]);
+export const getHistory = (item, options) => (item.type === 'crypto' ? coinbaseHistory : twelveHistory)(item.symbol, options);
+
+// ---- search by name: [{symbol, name}] ----
+export async function searchStocks(text, {key, signal}) {
+  if (!key) throw new QuoteError('key');
+  const r = await getJSON(`https://finnhub.io/api/v1/search?q=${encodeURIComponent(text)}&exchange=US&token=${encodeURIComponent(key)}`, signal);
+  return (r.result ?? []).map(x => ({symbol: x.symbol, name: x.description}));
+}
+
+// Every coin Coinbase prices in dollars. Small enough to keep on the device, so finding a coin works offline.
+export async function listCoins(signal) {
+  const [products, currencies] = await Promise.all(['products', 'currencies'].map(x => getJSON(`https://api.exchange.coinbase.com/${x}`, signal)));
+  const names = new Map(currencies.map(c => [c.id, c.name]));
+  return products.filter(p => p.quote_currency === 'USD' && p.status === 'online').map(p => ({symbol: p.base_currency, name: names.get(p.base_currency) ?? p.base_currency}));
+}
+
+export function matchCoins(coins, text) {
+  const q = text.trim().toLowerCase();
+  if (!q) return [];
+  const rank = c => { const s = c.symbol.toLowerCase(), n = c.name.toLowerCase(); return s === q ? 0 : n === q ? 1 : s.startsWith(q) ? 2 : n.startsWith(q) ? 3 : n.includes(q) ? 4 : 9; };
+  return coins.map(c => [rank(c), c]).filter(r => r[0] < 9).sort((a, b) => a[0] - b[0]).map(r => r[1]);
+}
