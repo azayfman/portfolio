@@ -63,21 +63,22 @@ const status = () => page.locator('#status-text').textContent();
 
 await page.goto(url);
 await see('$47,000.00');
-await see('Stock prices need a free Finnhub key');
+await see('Turn on stock prices');
 await shot('1-first-open');
 
-await page.getByRole('button', {name: 'Add the key'}).click();
+await page.getByRole('button', {name: /Turn on stock prices/}).click();
 await page.getByLabel('Finnhub key').fill('bad');
-await page.getByRole('button', {name: 'Save key'}).first().click();
+await page.locator('#set-prices').getByRole('button', {name: 'Save key'}).click();
 await see('Finnhub refused this key');
 await page.getByLabel('Finnhub key').fill('good');
-await page.getByRole('button', {name: 'Save key'}).first().click();
+await page.locator('#set-prices').getByRole('button', {name: 'Save key'}).click();
 await see('Saved. Stock prices are working.');
+await page.getByText('Stock charts and outlook').click();
 await page.getByLabel('Twelve Data key').fill('wrong');
-await page.getByRole('button', {name: 'Save key'}).last().click();
+await page.locator('#set-charts').getByRole('button', {name: 'Save key'}).click();
 await see('Twelve Data refused this key');
 await page.getByLabel('Twelve Data key').fill('charts');
-await page.getByRole('button', {name: 'Save key'}).last().click();
+await page.locator('#set-charts').getByRole('button', {name: 'Save key'}).click();
 await see('Saved. Charts load');
 await shot('2-settings');
 
@@ -134,10 +135,16 @@ await see('1-month estimate');
 await shot('5e-outlook');
 await page.getByRole('button', {name: /^VOO/}).click();
 await see('Usual for index funds');
+await page.waitForTimeout(500);
 await shot('5f-stock');
-await page.getByRole('button', {name: 'Close'}).click();
+// The sheet stays for a tap or a small drag on its top, and goes when pulled down.
+const grip = await page.locator('#sheet-title').boundingBox();
+const pull = async by => { await page.mouse.move(grip.x + 5, grip.y + 5); await page.mouse.down(); await page.mouse.move(grip.x + 5, grip.y + 5 + by, {steps: 4}); await page.waitForTimeout(100); await page.mouse.up(); await page.waitForTimeout(400); };
+for (const by of [0, 25]) { await pull(by); assert.ok(await page.locator('#sheet').isVisible(), `closed after a ${by}px drag`); }
+await pull(200);
+await page.locator('#sheet').waitFor({state: 'hidden'});
 await page.getByRole('button', {name: 'News', exact: true}).click();
-await see('from the sources chosen in Settings');
+await see(/^Gathered /);
 await shot('5g-news');
 await page.getByRole('button', {name: 'My list'}).click();
 await see('Bitcoin steadies');
@@ -146,6 +153,7 @@ await page.getByRole('button', {name: 'All', exact: true}).click();
 
 // A backup restores what was removed.
 await page.getByRole('button', {name: 'Settings'}).click();
+await page.getByText('Save or restore').click();
 await page.evaluate(() => { navigator.canShare = () => false; });
 const [download] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', {name: 'Save a backup'}).click()]);
 const backup = await download.path();
@@ -155,6 +163,7 @@ await page.getByRole('button', {name: /^VOO/}).click();
 await page.getByRole('button', {name: 'Remove VOO'}).click();
 await page.getByRole('button', {name: /^VOO/}).waitFor({state: 'detached'});
 await page.getByRole('button', {name: 'Settings'}).click();
+await page.getByText('Save or restore').click();
 await page.locator('input[type=file]').setInputFiles({name: 'x.json', mimeType: 'application/json', buffer: Buffer.from('{}')});
 await see("That file isn't a backup");
 await page.locator('input[type=file]').setInputFiles({name: 'b.json', mimeType: 'application/json', buffer: await readFile(backup)});
@@ -223,12 +232,12 @@ await first.goto(url);
 await first.getByRole('button', {name: /^SCCO/}).waitFor();
 if (process.env.SHOTS) await first.screenshot({path: `${process.env.SHOTS}/8-new.png`});
 await first.getByRole('button', {name: 'Settings'}).click();
-await first.getByText('Choose sources: 15 of 22 on').click();
+await first.getByText('15 of 22 on').click();
 await first.getByRole('checkbox', {name: 'MarketWatch'}).check();
-await first.getByText('Choose sources: 16 of 22 on').scrollIntoViewIfNeeded();
-if (process.env.SHOTS) { await first.evaluate(() => document.querySelector('.switches').closest('section').scrollIntoView()); await first.screenshot({path: `${process.env.SHOTS}/9-sources.png`}); }
+await first.getByText('16 of 22 on').waitFor();
+if (process.env.SHOTS) { await first.evaluate(() => scrollBy(0, 200)); await first.screenshot({path: `${process.env.SHOTS}/9-sources.png`}); }
 await first.getByRole('button', {name: 'Use the recommended sources'}).click();
-await first.getByText('Choose sources: 15 of 22 on').waitFor();
+await first.getByText('15 of 22 on').waitFor();
 await clean.close();
 
 const wide = await page.evaluate(() => document.documentElement.scrollWidth > innerWidth);

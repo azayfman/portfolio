@@ -5,6 +5,7 @@ import {createBackfill} from './backfill.js';
 import {lineChart, sparkline, inRange, RANGES} from './chart.js';
 import {outlook, isBondFund, verdict, trust, horizonName} from './outlook.js';
 import {createNews, feedURL, headlines, ago, KINDS, OUTLETS, outletOn} from './news.js';
+import {createSheet, drawCharts, enter, glide, glow, roll, spot} from './motion.js';
 import {isHeld, position, totals, series, holdingsSeries, sorted, money, price, rough, change, percent, tone, when} from './math.js';
 
 const $ = id => document.getElementById(id);
@@ -17,7 +18,7 @@ function el(tag, props = {}, ...children) {
     else if (k === 'class') node.className = v;
     else node.setAttribute(k, v === true ? '' : v);
   }
-  node.append(...children.flat().filter(c => c !== null && c !== undefined));
+  node.append(...children.flat(Infinity).filter(c => c !== null && c !== undefined));
   return node;
 }
 
@@ -42,15 +43,25 @@ function soon() {
 // With amounts hidden, anything that reveals how much is owned shows as dots. Prices and percentages stay.
 const own = text => store.state.hidden ? '\u2022\u2022\u2022\u2022' : text;
 
-// A row of buttons where one is on.
+// A row of buttons where one is on. Choosing redraws the row, so the highlight is moved across afterwards.
 function chips(label, options, current, pick) {
+  const choose = (value, event) => {
+    if (value === current) return;
+    const group = event.currentTarget.parentElement, root = group.closest('#sheet, #view'), from = spot(group.querySelector('[aria-pressed=true]')), left = group.scrollLeft;
+    pick(value);
+    const next = [...root.querySelectorAll('.chips')].find(g => g.getAttribute('aria-label') === label), on = next?.querySelector('[aria-pressed=true]');
+    if (!on) return;
+    next.scrollLeft = left;
+    next.scrollTo({left: on.offsetLeft - (next.clientWidth - on.offsetWidth) / 2, behavior: 'smooth'});
+    glide(on, from);
+  };
   return el('div', {class: 'chips', role: 'group', 'aria-label': label}, options.map(([value, text]) =>
-    el('button', {type: 'button', 'aria-pressed': String(value === current), onclick: () => pick(value)}, text)));
+    el('button', {type: 'button', 'aria-pressed': String(value === current), onclick: event => choose(value, event)}, value === current ? el('i', {class: 'thumb'}) : null, text)));
 }
 function chartWithRanges(points, format, short, label, redraw) {
   const {range} = store.state;
   return el('div', {class: 'chart-box'}, lineChart(inRange(points, range), {format, short, label, onIdle: soon}),
-    chips('Chart range', Object.keys(RANGES).map(r => [r, r]), range, r => { store.set({range: r}); redraw(); }));
+    chips('Chart range', Object.keys(RANGES).map(r => [r, r]), range, r => { store.set({range: r}); drawCharts(); redraw(); }));
 }
 
 // ---- status line ----
@@ -58,17 +69,19 @@ function statusText() {
   const at = store.state.syncedAt, from = at ? when(at) : null;
   if (store.saveFailed) return "This device's storage is full, so changes aren't being saved";
   if (sync.status === 'offline') return from ? `Offline. Prices from ${from}` : 'Offline. Prices load when you connect';
-  if (sync.status === 'unreachable') return from ? `Can't reach prices, retrying. Showing ${from}` : "Can't reach prices, retrying";
+  if (sync.status === 'unreachable') return from ? `Retrying. Prices from ${from}` : "Can't reach prices, retrying";
   if (sync.status === 'updating') return from ? `Updating. Last update ${from}` : 'Updating';
   return from ? `Updated ${from}` : 'Connected';
 }
 
 // ---- lists ----
+// One line that leads to the setting it is about.
+const nudge = (title, text, place) => el('button', {type: 'button', class: 'nudge', onclick: () => go('settings', place)},
+  el('span', {}, el('b', {}, title), el('small', {}, text)));
 function keyNotice() {
   if (!store.state.items.some(i => i.type === 'stock' && sync.problems[i.id] === 'key')) return null;
-  return el('section', {class: 'notice'},
-    el('p', {}, store.state.key ? 'Finnhub refused your key, so stock prices are not updating.' : 'Stock prices need a free Finnhub key. Crypto works without one.'),
-    el('button', {type: 'button', class: 'primary', onclick: () => go('settings')}, store.state.key ? 'Check the key' : 'Add the key'));
+  return store.state.key ? nudge('Check your Finnhub key', 'Finnhub refused it, so stock prices are not updating', 'prices')
+    : nudge('Turn on stock prices', 'Add a free Finnhub key', 'prices');
 }
 
 const count = i => `${i.shares.toLocaleString('en-US', {maximumFractionDigits: 8})} ${i.type === 'crypto' ? i.symbol : i.shares === 1 ? 'share' : 'shares'}`;
@@ -93,7 +106,7 @@ function row(item, {held, total}) {
     el('span', {class: 'who'}, el('b', {}, item.symbol), el('small', {}, note ?? under)),
     points ? sparkline(inRange(points, '1M')) : null,
     el('span', {class: 'figures'},
-      el('b', {}, quote ? (held ? own(money(p.value)) : price(quote.price)) : '\u2013'),
+      quote ? glow(el('b', {}, held ? own(money(p.value)) : price(quote.price)), item.id, quote.price) : el('b', {}, '\u2013'),
       move === null ? null : el('small', {class: tone(move)}, held && !store.state.hidden ? `${change(p.day)} (${percent(move, quote.prev)})` : percent(move, quote.prev)))));
 }
 
@@ -115,25 +128,25 @@ function portfolioView() {
       el('button', {type: 'button', class: 'primary', onclick: () => openAdd()}, 'Add a holding'))];
   }
   const t = totals(items, store.quotes), priced = t.held - t.unpriced, value = i => position(i, store.quotes[i.id])?.value ?? -1;
-  const gaps = [];
-  if (t.unpriced && priced) gaps.push(`${t.unpriced} of ${t.held} holdings have no price yet and are not in the total.`);
-  if (t.uncosted && t.paid) gaps.push('Total gain only counts holdings with a cost.');
-  if (t.crypto && t.dayBase) gaps.push('Day change covers the last 24 hours for crypto.');
+  const notes = [];
+  if (t.unpriced && priced) notes.push(`${t.unpriced} of ${t.held} holdings have no price yet and are not in the total.`);
+  if (t.uncosted && t.paid) notes.push('Total gain only counts holdings with a cost.');
+  if (t.crypto && t.dayBase) notes.push('For crypto, the past day is the last 24 hours.');
   const both = (amount, base) => store.state.hidden ? percent(amount, base) : `${change(amount)} (${percent(amount, base)})`;
-  const worth = holdingsSeries(items, store.history, store.quotes);
+  const worth = holdingsSeries(items, store.history, store.quotes), {hidden} = store.state;
+  if (worth) notes.push("The chart shows today's amounts at past prices. It doesn't know when you bought or sold.");
   return [keyNotice(),
-    el('section', {class: 'total'},
+    el('section', {class: 'hero'},
       el('div', {class: 'line'}, el('p', {class: 'label'}, 'Total value'),
-        el('button', {type: 'button', class: 'quiet', onclick: () => { store.set({hidden: !store.state.hidden}); render(); }}, store.state.hidden ? 'Show amounts' : 'Hide amounts')),
-      el('p', {class: 'sum'}, priced ? own(money(t.value)) : '\u2013'),
-      el('dl', {class: 'pair'},
-        el('div', {}, el('dt', {}, 'Day change'), el('dd', {class: tone(t.day)}, t.dayBase ? both(t.day, t.dayBase) : '\u2013')),
-        el('div', {}, el('dt', {}, 'Total gain'), el('dd', {class: tone(t.gain)}, t.paid ? both(t.gain, t.paid) : '\u2013'))),
-      gaps.length ? el('p', {class: 'fine'}, gaps.join(' ')) : null),
-    el('section', {class: 'card'}, el('h2', {}, 'What you hold now, over time'),
-      worth ? chartWithRanges(worth, v => own(money(v)), v => own(rough(v)), 'Past value of your current holdings', render) : el('p', {class: 'fine'}, chartGap(items)),
-      worth ? el('p', {class: 'fine'}, "Today's amounts at past prices. It doesn't know when you bought or sold.") : null),
-    el('ul', {class: 'list'}, [...items].sort((a, b) => value(b) - value(a)).map(i => row(i, {held: true, total: t.value})))];
+        el('button', {type: 'button', class: 'quiet', onclick: () => { store.set({hidden: !hidden}); render(); }}, hidden ? 'Show amounts' : 'Hide amounts')),
+      el('p', {class: 'sum', id: 'sum'}, priced ? roll('sum', t.value, v => own(money(v))) : '\u2013'),
+      t.dayBase ? el('p', {}, el('b', {class: tone(t.day)}, both(t.day, t.dayBase)), el('span', {class: 'label'}, ' past day')) : null),
+    worth ? chartWithRanges(worth, v => own(money(v)), v => own(rough(v)), 'Past value of your current holdings', render) : el('p', {class: 'fine'}, chartGap(items)),
+    t.paid ? el('dl', {class: 'pair'},
+      el('div', {}, el('dt', {}, 'Total gain'), el('dd', {class: tone(t.gain)}, both(t.gain, t.paid))),
+      el('div', {}, el('dt', {}, 'You paid'), el('dd', {}, own(money(t.paid))))) : null,
+    el('ul', {class: 'list'}, [...items].sort((a, b) => value(b) - value(a)).map(i => row(i, {held: true, total: t.value}))),
+    notes.length ? el('p', {class: 'fine'}, notes.join(' ')) : null];
 }
 
 function watchlistView() {
@@ -170,9 +183,7 @@ function outlookView() {
   if (!items.length) return watchlistView();
   const needsKey = !store.state.chartKey && items.some(i => i.type === 'stock');
   return [
-    el('p', {class: 'fine'}, 'Estimates learned from up to 30 years of prices. They are good at judging risk and poor at calling direction, which is why most chances of a rise sit close together.'),
-    needsKey ? el('section', {class: 'notice'}, el('p', {}, 'Stock estimates need past prices, which come with a free Twelve Data key.'),
-      el('button', {type: 'button', class: 'primary', onclick: () => go('settings')}, 'Add the key')) : null,
+    needsKey ? nudge('Turn on stock estimates', 'Add a free Twelve Data key', 'charts') : null,
     pickHorizon(render),
     el('ul', {class: 'list odds'},
       el('li', {class: 'head', 'aria-hidden': 'true'}, el('span', {}, ''), el('span', {}, 'Rise'), el('span', {}, 'Falls 10%')),
@@ -184,7 +195,18 @@ function outlookView() {
         el('span', {class: 'who'}, el('b', {}, item.symbol), el('small', {}, note)),
         el('b', {}, h ? whole(h.up) : '\u2013'), el('b', {}, h ? whole(h.fall10).replace('Under ', '<') : '\u2013')));
       })),
-    el('p', {class: 'fine'}, 'Tap one for the full picture and how well the estimate has tested. These are estimates, not financial advice.')];
+    el('p', {class: 'fine'}, 'Learned from up to 30 years of prices. Good at judging risk, poor at calling direction, so most chances of a rise sit close together. Tap one to see how well it tested. Estimates, not financial advice.')];
+}
+
+// The likely range drawn around today's price, which sits in the middle.
+function rangeBar(low, high) {
+  const far = Math.max(-low, high), at = v => 50 + v / far * 50, short = v => percent(v, 1).replace(/\.\d+/, '');
+  const bar = el('i', {class: 'bar'});
+  bar.style.left = `${at(low)}%`;
+  bar.style.right = `${100 - at(high)}%`;
+  return el('div', {class: 'range', role: 'img', 'aria-label': `Likely range: ${short(low)} to ${short(high)}`},
+    el('div', {class: 'track'}, bar, el('i', {class: 'now'})),
+    el('div', {class: 'line'}, el('b', {}, short(low)), el('small', {}, 'Likely range from today'), el('b', {}, short(high))));
 }
 
 function outlookSection(item) {
@@ -200,8 +222,8 @@ function outlookSection(item) {
       ...(o.horizons.length > 1 ? [pickHorizon(draw)] : []),
       el('dl', {class: 'facts'},
         fact('Chance of ending higher', whole(h.up)), fact(`Usual for ${kinds}`, whole(h.usual)),
-        fact('Chance of ending down 10% or more', whole(h.fall10)), fact('Chance of ending down 20% or more', whole(h.fall20)),
-        fact('Likely range', `${percent(h.low, 1).replace(/\.\d+/, '')} to ${percent(h.high, 1).replace(/\.\d+/, '')}`)),
+        fact('Chance of ending down 10% or more', whole(h.fall10)), fact('Chance of ending down 20% or more', whole(h.fall20))),
+      rangeBar(h.low, h.high),
       el('div', {class: 'answer'}, el('p', {class: 'label'}, 'Good time to buy?'), el('h4', {}, v.title), el('p', {}, v.text)),
       el('details', {}, el('summary', {}, 'How far to trust this'), el('ul', {}, trust(o, h).map(line => el('li', {}, line)))),
       el('p', {class: 'fine'}, `From prices up to ${new Date(o.asOf).toLocaleDateString([], {month: 'short', day: 'numeric', timeZone: 'UTC'})}. An estimate, not financial advice.`));
@@ -217,11 +239,11 @@ const story = n => el('li', {}, el('a', {class: 'story', href: n.u, target: '_bl
 
 function newsView() {
   const {newsKind} = store.state, list = headlines(store, newsKind), saved = store.news?.items?.length;
-  const note = saved ? `Gathered ${when(store.news.made)} from the sources chosen in Settings. Headlines work offline. Full stories need a connection.` : null;
+  const note = saved ? `Gathered ${when(store.news.made)}. Full stories need a connection.` : null;
   const none = !saved ? (online() ? (news.failed ? "Headlines can't be reached right now. The app will keep trying." : 'Loading headlines.') : 'Headlines will load when you connect.')
     : newsKind === 'mine' ? 'No recent headlines mention anything on your list.' : 'Nothing recent from your sources. You can turn on more in Settings.';
   return [
-    chips('Kind of news', KINDS, newsKind, k => { store.set({newsKind: k}); shown = 40; render(); scrollTo(0, 0); }),
+    chips('Kind of news', KINDS, newsKind, k => { store.set({newsKind: k}); shown = 40; scrollTo(0, 0); render(); }),
     note ? el('p', {class: 'fine'}, note) : null,
     list.length ? el('ul', {class: 'list'}, list.slice(0, shown).map(story)) : el('section', {class: 'empty'}, el('p', {}, none)),
     list.length > shown ? el('button', {type: 'button', class: 'secondary', onclick: () => { shown += 40; render(); }}, 'Show more') : null];
@@ -232,13 +254,16 @@ function keyForm(id, label, value, save) {
   const input = el('input', {id, type: 'text', autocomplete: 'off', autocapitalize: 'off', autocorrect: 'off', spellcheck: 'false', placeholder: 'Paste your key'});
   input.value = value;
   const said = el('p', {class: 'fine', role: 'status'});
-  return [el('form', {onsubmit: async event => {
+  const form = el('form', {onsubmit: async event => {
     event.preventDefault();
     const key = input.value.trim();
     said.textContent = !key ? 'Key removed.' : online() ? 'Checking the key.' : 'Saved. It will be used when you connect.';
     const result = await save(key);
     if (key && online()) said.textContent = result;
-  }}, el('label', {for: id}, label), input, el('button', {class: 'primary'}, 'Save key')), said];
+    const state = form.closest('.setting').querySelector('summary small');
+    state.textContent = !key ? 'Needs a key' : /refused/.test(result) ? 'Key refused' : 'Key added';
+  }}, el('label', {for: id}, label), input, el('button', {class: 'primary'}, 'Save key'));
+  return [form, said];
 }
 
 async function saveQuoteKey(key) {
@@ -290,61 +315,72 @@ async function loadBackup(input, said) {
 }
 
 function outletPicker() {
-  const box = el('details', {}), count = () => OUTLETS.filter(o => outletOn(store.state.outlets, o.id)).length;
-  const summary = el('summary', {}), label = () => { summary.textContent = `Choose sources: ${count()} of ${OUTLETS.length} on`; };
+  const box = el('div', {}), count = () => OUTLETS.filter(o => outletOn(store.state.outlets, o.id)).length;
+  const label = () => { $('outlets-on').textContent = `${count()} of ${OUTLETS.length} on`; };
   function draw() {
-    label();
-    box.replaceChildren(summary, el('div', {class: 'switches'}, OUTLETS.map(o => el('label', {}, el('span', {}, o.name),
+    box.replaceChildren(el('div', {class: 'switches'}, OUTLETS.map(o => el('label', {}, el('span', {}, o.name),
       el('input', {type: 'checkbox', checked: outletOn(store.state.outlets, o.id), onchange: event => {
         const outlets = {...store.state.outlets};
         if (event.target.checked === o.on) delete outlets[o.id]; else outlets[o.id] = event.target.checked;
         store.set({outlets});
         label();
       }})))),
-    el('button', {type: 'button', class: 'secondary', onclick: () => { store.set({outlets: {}}); draw(); }}, 'Use the recommended sources'));
+    el('button', {type: 'button', class: 'secondary', onclick: () => { store.set({outlets: {}}); draw(); label(); }}, 'Use the recommended sources'));
   }
   draw();
   return box;
 }
 
-function listCard() {
-  const card = el('section', {class: 'card'}, el('h2', {}, 'Starter list'),
-    el('p', {}, 'Three broad funds, the ten largest US companies, the largest in each other sector, and the two largest coins. They were picked by size, not as a forecast of what will do best.'));
+const outletsOn = () => `${OUTLETS.filter(o => outletOn(store.state.outlets, o.id)).length} of ${OUTLETS.length} on`;
+
+function starterList() {
   const missing = store.missingStarters();
-  card.append(missing ? el('button', {type: 'button', class: 'secondary', onclick: event => {
-    store.addStarters();
-    event.target.replaceWith(el('p', {class: 'fine', role: 'status'}, `Added ${missing} to your list.`));
-    wake();
-  }}, `Add the ${missing} you don't have`) : el('p', {class: 'fine'}, 'All of them are on your list.'));
-  return card;
+  return [el('p', {}, 'Three broad funds, the ten largest US companies, the largest in each other sector, and the two largest coins. They were picked by size, not as a forecast of what will do best.'),
+    missing ? el('button', {type: 'button', class: 'secondary', onclick: event => {
+      store.addStarters();
+      event.target.replaceWith(el('p', {class: 'fine', role: 'status'}, `Added ${missing} to your list.`));
+      wake();
+    }}, `Add the ${missing} you don't have`) : null];
+}
+
+let openSetting = null; // which one to unfold, when another screen leads here
+function setting(id, title, state, ...content) {
+  return el('details', {class: 'setting', id: `set-${id}`, open: openSetting === id},
+    el('summary', {}, el('b', {}, title), el('small', {id: `${id}-on`}, state)), el('div', {class: 'inside'}, content));
 }
 
 function settingsView() {
   const said = el('p', {class: 'fine', role: 'status'});
   const picker = el('input', {type: 'file', accept: '.json,application/json', hidden: true, onchange: () => loadBackup(picker, said)});
-  return [
-    el('section', {class: 'card'}, el('h2', {}, 'Stock prices'),
-      el('p', {}, 'Finnhub supplies US stock and ETF prices with a free personal key. ', link('https://finnhub.io/register', 'Get a key from Finnhub'), ', then paste it here.'),
-      keyForm('key', 'Finnhub key', store.state.key, saveQuoteKey),
-      el('p', {class: 'fine'}, 'Mutual funds and most non-US listings are not covered.')),
-    el('section', {class: 'card'}, el('h2', {}, 'Stock charts and outlook'),
-      el('p', {}, 'Finnhub charges for past prices, so stock charts and estimates come from Twelve Data, with its own free key. ', link('https://twelvedata.com/register', 'Get a key from Twelve Data'), '.'),
-      keyForm('chart-key', 'Twelve Data key', store.state.chartKey, saveChartKey)),
-    el('section', {class: 'card'}, el('h2', {}, 'Crypto'), el('p', {}, 'Coinbase supplies crypto prices and charts. No key needed.')),
-    el('section', {class: 'card'}, el('h2', {}, 'News'), el('p', {}, 'The sources known for their own reporting start switched on. With a Finnhub key, news about your own stocks is added too.'), outletPicker()),
-    listCard(),
-    el('section', {class: 'card'}, el('h2', {}, 'Your data'),
-      el('p', {}, 'Your symbols, amounts and keys are kept on this device. Each key is only sent to the service it belongs to. Removing the app from your Home Screen deletes everything, so keep a backup.'),
-      el('div', {class: 'pair-buttons'},
-        el('button', {type: 'button', class: 'secondary', onclick: () => saveBackup(said)}, 'Save a backup'),
-        el('button', {type: 'button', class: 'secondary', onclick: () => picker.click()}, 'Restore a backup')),
-      picker, said,
-      el('p', {class: 'fine'}, 'Backups hold your symbols and amounts, not your keys.')),
-  ];
+  const missing = store.missingStarters(), group = (title, ...settings) => el('section', {}, el('h2', {class: 'over'}, title), el('div', {class: 'list'}, settings));
+  const view = [
+    group('Prices',
+      setting('prices', 'Stock prices', store.state.key ? 'Key added' : 'Needs a key',
+        el('p', {}, 'Finnhub supplies US stock and ETF prices with a free personal key. ', link('https://finnhub.io/register', 'Get a key from Finnhub'), ', then paste it here.'),
+        keyForm('key', 'Finnhub key', store.state.key, saveQuoteKey),
+        el('p', {class: 'fine'}, 'Mutual funds and most non-US listings are not covered.')),
+      setting('charts', 'Stock charts and outlook', store.state.chartKey ? 'Key added' : 'Needs a key',
+        el('p', {}, 'Past prices come from Twelve Data, with its own free key. ', link('https://twelvedata.com/register', 'Get a key from Twelve Data'), '.'),
+        keyForm('chart-key', 'Twelve Data key', store.state.chartKey, saveChartKey)),
+      setting('coins', 'Crypto', 'On', el('p', {}, 'Coinbase supplies crypto prices and charts. No key needed.'))),
+    group('Content',
+      setting('outlets', 'News sources', outletsOn(),
+        el('p', {}, 'The sources known for their own reporting start switched on. With a Finnhub key, news about your own stocks is added too.'), outletPicker()),
+      setting('starters', 'Starter list', missing ? `${missing} not on your list` : 'All on your list', starterList())),
+    group('Your data',
+      setting('backup', 'Backup', 'Save or restore',
+        el('p', {}, 'Removing the app from your Home Screen deletes everything, so keep a backup. It holds your symbols and amounts, not your keys.'),
+        el('div', {class: 'pair-buttons'},
+          el('button', {type: 'button', class: 'secondary', onclick: () => saveBackup(said)}, 'Save a backup'),
+          el('button', {type: 'button', class: 'secondary', onclick: () => picker.click()}, 'Restore a backup')),
+        picker, said)),
+    el('p', {class: 'fine'}, 'Your symbols, amounts and keys stay on this device. Each key is only sent to the service it belongs to.')];
+  openSetting = null;
+  return view;
 }
 
 // ---- add and edit sheet ----
-const sheet = $('sheet');
+const sheet = $('sheet'), {open: raiseSheet, close: closeSheet} = createSheet(sheet);
 function field(id, label, props = {}, value = '') {
   const input = el('input', {id, type: 'text', autocomplete: 'off', ...props});
   input.value = value ?? '';
@@ -352,12 +388,11 @@ function field(id, label, props = {}, value = '') {
 }
 function openSheet(title, ...content) {
   sheet.replaceChildren(el('div', {class: 'sheet-top'}, el('h2', {id: 'sheet-title'}, title),
-    el('button', {type: 'button', onclick: () => sheet.close()}, 'Close')), ...content.filter(Boolean));
-  if (!sheet.open) sheet.showModal();
+    el('button', {type: 'button', onclick: closeSheet}, 'Close')), ...content.filter(Boolean));
+  raiseSheet();
 }
 sheet.addEventListener('input', () => sheet.querySelector('.error')?.replaceChildren());
 sheet.addEventListener('close', () => sheet.replaceChildren());
-sheet.addEventListener('click', e => { if (e.target === sheet) sheet.close(); });
 
 function readAmounts(error) {
   const shares = cleanAmount($('shares').value), cost = cleanAmount($('cost').value);
@@ -409,7 +444,7 @@ function openAdd() {
     if (!amounts) return;
     const name = matches.find(m => m.symbol === symbol)?.name ?? (type === 'crypto' ? store.coins?.list.find(c => c.symbol === symbol)?.name : null);
     store.add(type, symbol, {...amounts, name});
-    sheet.close();
+    closeSheet();
     render();
     sync.wake();
   }},
@@ -420,13 +455,15 @@ function openAdd() {
 }
 
 function openItem(id) {
+  drawCharts();
   const about = headlines(store, 'all', store.find(id)).slice(0, 3);
   const item = store.find(id), q = store.quotes[id], crypto = item.type === 'crypto';
   const error = el('p', {class: 'error', role: 'alert'});
   const fact = (name, value) => el('div', {}, el('dt', {}, name), el('dd', {}, value === null || value === undefined ? '\u2013' : price(value)));
-  const facts = !q ? el('p', {}, rowNote(item, q) ?? 'The price needs a free Finnhub key, which you can add in Settings.') : el('div', {},
+  const top = !q ? el('p', {}, rowNote(item, q) ?? 'The price needs a free Finnhub key, which you can add in Settings.') : el('div', {},
     el('p', {class: 'sum small'}, price(q.price)),
-    q.prev ? el('p', {class: tone(q.price - q.prev)}, `${change(q.price - q.prev, q.price < 1)} (${percent(q.price - q.prev, q.prev)}) ${crypto ? 'in 24 hours' : 'since the previous close'}`) : null,
+    q.prev ? el('p', {class: tone(q.price - q.prev)}, `${change(q.price - q.prev, q.price < 1)} (${percent(q.price - q.prev, q.prev)}) ${crypto ? 'in 24 hours' : 'since the previous close'}`) : null);
+  const facts = q && el('div', {},
     el('dl', {class: 'facts'}, crypto ? null : fact('Open', q.open), fact(crypto ? '24-hour high' : 'High', q.high), fact(crypto ? '24-hour low' : 'Low', q.low),
       fact(crypto ? '24 hours ago' : 'Previous close', q.prev)),
     el('p', {class: 'fine'}, `Price as of ${when(q.at)}`));
@@ -436,7 +473,7 @@ function openItem(id) {
       : el('p', {class: 'fine'}, sync.problems[id] === 'unknown' ? '' : chartGap([item])));
   }
   draw();
-  openSheet(item.symbol, item.name ? el('p', {class: 'fine'}, item.name) : null, facts, chart, outlookSection(item),
+  openSheet(item.symbol, item.name ? el('p', {class: 'fine'}, item.name) : null, top, chart, facts, outlookSection(item),
     about.length ? el('section', {class: 'about'}, el('h3', {}, 'In the news'), el('ul', {}, about.map(story))) : null,
     el('details', {class: 'mine'}, el('summary', {}, isHeld(item) ? (store.state.hidden ? 'Change the amount you own' : `You own ${count(item)}. Change this`) : 'Add an amount you own'),
       el('form', {onsubmit: event => {
@@ -444,18 +481,19 @@ function openItem(id) {
         const amounts = readAmounts(error);
         if (!amounts) return;
         store.edit(id, amounts);
-        sheet.close();
+        closeSheet();
         render();
       }}, amountFields(item), error, el('button', {class: 'primary'}, 'Save'))),
     el('button', {type: 'button', class: 'danger', onclick: () => {
       if (isHeld(item) && !confirm(`Remove ${item.symbol} and the amount you own?`)) return;
       store.remove(id);
-      sheet.close();
+      closeSheet();
       render();
     }}, `Remove ${item.symbol}`));
 }
 
 // ---- page ----
+const bar = $('tabs').firstElementChild, tabButton = name => bar.querySelector(`[data-tab=${name}]`);
 const VIEWS = {portfolio: portfolioView, watchlist: watchlistView, outlook: outlookView, news: newsView, settings: settingsView};
 function render() {
   $('status').dataset.tone = store.saveFailed ? 'unreachable' : sync.status;
@@ -464,15 +502,29 @@ function render() {
   if (tab === 'settings' && drawn === 'settings') return;
   if ($('view').querySelector('[data-busy]')) return; // a chart is being read; it asks for a redraw when done
   const focus = drawn === tab ? [...$('view').querySelectorAll('button, a')].indexOf(document.activeElement) : -1;
+  const slid = new Map([...$('view').querySelectorAll('.chips')].map(g => [g.getAttribute('aria-label'), g.scrollLeft]));
   $('title').textContent = TITLES[tab];
   $('add').hidden = tab === 'settings' || tab === 'news';
-  for (const b of $('tabs').children) b.toggleAttribute('aria-current', b.dataset.tab === tab);
+  for (const b of bar.children) b.toggleAttribute('aria-current', b.dataset.tab === tab);
   $('view').replaceChildren(...VIEWS[tab]().filter(Boolean));
   if (focus >= 0) $('view').querySelectorAll('button, a')[focus]?.focus({preventScroll: true});
-  if (drawn !== tab) scrollTo(0, 0);
+  if (drawn === tab) for (const g of $('view').querySelectorAll('.chips')) g.scrollLeft = slid.get(g.getAttribute('aria-label')) ?? 0;
+  else scrollTo(0, 0);
   drawn = tab;
 }
-function go(next) { tab = next; store.set({tab}); render(); }
+function markTab() { tabButton(tab).prepend($('tab-thumb')); }
+function go(next, place = null) {
+  if (next === tab) { scrollTo({top: 0, behavior: 'smooth'}); return; }
+  const order = Object.keys(TITLES), side = Math.sign(order.indexOf(next) - order.indexOf(tab)), from = spot(tabButton(tab));
+  tab = next;
+  openSetting = place;
+  store.set({tab});
+  drawCharts();
+  render();
+  markTab();
+  glide(tabButton(tab), from);
+  enter($('view'), $('title'), side);
+}
 
 $('add').addEventListener('click', openAdd);
 $('status').addEventListener('click', wake);
@@ -485,7 +537,12 @@ const reopened = () => { if (visible() && !(sync.status === 'live' && Date.now()
 document.addEventListener('visibilitychange', reopened);
 addEventListener('pageshow', e => { if (e.persisted) reopened(); });
 
+// The header only takes on an edge once something is under it.
+addEventListener('scroll', () => $('bar').toggleAttribute('data-over', scrollY > 6), {passive: true});
+
+drawCharts();
 render(); // saved prices first, before any network
+markTab();
 wake();
 navigator.storage?.persist?.().catch(() => {});
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});

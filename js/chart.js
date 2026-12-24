@@ -1,5 +1,6 @@
 // A one-line price chart. Points are [day, value], oldest first, where day is midnight UTC in ms.
 import {tone, percent} from './math.js';
+import {draw} from './motion.js';
 
 const SVG = 'http://www.w3.org/2000/svg', W = 300, H = 120, PAD = 4;
 const svg = (tag, props) => { const n = document.createElementNS(SVG, tag); for (const [k, v] of Object.entries(props)) n.setAttribute(k, v); return n; };
@@ -68,5 +69,6 @@ export function lineChart(points, {format, short = format, label, onIdle}) {
   });
   area.addEventListener('blur', rest);
   show(at, false);
+  draw(picture, dot);
   return root;
 }

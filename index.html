@@ -10,8 +10,8 @@
 <title>Portfolio</title>
 <meta name="description" content="A personal stock and crypto tracker that keeps working offline.">
 <meta name="color-scheme" content="light dark">
-<meta name="theme-color" content="#eef1f4" media="(prefers-color-scheme: light)">
-<meta name="theme-color" content="#0d1217" media="(prefers-color-scheme: dark)">
+<meta name="theme-color" content="#f4f5f7" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#0b0f14" media="(prefers-color-scheme: dark)">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
@@ -25,17 +25,17 @@
 <body>
 <header id="bar">
  <h1 id="title">Portfolio</h1>
- <button id="add" type="button">Add</button>
+ <button id="add" type="button" aria-label="Add"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></button>
  <button id="status" type="button" data-tone="idle" aria-live="polite"><i aria-hidden="true"></i><span id="status-text">Starting</span></button>
 </header>
 <main id="view"></main>
-<nav id="tabs" aria-label="Sections">
+<nav id="tabs" aria-label="Sections"><div>
  <button type="button" data-tab="portfolio"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8h16v11H4zM9 8V5h6v3M4 13h16"/></svg><span>Portfolio</span></button>
  <button type="button" data-tab="watchlist"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 17l6-6 4 4 8-9M16 6h5v5"/></svg><span>Watchlist</span></button>
  <button type="button" data-tab="outlook"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 18a8 8 0 0 1 16 0M12 18l4-6M12 5V3M4.5 9 3 8M19.5 9 21 8"/></svg><span>Outlook</span></button>
  <button type="button" data-tab="news"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h13v14H6a2 2 0 0 1-2-2zM17 9h3v8a2 2 0 0 1-2 2M8 9h5M8 13h5"/></svg><span>News</span></button>
  <button type="button" data-tab="settings"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h9M19 7h1M4 17h1M11 17h9M16 4v6M8 14v6"/></svg><span>Settings</span></button>
-</nav>
+</div><i id="tab-thumb" class="thumb"></i></nav>
 <dialog id="sheet" aria-labelledby="sheet-title"></dialog>
 <noscript>This app needs JavaScript.</noscript>
 </body>

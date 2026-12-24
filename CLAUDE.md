@@ -3,6 +3,7 @@
 - Run `npm test` and `npm run test:offline` before pushing.
 - This site shares its origin with the owner's other GitHub Pages apps. Storage keys start with `pf:` and caches with `pf-`. Never clear storage or caches wholesale.
 - A failed refresh must never remove or replace a saved price, and the screen must always say how old prices are.
+- Movement lives in `js/motion.js` and must do nothing under reduced motion. Prices redraw the page at any moment, so an animation must survive a redraw.
 - Keys and holdings never go in the repository. Build page content with `el()` in `js/app.js`, not HTML strings.
 - A new price source also needs its host in `connect-src` in `index.html`.
 - Outlook wording must stay within what testing supports: no buy signals, no confident direction calls. Retrain with `tools/train_outlook.py`, which also rewrites the examples the tests check. Never edit `js/outlook-model.js` by hand.
