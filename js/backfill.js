@@ -2,6 +2,8 @@
 // It runs after each refresh and does nothing once today's are saved.
 const PER_MINUTE = 7; // Twelve Data allows 8 stock requests a minute
 
+import {MARKET} from './store.js';
+
 export function createBackfill({store, getHistory, onChange, now = Date.now}) {
   const skip = new Set(); // symbols with no history to give, until the app restarts
   const today = ms => new Date(ms).toDateString();
@@ -14,7 +16,10 @@ export function createBackfill({store, getHistory, onChange, now = Date.now}) {
   async function run() {
     if (going) return;
     const mine = going = new AbortController(), {chartKey} = store.state;
-    const due = store.state.items.filter(i => !skip.has(i.id) && today(store.history[i.id]?.fetchedAt ?? 0) !== today(now()));
+    const {items} = store.state;
+    // The market comes first, because every estimate needs it.
+    const markets = Object.values(MARKET).filter(m => items.some(i => i.type === m.type) && !store.find(m.id));
+    const due = [...markets, ...items].filter(i => !skip.has(i.id) && today(store.history[i.id]?.fetchedAt ?? 0) !== today(now()));
     const coins = due.filter(i => i.type === 'crypto');
     asked = asked.filter(t => now() - t < 60_000);
     const stocks = chartKey && fill.problem !== 'key' ? due.filter(i => i.type === 'stock').slice(0, PER_MINUTE - asked.length) : [];

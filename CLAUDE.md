@@ -5,3 +5,6 @@
 - A failed refresh must never remove or replace a saved price, and the screen must always say how old prices are.
 - Keys and holdings never go in the repository. Build page content with `el()` in `js/app.js`, not HTML strings.
 - A new price source also needs its host in `connect-src` in `index.html`.
+- Outlook wording must stay within what testing supports: no buy signals, no confident direction calls. Retrain with `tools/train_outlook.py`, which also rewrites the examples the tests check. Never edit `js/outlook-model.js` by hand.
+- Headlines come from the `news-data` branch, rewritten by a workflow. Keep only headlines, sources, times and links.
+- In a cloud session, run `tools/publish_news.mjs` with `NODE_USE_ENV_PROXY=1`.

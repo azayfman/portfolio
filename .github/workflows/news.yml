@@ -1,0 +1,33 @@
+name: News
+on:
+  schedule:
+    - cron: '7,37 * * * *'
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: [.github/workflows/news.yml, tools/publish_news.mjs]
+permissions:
+  contents: write
+concurrency:
+  group: news
+jobs:
+  publish:
+    if: ${{ !github.event.repository.fork && github.ref == 'refs/heads/main' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+      - name: Gather headlines
+        run: |
+          git fetch --depth=1 origin news-data && git show FETCH_HEAD:latest.json > "$RUNNER_TEMP/previous.json" || echo 'First run'
+          node tools/publish_news.mjs "$RUNNER_TEMP/latest.json" "$RUNNER_TEMP/previous.json"
+      # The news-data branch holds this one file and a single commit, so the repository does not grow every half hour.
+      - name: Publish to the news-data branch
+        run: |
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git switch --orphan news-data-new
+          cp "$RUNNER_TEMP/latest.json" latest.json
+          git add latest.json
+          git commit -qm 'Latest headlines'
+          git push --force origin HEAD:news-data

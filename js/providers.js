@@ -9,7 +9,7 @@ export class QuoteError extends Error {
 }
 
 // Gives up after 10 seconds, or as soon as the caller's signal says to.
-async function getJSON(url, outer) {
+export async function getJSON(url, outer) {
   const stop = new AbortController(), abort = () => stop.abort(), timer = setTimeout(abort, 10_000);
   if (outer?.aborted) abort();
   outer?.addEventListener('abort', abort);
@@ -65,7 +65,7 @@ async function coinbaseHistory(symbol, {signal}) {
 // Finnhub charges for past prices, so stock charts use Twelve Data. Free key, 8 requests a minute and 800 a day.
 async function twelveHistory(symbol, {chartKey, signal}) {
   if (!chartKey) throw new QuoteError('key');
-  const r = await getJSON(`https://api.twelvedata.com/time_series?symbol=${encodeURIComponent(symbol)}&interval=1day&outputsize=253&apikey=${encodeURIComponent(chartKey)}`, signal);
+  const r = await getJSON(`https://api.twelvedata.com/time_series?symbol=${encodeURIComponent(symbol)}&interval=1day&outputsize=300&apikey=${encodeURIComponent(chartKey)}`, signal);
   if (r.status === 'error') throw new QuoteError({401: 'key', 429: 'limit'}[r.code] ?? (r.code >= 500 ? 'network' : 'unknown'));
   if (!r.values?.length) throw new QuoteError('unknown');
   return tidy(r.values.map(v => [Date.parse(v.datetime.slice(0, 10)), num(v.close)]));
@@ -93,4 +93,11 @@ export function matchCoins(coins, text) {
   if (!q) return [];
   const rank = c => { const s = c.symbol.toLowerCase(), n = c.name.toLowerCase(); return s === q ? 0 : n === q ? 1 : s.startsWith(q) ? 2 : n.startsWith(q) ? 3 : n.includes(q) ? 4 : 9; };
   return coins.map(c => [rank(c), c]).filter(r => r[0] < 9).sort((a, b) => a[0] - b[0]).map(r => r[1]);
+}
+
+// Headlines about one company from the past week.
+export async function companyNews(symbol, {key, signal}) {
+  const day = ms => new Date(ms).toISOString().slice(0, 10);
+  const list = await getJSON(`https://finnhub.io/api/v1/company-news?symbol=${encodeURIComponent(symbol)}&from=${day(Date.now() - 7 * DAY)}&to=${day(Date.now())}&token=${encodeURIComponent(key)}`, signal);
+  return list.slice(0, 15).map(n => ({t: n.headline, u: n.url, s: n.source, k: 'news', at: n.datetime * 1000, tags: [symbol]}));
 }

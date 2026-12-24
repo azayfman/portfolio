@@ -2,8 +2,8 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<!-- Scripts come from this site only, and the page can only talk to the three price services. -->
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; manifest-src 'self'; worker-src 'self'; connect-src 'self' https://finnhub.io https://api.exchange.coinbase.com https://api.twelvedata.com; base-uri 'none'; form-action 'none'">
+<!-- Scripts come from this site only, and the page can only talk to the price services and this app's published headlines. -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; manifest-src 'self'; worker-src 'self'; connect-src 'self' https://finnhub.io https://api.exchange.coinbase.com https://api.twelvedata.com https://raw.githubusercontent.com; base-uri 'none'; form-action 'none'">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="referrer" content="no-referrer">
 <meta name="format-detection" content="telephone=no">
@@ -32,6 +32,8 @@
 <nav id="tabs" aria-label="Sections">
  <button type="button" data-tab="portfolio"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8h16v11H4zM9 8V5h6v3M4 13h16"/></svg><span>Portfolio</span></button>
  <button type="button" data-tab="watchlist"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 17l6-6 4 4 8-9M16 6h5v5"/></svg><span>Watchlist</span></button>
+ <button type="button" data-tab="outlook"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 18a8 8 0 0 1 16 0M12 18l4-6M12 5V3M4.5 9 3 8M19.5 9 21 8"/></svg><span>Outlook</span></button>
+ <button type="button" data-tab="news"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h13v14H6a2 2 0 0 1-2-2zM17 9h3v8a2 2 0 0 1-2 2M8 9h5M8 13h5"/></svg><span>News</span></button>
  <button type="button" data-tab="settings"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h9M19 7h1M4 17h1M11 17h9M16 4v6M8 14v6"/></svg><span>Settings</span></button>
 </nav>
 <dialog id="sheet" aria-labelledby="sheet-title"></dialog>

@@ -1,8 +1,10 @@
-import {createStore, cleanSymbol, cleanAmount, idOf, makeBackup, readBackup} from './store.js';
+import {createStore, cleanSymbol, cleanAmount, idOf, MARKET, makeBackup, readBackup} from './store.js';
 import {getQuote, getHistory, searchStocks, listCoins, matchCoins} from './providers.js';
 import {createSync} from './sync.js';
 import {createBackfill} from './backfill.js';
 import {lineChart, sparkline, inRange, RANGES} from './chart.js';
+import {outlook, verdict, trust, horizonName} from './outlook.js';
+import {createNews, feedURL, headlines, ago, KINDS} from './news.js';
 import {isHeld, position, totals, series, holdingsSeries, sorted, money, price, rough, change, percent, tone, when} from './math.js';
 
 const $ = id => document.getElementById(id);
@@ -22,10 +24,12 @@ function el(tag, props = {}, ...children) {
 const store = createStore(localStorage);
 const online = () => navigator.onLine !== false;
 const visible = () => document.visibilityState === 'visible';
-const sync = createSync({store, getQuote, isOnline: online, isVisible: visible, onChange: soon, onLive: () => backfill.run()});
+const sync = createSync({store, getQuote, isOnline: online, isVisible: visible, onChange: soon, onLive: () => { backfill.run(); news.run(); }});
 const backfill = createBackfill({store, getHistory, onChange: soon});
+const news = createNews({store, url: feedURL(location), onChange: soon});
+function wake() { if (online()) news.run(true); return sync.wake(); }
 
-const TITLES = {portfolio: 'Portfolio', watchlist: 'Watchlist', settings: 'Settings'};
+const TITLES = {portfolio: 'Portfolio', watchlist: 'Watchlist', outlook: 'Outlook', news: 'News', settings: 'Settings'};
 let tab = TITLES[store.state.tab] ? store.state.tab : 'watchlist', drawn = null;
 
 // Several prices can land together, so they share one redraw.
@@ -116,7 +120,7 @@ function portfolioView() {
   if (t.uncosted && t.paid) gaps.push('Total gain only counts holdings with a cost.');
   if (t.crypto && t.dayBase) gaps.push('Day change covers the last 24 hours for crypto.');
   const both = (amount, base) => store.state.hidden ? percent(amount, base) : `${change(amount)} (${percent(amount, base)})`;
-  const past = holdingsSeries(items, store.history, store.quotes);
+  const worth = holdingsSeries(items, store.history, store.quotes);
   return [keyNotice(),
     el('section', {class: 'total'},
       el('div', {class: 'line'}, el('p', {class: 'label'}, 'Total value'),
@@ -127,8 +131,8 @@ function portfolioView() {
         el('div', {}, el('dt', {}, 'Total gain'), el('dd', {class: tone(t.gain)}, t.paid ? both(t.gain, t.paid) : '\u2013'))),
       gaps.length ? el('p', {class: 'fine'}, gaps.join(' ')) : null),
     el('section', {class: 'card'}, el('h2', {}, 'What you hold now, over time'),
-      past ? chartWithRanges(past, v => own(money(v)), v => own(rough(v)), 'Past value of your current holdings', render) : el('p', {class: 'fine'}, chartGap(items)),
-      past ? el('p', {class: 'fine'}, "Today's amounts at past prices. It doesn't know when you bought or sold.") : null),
+      worth ? chartWithRanges(worth, v => own(money(v)), v => own(rough(v)), 'Past value of your current holdings', render) : el('p', {class: 'fine'}, chartGap(items)),
+      worth ? el('p', {class: 'fine'}, "Today's amounts at past prices. It doesn't know when you bought or sold.") : null),
     el('ul', {class: 'list'}, [...items].sort((a, b) => value(b) - value(a)).map(i => row(i, {held: true, total: t.value})))];
 }
 
@@ -142,6 +146,84 @@ function watchlistView() {
   return [keyNotice(),
     items.length > 2 ? chips('Order', [['added', 'As added'], ['move', 'Biggest move'], ['name', 'A to Z']], sort, how => { store.set({sort: how}); render(); }) : null,
     el('ul', {class: 'list'}, sorted(items, store.quotes, sort).map(i => row(i, {held: false})))];
+}
+
+// ---- outlook ----
+const past = item => series(item, store.history[item.id], store.quotes[item.id]);
+const outlookFor = item => outlook(item, past(item), past(MARKET[item.type]));
+const whole = n => n < .01 ? 'Under 1%' : `${Math.round(n * 100)}%`;
+const HORIZONS = ['1 month', '3 months', '1 year'];
+const pickHorizon = redraw => chips('How far ahead', HORIZONS.map((h, i) => [i, h]), store.state.horizon, i => { store.set({horizon: i}); redraw(); });
+const RISKS = {low: 'Calmer than most', typical: 'Normal swings', high: 'Bigger swings than most'};
+
+function noOutlook(item) {
+  if (sync.problems[item.id] === 'unknown') return 'Symbol not found';
+  const points = past(item);
+  if (points && past(MARKET[item.type])) return 'Too new to judge';
+  if (item.type === 'stock' && !store.state.chartKey) return 'Needs a key';
+  return sync.status === 'offline' ? 'Loads when you connect' : 'Collecting past prices';
+}
+
+function outlookView() {
+  const {items, horizon} = store.state;
+  if (!items.length) return watchlistView();
+  const needsKey = !store.state.chartKey && items.some(i => i.type === 'stock');
+  return [
+    el('p', {class: 'fine'}, 'Estimates learned from up to 30 years of prices. They are good at judging risk and poor at calling direction, which is why most chances of a rise sit close together.'),
+    needsKey ? el('section', {class: 'notice'}, el('p', {}, 'Stock estimates need past prices, which come with a free Twelve Data key.'),
+      el('button', {type: 'button', class: 'primary', onclick: () => go('settings')}, 'Add the key')) : null,
+    pickHorizon(render),
+    el('ul', {class: 'list odds'},
+      el('li', {class: 'head', 'aria-hidden': 'true'}, el('span', {}, ''), el('span', {}, 'Rise'), el('span', {}, 'Falls 10%')),
+      items.map(item => {
+        const o = outlookFor(item), h = o?.horizons[horizon];
+        const note = !o ? noOutlook(item) : !h ? '1 month only' : RISKS[o.risk];
+        return el('li', {}, el('button', {type: 'button', class: 'row', onclick: () => openItem(item.id),
+          'aria-label': h ? `${item.symbol}: ${whole(h.up)} chance of a rise, ${whole(h.fall10)} chance of falling 10% or more. ${note}` : `${item.symbol}: ${note}`},
+        el('span', {class: 'who'}, el('b', {}, item.symbol), el('small', {}, note)),
+        el('b', {}, h ? whole(h.up) : '\u2013'), el('b', {}, h ? whole(h.fall10).replace('Under ', '<') : '\u2013')));
+      })),
+    el('p', {class: 'fine'}, 'Tap one for the full picture and how well the estimate has tested. These are estimates, not financial advice.')];
+}
+
+function outlookSection(item) {
+  const box = el('section', {class: 'outlook'});
+  function draw() {
+    const o = outlookFor(item);
+    if (!o) { box.replaceChildren(el('h3', {}, 'Outlook'), el('p', {class: 'fine'}, item.type === 'stock' && !store.state.chartKey ? 'Needs a free Twelve Data key, which you can add in Settings.' : `${noOutlook(item)}.`)); return; }
+    // Coins only have a one-month estimate.
+    const h = o.horizons[store.state.horizon] ?? o.horizons[0], t = totals(store.state.items, store.quotes), mine = position(item, store.quotes[item.id]);
+    const v = verdict(o, h, isHeld(item) && mine && t.value ? mine.value / t.value : 0), fact = (name, value) => el('div', {}, el('dt', {}, name), el('dd', {}, value));
+    const kinds = {stock: 'stocks', fund: 'index funds', crypto: 'coins'}[o.kind];
+    box.replaceChildren(el('h3', {}, `Outlook for ${horizonName(h.days)}`),
+      ...(o.horizons.length > 1 ? [pickHorizon(draw)] : []),
+      el('dl', {class: 'facts'},
+        fact('Chance of ending higher', whole(h.up)), fact(`Usual for ${kinds}`, whole(h.usual)),
+        fact('Chance of ending down 10% or more', whole(h.fall10)), fact('Chance of ending down 20% or more', whole(h.fall20)),
+        fact('Likely range', `${percent(h.low, 1).replace(/\.\d+/, '')} to ${percent(h.high, 1).replace(/\.\d+/, '')}`)),
+      el('div', {class: 'answer'}, el('p', {class: 'label'}, 'Good time to buy?'), el('h4', {}, v.title), el('p', {}, v.text)),
+      el('details', {}, el('summary', {}, 'How far to trust this'), el('ul', {}, trust(o, h).map(line => el('li', {}, line)))),
+      el('p', {class: 'fine'}, `From prices up to ${new Date(o.asOf).toLocaleDateString([], {month: 'short', day: 'numeric', timeZone: 'UTC'})}. An estimate, not financial advice.`));
+  }
+  draw();
+  return box;
+}
+
+// ---- news ----
+let shown = 40;
+const story = n => el('li', {}, el('a', {class: 'story', href: n.u, target: '_blank', rel: 'noopener'}, el('b', {}, n.t),
+  el('small', {}, `${n.s}${n.k === 'video' ? ' video' : ''}, ${ago(n.at)}`)));
+
+function newsView() {
+  const {newsKind} = store.state, list = headlines(store, newsKind), saved = store.news?.items?.length;
+  const note = saved ? `${store.news.sources} sources, gathered ${when(store.news.made)}. Headlines work offline. Full stories need a connection.` : null;
+  const none = !saved ? (online() ? (news.failed ? "Headlines can't be reached right now. The app will keep trying." : 'Loading headlines.') : 'Headlines will load when you connect.')
+    : newsKind === 'mine' ? 'No recent headlines mention anything on your list.' : 'Nothing recent here.';
+  return [
+    chips('Kind of news', KINDS, newsKind, k => { store.set({newsKind: k}); shown = 40; render(); scrollTo(0, 0); }),
+    note ? el('p', {class: 'fine'}, note) : null,
+    list.length ? el('ul', {class: 'list'}, list.slice(0, shown).map(story)) : el('section', {class: 'empty'}, el('p', {}, none)),
+    list.length > shown ? el('button', {type: 'button', class: 'secondary', onclick: () => { shown += 40; render(); }}, 'Show more') : null];
 }
 
 // ---- settings ----
@@ -161,7 +243,7 @@ function keyForm(id, label, value, save) {
 async function saveQuoteKey(key) {
   store.set({key});
   sync.problems = {};
-  await sync.wake();
+  await wake();
   const stocks = store.state.items.filter(i => i.type === 'stock').map(i => sync.problems[i.id]);
   if (stocks.includes('key')) return 'Finnhub refused this key. Check that all of it was copied.';
   if (stocks.includes('network')) return "Saved, but Finnhub can't be reached right now.";
@@ -214,10 +296,11 @@ function settingsView() {
       el('p', {}, 'Finnhub supplies US stock and ETF prices with a free personal key. ', link('https://finnhub.io/register', 'Get a key from Finnhub'), ', then paste it here.'),
       keyForm('key', 'Finnhub key', store.state.key, saveQuoteKey),
       el('p', {class: 'fine'}, 'Mutual funds and most non-US listings are not covered.')),
-    el('section', {class: 'card'}, el('h2', {}, 'Stock charts (optional)'),
-      el('p', {}, 'Finnhub charges for past prices, so stock charts come from Twelve Data, with its own free key. ', link('https://twelvedata.com/register', 'Get a key from Twelve Data'), '.'),
+    el('section', {class: 'card'}, el('h2', {}, 'Stock charts and outlook'),
+      el('p', {}, 'Finnhub charges for past prices, so stock charts and estimates come from Twelve Data, with its own free key. ', link('https://twelvedata.com/register', 'Get a key from Twelve Data'), '.'),
       keyForm('chart-key', 'Twelve Data key', store.state.chartKey, saveChartKey)),
     el('section', {class: 'card'}, el('h2', {}, 'Crypto'), el('p', {}, 'Coinbase supplies crypto prices and charts. No key needed.')),
+    el('section', {class: 'card'}, el('h2', {}, 'News'), el('p', {}, 'Headlines are gathered every half hour from newspapers, video channels, community sites and regulators. With a Finnhub key, news about your own stocks is added on this device.')),
     el('section', {class: 'card'}, el('h2', {}, 'Your data'),
       el('p', {}, 'Your symbols, amounts and keys are kept on this device. Each key is only sent to the service it belongs to. Removing the app from your Home Screen deletes everything, so keep a backup.'),
       el('div', {class: 'pair-buttons'},
@@ -305,6 +388,7 @@ function openAdd() {
 }
 
 function openItem(id) {
+  const about = headlines(store, 'all', store.find(id)).slice(0, 3);
   const item = store.find(id), q = store.quotes[id], crypto = item.type === 'crypto';
   const error = el('p', {class: 'error', role: 'alert'});
   const fact = (name, value) => el('div', {}, el('dt', {}, name), el('dd', {}, value === null || value === undefined ? '\u2013' : price(value)));
@@ -314,21 +398,23 @@ function openItem(id) {
     el('dl', {class: 'facts'}, crypto ? null : fact('Open', q.open), fact(crypto ? '24-hour high' : 'High', q.high), fact(crypto ? '24-hour low' : 'Low', q.low),
       fact(crypto ? '24 hours ago' : 'Previous close', q.prev)),
     el('p', {class: 'fine'}, `Price as of ${when(q.at)}`));
-  const past = series(item, store.history[id], q), chart = el('div', {class: 'past'});
+  const points = past(item), chart = el('div', {class: 'past'});
   function draw() {
-    chart.replaceChildren(past ? chartWithRanges(past, price, rough, `Past price of ${item.symbol}`, draw)
+    chart.replaceChildren(points ? chartWithRanges(points, price, rough, `Past price of ${item.symbol}`, draw)
       : el('p', {class: 'fine'}, sync.problems[id] === 'unknown' ? '' : chartGap([item])));
   }
   draw();
-  openSheet(item.symbol, item.name ? el('p', {class: 'fine'}, item.name) : null, facts, chart,
-    el('form', {onsubmit: event => {
-      event.preventDefault();
-      const amounts = readAmounts(error);
-      if (!amounts) return;
-      store.edit(id, amounts);
-      sheet.close();
-      render();
-    }}, amountFields(item), error, el('button', {class: 'primary'}, 'Save')),
+  openSheet(item.symbol, item.name ? el('p', {class: 'fine'}, item.name) : null, facts, chart, outlookSection(item),
+    about.length ? el('section', {class: 'about'}, el('h3', {}, 'In the news'), el('ul', {}, about.map(story))) : null,
+    el('details', {class: 'mine'}, el('summary', {}, isHeld(item) ? (store.state.hidden ? 'Change the amount you own' : `You own ${count(item)}. Change this`) : 'Add an amount you own'),
+      el('form', {onsubmit: event => {
+        event.preventDefault();
+        const amounts = readAmounts(error);
+        if (!amounts) return;
+        store.edit(id, amounts);
+        sheet.close();
+        render();
+      }}, amountFields(item), error, el('button', {class: 'primary'}, 'Save'))),
     el('button', {type: 'button', class: 'danger', onclick: () => {
       if (isHeld(item) && !confirm(`Remove ${item.symbol} and the amount you own?`)) return;
       store.remove(id);
@@ -338,36 +424,36 @@ function openItem(id) {
 }
 
 // ---- page ----
-const VIEWS = {portfolio: portfolioView, watchlist: watchlistView, settings: settingsView};
+const VIEWS = {portfolio: portfolioView, watchlist: watchlistView, outlook: outlookView, news: newsView, settings: settingsView};
 function render() {
   $('status').dataset.tone = store.saveFailed ? 'unreachable' : sync.status;
   if ($('status-text').textContent !== statusText()) $('status-text').textContent = statusText();
   // Settings holds a text box, so a price arriving must not redraw it.
   if (tab === 'settings' && drawn === 'settings') return;
   if ($('view').querySelector('[data-busy]')) return; // a chart is being read; it asks for a redraw when done
-  const focus = drawn === tab ? [...$('view').querySelectorAll('button')].indexOf(document.activeElement) : -1;
+  const focus = drawn === tab ? [...$('view').querySelectorAll('button, a')].indexOf(document.activeElement) : -1;
   $('title').textContent = TITLES[tab];
-  $('add').hidden = tab === 'settings';
+  $('add').hidden = tab === 'settings' || tab === 'news';
   for (const b of $('tabs').children) b.toggleAttribute('aria-current', b.dataset.tab === tab);
   $('view').replaceChildren(...VIEWS[tab]().filter(Boolean));
-  if (focus >= 0) $('view').querySelectorAll('button')[focus]?.focus({preventScroll: true});
+  if (focus >= 0) $('view').querySelectorAll('button, a')[focus]?.focus({preventScroll: true});
   if (drawn !== tab) scrollTo(0, 0);
   drawn = tab;
 }
 function go(next) { tab = next; store.set({tab}); render(); }
 
 $('add').addEventListener('click', openAdd);
-$('status').addEventListener('click', () => sync.wake());
+$('status').addEventListener('click', wake);
 $('tabs').addEventListener('click', e => { const b = e.target.closest('button'); if (b) go(b.dataset.tab); });
 
-addEventListener('online', () => sync.wake());
-addEventListener('offline', () => { backfill.stop(); sync.offline(); });
+addEventListener('online', wake);
+addEventListener('offline', () => { backfill.stop(); news.stop(); sync.offline(); });
 // iOS freezes a web app in the background, so catch up when it is opened again.
-const reopened = () => { if (visible() && !(sync.status === 'live' && Date.now() - store.state.syncedAt < 10_000)) sync.wake(); };
+const reopened = () => { if (visible() && !(sync.status === 'live' && Date.now() - store.state.syncedAt < 10_000)) wake(); };
 document.addEventListener('visibilitychange', reopened);
 addEventListener('pageshow', e => { if (e.persisted) reopened(); });
 
 render(); // saved prices first, before any network
-sync.wake();
+wake();
 navigator.storage?.persist?.().catch(() => {});
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});

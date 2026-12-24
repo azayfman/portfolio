@@ -2,6 +2,10 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {createStore, cleanSymbol, cleanAmount, makeBackup, readBackup} from '../js/store.js';
 import {createSync} from '../js/sync.js';
+import {readFileSync} from 'node:fs';
+import {estimate, outlook, verdict, trust} from '../js/outlook.js';
+import {feedURL, cleanNews, mentions, headlines, createNews} from '../js/news.js';
+import {parseFeed, merge, SOURCES} from '../tools/publish_news.mjs';
 import {createBackfill} from '../js/backfill.js';
 import {getQuote, getHistory, matchCoins, QuoteError} from '../js/providers.js';
 import {totals, change, percent, price, series, holdingsSeries, sorted} from '../js/math.js';
@@ -179,22 +183,22 @@ test('past prices are collected once a day, within the free limit', async () => 
   store.set({chartKey: 'k', items: [...'ABCDEFGHI'].map(n => item('stock', n)).concat(item('crypto', 'BTC'))});
   const fill = createBackfill({store, onChange() {}, now: () => time, getHistory: async i => { asked.push(i.symbol); if (i.symbol === 'B') throw new QuoteError('unknown'); return [[0, 1]]; }});
   await fill.run();
-  assert.equal(asked.join(' '), 'BTC A B C D E F G');
+  assert.equal(asked.join(' '), 'BTC SPY A B C D E F', 'the market is collected first, for the estimates');
   await fill.run();
   assert.equal(asked.length, 8, 'a second refresh in the same minute asks for nothing');
   time += 60_000;
   store.set({items: [...store.state.items, item('stock', 'J')]});
   await fill.run();
-  assert.equal(asked.slice(8).join(' '), 'H I J');
+  assert.equal(asked.slice(8).join(' '), 'G H I J');
   store.add('stock', 'K');
   await fill.run();
   assert.equal(asked.at(-1), 'K', 'a new stock is asked for at once while there is allowance left');
   time += 60_000;
   await fill.run();
-  assert.equal(asked.length, 12);
+  assert.equal(asked.length, 13);
   time += 25 * 3_600_000;
   await fill.run();
-  assert.ok(asked.length > 12);
+  assert.ok(asked.length > 13);
 });
 
 test('history answers', async t => {
@@ -207,4 +211,88 @@ test('history answers', async t => {
     body = {status: 'error', code};
     await assert.rejects(getHistory(stock, options), e => e.kind === kind);
   }
+});
+
+test('the app estimates exactly what the trained model does', () => {
+  for (const x of JSON.parse(readFileSync(new URL('outlook-examples.json', import.meta.url)))) {
+    const got = estimate(x.kind, x.closes, x.market);
+    assert.equal(got.horizons.length, x.answers.length);
+    x.answers.forEach((want, i) => {
+      const h = got.horizons[i], near = (a, b, what) => assert.ok(Math.abs(a - b) < 1e-6, `${x.kind} ${h.days} ${what}: ${a} is not ${b}`);
+      for (const k of ['up', 'fall10', 'fall20']) near(h[k], want[k], k);
+      near(Math.log(1 + h.low), want.low, 'low');
+      near(Math.log(1 + h.high), want.high, 'high');
+    });
+  }
+});
+
+test('estimates stay sensible at the edges', () => {
+  const walk = (n, step) => Array.from({length: n}, (_, i) => [i * D, 100 * Math.exp(step * (i % 2 ? 1 : -1) + i / 1e4)]), stock = {type: 'stock', symbol: 'X'}, spy = walk(300, .005);
+  assert.equal(outlook(stock, walk(50, .01), spy), null, 'too new');
+  assert.equal(outlook(stock, null, spy), null);
+  const calm = outlook(stock, walk(300, .004), spy), wild = outlook(stock, walk(300, .06), spy), young = outlook(stock, walk(100, .01), spy);
+  calm.horizons.forEach((h, i) => {
+    assert.ok(wild.horizons[i].fall10 > h.fall10 && wild.horizons[i].low < h.low);
+    for (const o of [h, wild.horizons[i]]) assert.ok(o.up > .4 && o.up < .75 && o.fall20 <= o.fall10 && o.low < 0 && o.high > 0);
+    assert.equal(young.horizons[i].up, h.usual);
+  });
+  assert.equal(calm.risk, 'low');
+  assert.equal(wild.risk, 'high');
+  assert.equal(outlook({type: 'stock', symbol: 'SPY'}, walk(300, .008), spy).kind, 'fund');
+  assert.equal(outlook({type: 'stock', symbol: 'TQQQ'}, walk(300, .008), spy).kind, 'stock');
+  assert.equal(outlook({type: 'crypto', symbol: 'BTC'}, walk(300, .03), walk(300, .03)).horizons.length, 1);
+  assert.match(verdict(wild, wild.horizons[0], .5).text, /already 50% of your portfolio/);
+  assert.ok(trust(wild, wild.horizons[0]).length > 4);
+});
+
+test('headlines match the right symbols', () => {
+  const hit = (item, t, tags = []) => mentions(item)({t, tags});
+  const apple = {symbol: 'AAPL', name: 'APPLE INC'}, now = {symbol: 'NOW', name: 'SERVICENOW INC'}, ford = {symbol: 'F', name: 'FORD MOTOR CO'};
+  assert.ok(hit(apple, 'Apple unveils a phone') && hit(apple, 'Why AAPL fell') && hit(apple, 'Chips', ['AAPL']));
+  assert.ok(!hit(apple, 'Pineapple prices jump') && !hit(apple, 'AAPLX fund closes'));
+  assert.ok(!hit(now, 'What to buy NOW') && hit(now, 'ServiceNow beats') && hit(now, 'Software slips ($NOW)'));
+  assert.ok(!hit(ford, 'Grade F for the economy') && hit(ford, 'Ford Motor recalls trucks') && hit(ford, 'Trucks (F) slide'));
+  assert.ok(hit({symbol: 'SPY', name: 'S&P 500 ETF'}, 'S&P 500 closes higher') && hit({symbol: 'QQQ', name: 'Nasdaq-100 ETF'}, 'Nasdaq 100 slips'));
+});
+
+test('news address, cleaning and refresh', async t => {
+  assert.equal(feedURL({hostname: 'me.github.io', pathname: '/stocks/'}), 'https://raw.githubusercontent.com/me/stocks/news-data/latest.json');
+  assert.equal(feedURL({hostname: 'localhost', pathname: '/'}), 'news.json');
+  assert.deepEqual(cleanNews([{t: 'A', u: 'javascript:alert(1)', at: 1}, {t: 'B', u: 'http://x', at: 1}, {t: '', u: 'https://x', at: 1}, null, {t: 'C', u: 'https://x', at: 1}]).map(n => n.t), ['C']);
+  let time = 1e12, asked = [], down = false;
+  t.mock.method(globalThis, 'fetch', async u => {
+    asked.push(String(u));
+    if (down) throw new TypeError('offline');
+    return new Response(JSON.stringify(String(u).startsWith('news') ? {made: '2026-01-01T00:00:00Z', sources: ['a', 'b'], items: [{t: 'Hello', u: 'https://x/1', at: 5, k: 'news', s: 'a'}]}
+      : [{headline: 'Hello!', url: 'https://x/2', source: 'b', datetime: 9}, {headline: 'About SPY', url: 'https://x/3', source: 'b', datetime: 1}]));
+  });
+  const store = createStore(memory()), news = createNews({store, url: 'news.json', onChange() {}, now: () => time});
+  store.set({key: 'k', items: store.state.items.filter(i => i.symbol === 'SPY')});
+  await news.run();
+  assert.equal(asked.length, 2);
+  assert.deepEqual(headlines(store).map(n => n.t), ['Hello!', 'About SPY'], 'the same headline twice shows once');
+  await news.run();
+  assert.equal(asked.length, 2, 'not again so soon');
+  time += 11 * 60_000;
+  down = true;
+  await news.run();
+  assert.ok(news.failed && headlines(store).length === 2, 'a failure keeps what was there');
+});
+
+test('feeds are read, tidied and merged', () => {
+  const rss = `<rss><item><title><![CDATA[Fed &amp; markets <b>rise</b>]]></title><link>http://a.com/1?utm_source=x&amp;id=2</link><pubDate>Thu, 24 Dec 2026 00:39:29 GMT</pubDate></item>
+    <item><title>Bad link</title><link>javascript:alert(1)</link><pubDate>Thu, 24 Dec 2026 00:39:29 GMT</pubDate></item></rss>`;
+  const [a, b] = parseFeed(rss, 'BBC', 'news');
+  assert.deepEqual([a.t, a.u, a.at], ['Fed & markets rise', 'https://a.com/1?id=2', Date.UTC(2026, 11, 24, 0, 39, 29)]);
+  assert.equal(b.u, null);
+  const [g] = parseFeed('<item><title>Oil slips - Reuters</title><link>https://g/1</link><source url="x">Reuters</source><pubDate>2026-12-24 00:36:58</pubDate></item>', 'Google News', 'news');
+  assert.deepEqual([g.t, g.s, g.at], ['Oil slips', 'Reuters', Date.UTC(2026, 11, 24, 0, 36, 58)]);
+  const [v] = parseFeed('<entry><title>Clip</title><link rel="alternate" href="https://y/1"/><published>2026-12-24T00:00:00+00:00</published></entry>', 'CNBC', 'video');
+  assert.equal(v.u, 'https://y/1');
+  const now = Date.UTC(2026, 11, 24, 1), batches = SOURCES.map(() => []);
+  batches[0] = [{...a}, {...a, t: 'Old', at: 0}, b];
+  batches[1] = [{...a, u: 'https://b.com'}];
+  batches[2] = null;
+  const out = merge(batches, [{...a, t: 'Kept from before', from: 2}, {...a, t: 'Replaced', from: 0}], now);
+  assert.deepEqual(out.map(n => n.t).sort(), ['Fed & markets rise', 'Kept from before']);
 });

@@ -13,11 +13,17 @@ const {chromium} = createRequire(import.meta.url)('playwright');
 const root = pathToFileURL(await mkdtemp(join(tmpdir(), 'portfolio-')) + '/'); // a copy, so the update check can change it
 await cp(new URL('../', import.meta.url), root, {recursive: true, filter: path => !/\.git$|node_modules/.test(path)});
 const types = {html: 'text/html', js: 'text/javascript', css: 'text/css', png: 'image/png', webmanifest: 'application/manifest+json'};
-let served = 0;
+let served = 0, lead = 'Bitcoin steadies after a busy week';
+const HOUR = 3_600_000, edition = () => ({made: new Date().toISOString(), sources: ['Reuters', 'BBC', 'CNBC', 'SEC'], items: [
+  {t: lead, u: 'https://example.com/1', s: 'Reuters', k: 'news', at: Date.now() - HOUR / 4, tags: []},
+  {t: 'Stocks edge higher as traders weigh the latest inflation figures', u: 'https://example.com/2', s: 'BBC', k: 'news', at: Date.now() - 2 * HOUR, tags: []},
+  {t: 'What the bond market is telling investors about next year', u: 'https://example.com/3', s: 'CNBC', k: 'video', at: Date.now() - 5 * HOUR, tags: []},
+  {t: 'SEC proposes simpler fund disclosures', u: 'https://example.com/4', s: 'SEC', k: 'official', at: Date.now() - 30 * HOUR, tags: []}]});
 // Served from a subfolder, as GitHub Pages does.
 const server = createServer(async (req, res) => {
   served++;
   const path = new URL(req.url, 'http://x').pathname.replace('/portfolio/', '') || 'index.html';
+  if (path === 'news.json') return res.writeHead(200, {'content-type': 'application/json'}).end(JSON.stringify(edition()));
   try { const body = await readFile(new URL(path, root)); res.writeHead(200, {'content-type': types[path.split('.').pop()] ?? 'text/plain'}).end(body); }
   catch { res.writeHead(404).end(); }
 });
@@ -82,16 +88,25 @@ await see('BTC is already on your list');
 await page.getByRole('radio', {name: 'Stock or ETF'}).check();
 await page.locator('#symbol').fill('vanguard');
 await page.getByRole('button', {name: /^VOO/}).click();
-await page.getByLabel('Amount you own').fill('10');
+await page.getByLabel('Amount you own (optional)').fill('10');
 await page.getByLabel('Average cost').fill('400');
 await shot('3-add');
 await page.locator('#sheet .primary').click();
 await see('$5,000.00');
 await page.getByRole('button', {name: 'Watchlist'}).click();
 await page.getByRole('button', {name: /^BTC/}).click();
-await page.getByLabel('Amount you own').fill('0.5');
+await page.getByText('Add an amount you own').click();
+await page.getByLabel('Amount you own (optional)').fill('0.5');
+await page.evaluate(() => document.querySelector('#sheet').scrollTo(0, 0));
 await page.locator('#sheet .plot svg').waitFor();
 await shot('4-detail');
+await see('Outlook for 1 month');
+await see('Bitcoin steadies');
+await page.locator('#sheet .outlook').scrollIntoViewIfNeeded();
+await page.getByText('How far to trust this').click();
+await see('longer forecasts for coins failed testing');
+await page.locator('#sheet .about').scrollIntoViewIfNeeded();
+await shot('4b-outlook');
 await page.getByRole('button', {name: 'Save', exact: true}).click();
 await page.getByRole('button', {name: 'Portfolio', exact: true}).click();
 await see('$28,500.00');
@@ -108,6 +123,23 @@ await page.getByRole('button', {name: 'Hide amounts'}).click();
 assert.ok(!/\$\d/.test(await page.locator('#view').innerText()), 'hidden amounts must not leak');
 await shot('5c-hidden');
 await page.getByRole('button', {name: 'Show amounts'}).click();
+
+await page.getByRole('button', {name: 'Outlook', exact: true}).click();
+await page.getByRole('button', {name: '3 months'}).click();
+await page.getByRole('button', {name: /^VOO: \d+% chance of a rise/}).waitFor();
+await see('1 month only');
+await shot('5e-outlook');
+await page.getByRole('button', {name: /^VOO/}).click();
+await see('Usual for index funds');
+await shot('5f-stock');
+await page.getByRole('button', {name: 'Close'}).click();
+await page.getByRole('button', {name: 'News', exact: true}).click();
+await see('4 sources, gathered');
+await shot('5g-news');
+await page.getByRole('button', {name: 'My list'}).click();
+await see('Bitcoin steadies');
+assert.equal(await page.getByText('SEC proposes').count(), 0);
+await page.getByRole('button', {name: 'All', exact: true}).click();
 
 // A backup restores what was removed.
 await page.getByRole('button', {name: 'Settings'}).click();
@@ -144,13 +176,23 @@ await see('$28,500.00');
 await see(/^Offline\. Prices from/);
 await page.locator('#view .plot svg').waitFor();
 await shot('6-reopened-offline');
+await page.getByRole('button', {name: 'Outlook', exact: true}).click();
+await page.getByRole('button', {name: /^VOO: \d+% chance of a rise/}).waitFor();
+await page.getByRole('button', {name: 'News', exact: true}).click();
+await see('Bitcoin steadies');
 assert.deepEqual([served, calls], before, 'the offline app must not have needed the network');
 
+// News asks at most once a minute, so make the saved copy look older.
+await page.evaluate(() => { const n = JSON.parse(localStorage['pf:news']); n.fetchedAt -= 3_600_000; localStorage['pf:news'] = JSON.stringify(n); });
+await page.reload();
+lead = 'Bitcoin jumps while you were away';
 btc = 50000;
 const start = Date.now();
 await context.setOffline(false);
-await see('$30,000.00');
+await see('Bitcoin jumps while you were away');
 const took = Date.now() - start;
+await page.getByRole('button', {name: 'Portfolio', exact: true}).click();
+await see('$30,000.00');
 assert.match(await status(), /^Updated/);
 await shot('7-reconnected');
 
@@ -173,7 +215,7 @@ assert.equal(wide, false, 'nothing may overflow sideways');
 const keys = await page.evaluate(async () => [Object.keys(localStorage), await caches.keys()]);
 assert.ok(keys[0].every(k => k.startsWith('pf:')) && keys[1].every(k => k.startsWith('pf-')), JSON.stringify(keys));
 assert.deepEqual(errors, []);
-console.log(`Passed. Prices were updated ${took} ms after reconnecting.`);
+console.log(`Passed. News and prices were updated ${took} ms after reconnecting.`);
 await browser.close();
 server.close();
 await rm(root, {recursive: true});
