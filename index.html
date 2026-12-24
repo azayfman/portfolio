@@ -26,6 +26,7 @@
 <header id="bar">
  <h1 id="title">Portfolio</h1>
  <button id="add" type="button" aria-label="Add"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></button>
+ <div id="load" role="progressbar" aria-valuemin="0" aria-valuemax="100"><i></i></div>
  <button id="status" type="button" data-tone="idle" aria-live="polite"><i aria-hidden="true"></i><span id="status-text">Starting</span></button>
 </header>
 <main id="view"></main>
@@ -36,6 +37,7 @@
  <button type="button" data-tab="news"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h13v14H6a2 2 0 0 1-2-2zM17 9h3v8a2 2 0 0 1-2 2M8 9h5M8 13h5"/></svg><span>News</span></button>
  <button type="button" data-tab="settings"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h9M19 7h1M4 17h1M11 17h9M16 4v6M8 14v6"/></svg><span>Settings</span></button>
 </div><i id="tab-thumb" class="thumb"></i></nav>
+<div id="ready" role="status" hidden><span>New version ready</span><button type="button">Reload</button></div>
 <dialog id="sheet" aria-labelledby="sheet-title"></dialog>
 <noscript>This app needs JavaScript.</noscript>
 </body>

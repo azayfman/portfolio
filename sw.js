@@ -1,11 +1,11 @@
 // Keeps the app itself on the device so it opens with no connection. Prices are not handled here: see js/store.js.
 // VERSION is a fingerprint of the files below. Run "node tools/stamp.mjs" after changing any of them,
 // or installed copies will stay on the old version.
-const VERSION = 'd86a8bfca0ad';
+const VERSION = '0758e5d79d85';
 const FILES = [
   'index.html', 'manifest.webmanifest', 'css/app.css',
   'js/app.js', 'js/store.js', 'js/providers.js', 'js/sync.js', 'js/math.js',
-  'js/chart.js', 'js/backfill.js', 'js/outlook.js', 'js/outlook-model.js', 'js/news.js', 'js/motion.js',
+  'js/chart.js', 'js/backfill.js', 'js/outlook.js', 'js/outlook-model.js', 'js/news.js', 'js/motion.js', 'js/updates.js',
   'icons/icon-192.png', 'icons/icon-512.png', 'icons/apple-touch-icon.png',
 ];
 // Other apps on this address have caches too, so only ever touch names with this prefix.
@@ -14,10 +14,17 @@ const PREFIX = 'pf-app-', CACHE = PREFIX + VERSION;
 // All files must arrive or the install fails, and the version already on the device carries on.
 self.addEventListener('install', event => event.waitUntil((async () => {
   const cache = await caches.open(CACHE);
+  let done = 0;
+  // Tells open copies of this app how far along the download is. Other apps on this address are left out.
+  const report = async () => {
+    const loaded = ++done / FILES.length;
+    for (const page of await self.clients.matchAll({includeUncontrolled: true})) if (page.url.startsWith(self.registration.scope)) page.postMessage({loaded});
+  };
   await Promise.all(FILES.map(async file => {
     const response = await fetch(`${file}?v=${VERSION}`, {cache: 'reload'});
     if (!response.ok) throw new Error(`${file}: ${response.status}`);
     await cache.put(file, response);
+    await report();
   }));
   await self.skipWaiting(); // safe: an open page has already loaded every script it uses
 })()));

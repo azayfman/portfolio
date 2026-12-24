@@ -13,7 +13,7 @@ const {chromium} = createRequire(import.meta.url)('playwright');
 const root = pathToFileURL(await mkdtemp(join(tmpdir(), 'portfolio-')) + '/'); // a copy, so the update check can change it
 await cp(new URL('../', import.meta.url), root, {recursive: true, filter: path => !/\.git$|node_modules/.test(path)});
 const types = {html: 'text/html', js: 'text/javascript', css: 'text/css', png: 'image/png', webmanifest: 'application/manifest+json'};
-let served = 0, lead = 'Bitcoin steadies after a busy week';
+let served = 0, broken = false, lag = 0, lead = 'Bitcoin steadies after a busy week';
 const HOUR = 3_600_000, edition = () => ({made: new Date().toISOString(), sources: ['Reuters', 'BBC', 'CNBC', 'SEC'], items: [
   {t: lead, u: 'https://example.com/1', s: 'Reuters', k: 'news', at: Date.now() - HOUR / 4, tags: []},
   {t: 'Stocks edge higher as traders weigh the latest inflation figures', u: 'https://example.com/2', s: 'BBC', k: 'news', at: Date.now() - 2 * HOUR, tags: []},
@@ -23,6 +23,8 @@ const HOUR = 3_600_000, edition = () => ({made: new Date().toISOString(), source
 const server = createServer(async (req, res) => {
   served++;
   const path = new URL(req.url, 'http://x').pathname.replace('/portfolio/', '') || 'index.html';
+  if (broken && path === 'js/math.js') return res.writeHead(500).end();
+  if (lag && req.url.includes('?v=')) await new Promise(r => setTimeout(r, Math.random() * lag));
   if (path === 'news.json') return res.writeHead(200, {'content-type': 'application/json'}).end(JSON.stringify(edition()));
   try { const body = await readFile(new URL(path, root)); res.writeHead(200, {'content-type': types[path.split('.').pop()] ?? 'text/plain'}).end(body); }
   catch { res.writeHead(404).end(); }
@@ -55,7 +57,7 @@ await context.addInitScript(() => { if (!localStorage['pf:state']) localStorage[
   items: [['stock', 'SPY', 'S&P 500 ETF'], ['stock', 'QQQ', 'Nasdaq-100 ETF'], ['crypto', 'BTC', 'Bitcoin'], ['crypto', 'ETH', 'Ethereum']].map(([type, symbol, name]) => ({type, symbol, name}))}); });
 let page = await context.newPage();
 const errors = [];
-const watch = p => { p.on('pageerror', e => errors.push(String(e))); p.on('console', m => { if (m.type() === 'error' && !/401|ERR_INTERNET_DISCONNECTED/.test(m.text())) errors.push(m.text()); }); };
+const watch = p => { p.on('pageerror', e => errors.push(String(e))); p.on('console', m => { if (m.type() === 'error' && !/401|status of 500|ERR_INTERNET_DISCONNECTED/.test(m.text())) errors.push(m.text()); }); };
 watch(page);
 const shot = name => process.env.SHOTS && page.screenshot({path: `${process.env.SHOTS}/${name}.png`});
 const see = (text, timeout = 3000) => page.getByText(text).first().waitFor({timeout});
@@ -212,12 +214,30 @@ await shot('7-reconnected');
 const html = new URL('index.html', root), stamp = () => execFileSync('node', [fileURLToPath(new URL('tools/stamp.mjs', root))]);
 await writeFile(html, (await readFile(html, 'utf8')).replace('<title>Portfolio<', '<title>Newer<'));
 stamp();
-await page.evaluate(async () => {
-  const done = new Promise(r => navigator.serviceWorker.addEventListener('controllerchange', r, {once: true}));
-  await (await navigator.serviceWorker.ready).update();
-  await done;
-});
-await page.reload();
+const look = () => page.evaluate(async () => { (await navigator.serviceWorker.ready).update().catch(() => {}); });
+const bar = page.locator('#load');
+lag = 900;
+broken = true; // a download that fails leaves quietly, with no offer to reload
+await look();
+await page.locator('#load[data-on][aria-label^="Downloading"]').waitFor();
+await page.locator('#load:not([data-on])').waitFor({state: 'attached'});
+await page.waitForTimeout(1000);
+assert.equal(await page.locator('#ready').isVisible(), false);
+broken = false;
+await writeFile(html, (await readFile(html, 'utf8')) + '\n');
+stamp();
+await look();
+await page.locator('#load[data-on][aria-label^="Downloading"]').waitFor();
+await page.waitForFunction(() => Number(document.querySelector('#load').ariaValueNow) >= 40);
+await shot('7b-updating');
+assert.ok(Number(await bar.getAttribute('aria-valuenow')) < 100);
+assert.match(await status(), /^Updated/, 'the age of the prices must stay on screen');
+await see('New version ready', 10_000);
+await page.waitForTimeout(500);
+await shot('7c-ready');
+lag = 0;
+await page.getByRole('button', {name: 'Reload'}).click();
+await page.waitForFunction(() => document.title === 'Newer');
 assert.equal(await page.title(), 'Newer');
 await see('$30,000.00');
 assert.equal((await page.evaluate(() => caches.keys())).length, 1, 'the old version must be cleared away');

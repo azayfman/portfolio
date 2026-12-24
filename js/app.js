@@ -6,6 +6,7 @@ import {lineChart, sparkline, inRange, RANGES} from './chart.js';
 import {outlook, isBondFund, verdict, trust, horizonName} from './outlook.js';
 import {createNews, feedURL, headlines, ago, KINDS, OUTLETS, outletOn} from './news.js';
 import {createSheet, drawCharts, enter, glide, glow, roll, spot} from './motion.js';
+import {createLine, createNote, followUpdates} from './updates.js';
 import {isHeld, position, totals, series, holdingsSeries, sorted, money, price, rough, change, percent, tone, when} from './math.js';
 
 const $ = id => document.getElementById(id);
@@ -65,6 +66,13 @@ function chartWithRanges(points, format, short, label, redraw) {
 }
 
 // ---- status line ----
+let updating = null, updated = false; // how much of a new version has arrived, and whether one is waiting to be used
+const line = createLine($('load')), noteReady = createNote($('ready'));
+function showProgress(worked = sync.status === 'live') {
+  if (updating !== null) line(updating, 'Downloading a new version of the app');
+  else line(sync.progress, 'Updating prices', worked);
+}
+
 function statusText() {
   const at = store.state.syncedAt, from = at ? when(at) : null;
   if (store.saveFailed) return "This device's storage is full, so changes aren't being saved";
@@ -496,6 +504,7 @@ function openItem(id) {
 const bar = $('tabs').firstElementChild, tabButton = name => bar.querySelector(`[data-tab=${name}]`);
 const VIEWS = {portfolio: portfolioView, watchlist: watchlistView, outlook: outlookView, news: newsView, settings: settingsView};
 function render() {
+  showProgress();
   $('status').dataset.tone = store.saveFailed ? 'unreachable' : sync.status;
   if ($('status-text').textContent !== statusText()) $('status-text').textContent = statusText();
   // Settings holds a text box, so a price arriving must not redraw it.
@@ -533,7 +542,11 @@ $('tabs').addEventListener('click', e => { const b = e.target.closest('button');
 addEventListener('online', wake);
 addEventListener('offline', () => { backfill.stop(); news.stop(); sync.offline(); });
 // iOS freezes a web app in the background, so catch up when it is opened again.
-const reopened = () => { if (visible() && !(sync.status === 'live' && Date.now() - store.state.syncedAt < 10_000)) wake(); };
+const reopened = () => {
+  if (!visible()) return;
+  if (updated) noteReady(); else checkForUpdate();
+  if (!(sync.status === 'live' && Date.now() - store.state.syncedAt < 10_000)) wake();
+};
 document.addEventListener('visibilitychange', reopened);
 addEventListener('pageshow', e => { if (e.persisted) reopened(); });
 
@@ -545,4 +558,8 @@ render(); // saved prices first, before any network
 markTab();
 wake();
 navigator.storage?.persist?.().catch(() => {});
-if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
+const checkForUpdate = followUpdates({
+  onProgress(part, worked) { updating = part; showProgress(worked); },
+  onReady() { updated = true; noteReady(); },
+});
+$('ready').querySelector('button').addEventListener('click', () => location.reload());

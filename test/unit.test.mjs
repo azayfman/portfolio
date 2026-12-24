@@ -327,3 +327,16 @@ test('outlets are recognised by the names feeds use', () => {
   assert.ok(item('GOOGL', 'Alphabet')({t: 'Google wins appeal', tags: []}) && item('META', 'Meta Platforms')({t: 'Meta cuts jobs', tags: []}));
   assert.ok(!item('WELL', 'Welltower')({t: 'Stocks end the year WELL up', tags: []}));
 });
+
+test('only a refresh someone is waiting for shows progress', async () => {
+  const store = createStore(memory()), seen = [];
+  store.set({key: 'k'});
+  const sync = createSync({store, isOnline: () => true, isVisible: () => true, onChange: () => seen.push(sync?.progress), getQuote: async () => ({price: 1, prev: 1, at: 1})});
+  await sync.wake();
+  assert.ok(seen.some(p => p > 0 && p < 1) && seen.filter(p => p !== null).every((p, i, a) => !i || p >= a[i - 1]));
+  assert.equal(sync.progress, null);
+  seen.length = 0;
+  await sync.refresh();
+  assert.ok(seen.length && seen.every(p => p === null));
+  sync.offline();
+});
