@@ -1,11 +1,12 @@
 // Keeps the app itself on the device so it opens with no connection. Prices are not handled here: see js/store.js.
 // VERSION is a fingerprint of the files below. Run "node tools/stamp.mjs" after changing any of them,
 // or installed copies will stay on the old version.
-const VERSION = 'e385b6c0aa73';
+const VERSION = '8355a36068a5';
 const FILES = [
   'index.html', 'manifest.webmanifest', 'css/app.css',
-  'js/app.js', 'js/store.js', 'js/providers.js', 'js/sync.js', 'js/math.js',
-  'js/chart.js', 'js/backfill.js', 'js/outlook.js', 'js/outlook-model.js', 'js/news.js', 'js/motion.js', 'js/updates.js', 'js/market.js', 'js/daily.js',
+  'js/app.js', 'js/theme.js', 'js/store.js', 'js/providers.js', 'js/sync.js', 'js/math.js',
+  'js/chart.js', 'js/backfill.js', 'js/outlook.js', 'js/outlook-model.js', 'js/news.js', 'js/motion.js', 'js/updates.js', 'js/market.js', 'js/daily.js', 'js/core.js', 'js/sheet.js', 'js/stock.js', 'js/trades.js',
+  'js/portfolio.js', 'js/watchlist.js', 'js/forecast.js', 'js/stories.js', 'js/settings.js',
   'icons/icon-192.png', 'icons/icon-512.png', 'icons/apple-touch-icon.png',
 ];
 // Other apps on this address have caches too, so only ever touch names with this prefix.

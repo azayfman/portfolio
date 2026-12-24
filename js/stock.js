@@ -1,0 +1,356 @@
+// The page for one stock or coin, and the page that adds one.
+import {$, ICONS, el, app, button, chartGap, count, icon, dateName, dayName, link, listed, market, online, own, past, priceLine, rangedChart, store, sync, backfill, soon, toast, wake} from './core.js';
+import {MARKET, cleanAmount, cleanSymbol, idOf} from './store.js';
+import {closeSheet, field, openSheet, sheet} from './sheet.js';
+import {getLong, getToday, listCoins, matchCoins, nextReport, searchOpen, searchStocks} from './providers.js';
+import {KINDS, looksSplit, settle, today, cleanTrades} from './trades.js';
+import {join} from './daily.js';
+import {drawCharts, glow} from './motion.js';
+import {lineChart} from './chart.js';
+import {change, isHeld, large, money, percent, position, price, rough, tone, totals, when} from './math.js';
+import {headlines} from './news.js';
+import {outlookSection} from './forecast.js';
+import {story} from './stories.js';
+import {rowNote} from './portfolio.js';
+
+const DAY = 86_400_000;
+const fact = (name, value) => value === null || value === undefined ? null : el('div', {}, el('dt', {}, name), el('dd', {}, value));
+
+// ---- charts ----
+const daily = new Map(); // today's steps, kept while the app is open: id -> {points, at, problem}
+async function loadToday(item, redraw) {
+  const saved = daily.get(item.id);
+  if (saved?.loading || !online() || Date.now() - (saved?.at ?? 0) < 120_000) return;
+  daily.set(item.id, {...saved, loading: true});
+  try { daily.set(item.id, {points: await getToday(item, {chartKey: store.state.chartKey}), at: Date.now()}); }
+  catch (error) { daily.set(item.id, {points: saved?.points, at: Date.now(), problem: error.kind ?? 'network'}); }
+  redraw();
+}
+let fetching = null;
+async function loadLong(item, redraw) {
+  if (fetching || !online() || !store.history[item.id]) return;
+  fetching = item.id;
+  try {
+    const points = await getLong(item), h = store.history[item.id];
+    if (h) store.saveHistory(item.id, join(points, h.points), h.fetchedAt, true);
+  } catch {} finally { fetching = null; }
+  redraw();
+}
+
+let versus = ''; // what the chart is compared with, while the app is open
+function chartFor(item, redraw) {
+  const label = `Past price of ${item.symbol}`, format = price, points = past(item);
+  const others = [...new Map([MARKET.stock, ...store.state.items].filter(i => i.id !== item.id && past(i)).map(i => [i.id, i])).values()];
+  const other = others.find(i => i.id === versus), level = item.cost ? {name: 'Your average cost', value: item.cost} : null;
+  const box = rangedChart(['1D'], range => {
+    if (range === '1D') {
+      const d = daily.get(item.id);
+      loadToday(item, redraw);
+      if (d?.points?.length > 1) return lineChart(d.points, {format, short: rough, label, hours: true, onIdle: redraw});
+      return el('p', {class: 'fine gap'}, item.type === 'stock' && !store.state.chartKey ? 'A one-day chart for a stock needs a free Twelve Data key, which you can add in Settings.'
+        : !online() ? "Today's chart needs a connection." : d?.problem ? "Today's chart isn't available right now." : 'Loading today.');
+    }
+    if (!points) return el('p', {class: 'fine gap'}, sync.problems[item.id] === 'unknown' ? '' : chartGap([item]));
+    const older = item.type === 'crypto' && (range === '5Y' || range === 'All') && !store.history[item.id]?.long;
+    if (older) loadLong(item, redraw);
+    return [priceLine(points, range, {format, short: rough, label, level: store.state.hidden ? null : level, other: other && {name: other === MARKET.stock || other.symbol === 'SPY' ? 'S&P 500' : other.symbol, points: past(other)}, onIdle: redraw}),
+      older ? el('p', {class: 'fine'}, online() ? 'Loading older prices.' : 'Older prices need a connection.') : null];
+  }, redraw);
+  if (points && others.length && store.state.range !== '1D') {
+    const pick = el('select', {id: 'versus', onchange: () => { versus = pick.value; redraw(true); }}, el('option', {value: ''}, 'Nothing'),
+      others.map(i => el('option', {value: i.id, selected: i.id === versus}, i.symbol === 'SPY' ? 'S&P 500 (SPY)' : i.symbol)));
+    box.append(el('div', {class: 'line'}, el('label', {for: 'versus'}, 'Compare with'), pick));
+  }
+  return box;
+}
+
+// ---- figures ----
+const reports = new Map(); // announced earnings dates, asked for once while the app is open
+function nextEarnings(item, f, redraw) {
+  const key = store.state.key;
+  if (key && online() && !reports.has(item.id)) {
+    reports.set(item.id, null);
+    nextReport(item.symbol, {key}).then(day => { reports.set(item.id, day); if (day) redraw(); }).catch(() => {});
+  }
+  if (reports.get(item.id)) return dateName(reports.get(item.id));
+  // Companies report at much the same time each year, so last year's date is a fair guide.
+  const guess = f?.reports?.map(d => d + 364 * DAY).filter(d => d >= today()).sort((a, b) => a - b)[0];
+  return guess && guess - f.reports[0] < 130 * DAY ? `Around ${dayName(guess + DAY / 2)}, going by last year` : null;
+}
+function figures(item, q, points, redraw) {
+  const crypto = item.type === 'crypto', f = store.facts[item.id], year = points?.filter(p => p[0] > points.at(-1)[0] - 366 * DAY).map(p => p[1]);
+  const paid = (f?.dividends ?? []).filter(([d]) => d > Date.now() - 366 * DAY).reduce((sum, [, n]) => sum + n, 0);
+  return [el('dl', {class: 'facts'},
+    q && !crypto ? fact('Open', q.open && price(q.open)) : null, q && fact(crypto ? '24 hours ago' : 'Previous close', q.prev && price(q.prev)),
+    q && fact(crypto ? '24-hour high' : 'High', q.high && price(q.high)), q && fact(crypto ? '24-hour low' : 'Low', q.low && price(q.low)),
+    year?.length > 200 ? [fact('Highest close in a year', price(Math.max(...year))), fact('Lowest close in a year', price(Math.min(...year)))] : null,
+    q && f?.shares ? fact('Company value', large(f.shares * q.price)) : null,
+    q && f?.earned ? fact('Price to earnings', f.earned > 0 ? (q.price / f.earned).toFixed(1) : 'Losing money') : null,
+    q && paid ? fact('Dividends, past year', `${price(paid)} a share (${percent(paid, q.price).slice(1)})`) : null,
+    crypto ? null : fact('Next earnings', nextEarnings(item, f, redraw)),
+    f?.sector ? fact('Sector', f.sector) : null, f?.industry ? fact('Industry', f.industry.replace(/-/g, ', ')) : null),
+  q ? el('p', {class: 'fine'}, q.closing ? `Closing price from ${dayName(q.at)}` : `Price as of ${when(q.at)}`) : null];
+}
+
+// ---- what you own ----
+const inDay = day => new Date(day).toISOString().slice(0, 10);
+function readTrade(root, error) {
+  const get = name => root.querySelector(`[name=${name}]`), k = root.querySelector('[name=kind]:checked')?.value ?? 'buy';
+  const n = cleanAmount(get('n').value), p = k === 'dividend' ? null : cleanAmount(get('p').value), d = get('d').value ? Date.parse(get('d').value) : null;
+  if (n === undefined || p === undefined) { error.textContent = 'Use plain numbers, such as 12.5.'; return null; }
+  if (!n) { error.textContent = k === 'dividend' ? 'Enter how much you were paid.' : 'Enter how much you bought or sold.'; return null; }
+  if (d !== null && (!Number.isFinite(d) || d > today() + DAY)) { error.textContent = "That date hasn't happened yet."; return null; }
+  if (d === null && k !== 'buy') { error.textContent = 'Enter the date.'; return null; }
+  return {k, n, p, d: d ?? today(), ...(d === null && {open: true})};
+}
+let serial = 0;
+function tradeForm(item, trade, done) {
+  const error = el('p', {class: 'error', role: 'alert'}), id = `t${++serial}`, unit = item.type === 'crypto' ? item.symbol : 'shares';
+  const kind = (value, text) => el('label', {class: 'choice'}, el('input', {type: 'radio', name: 'kind', value, checked: (trade?.k ?? 'buy') === value, onchange: words}), el('span', {}, text));
+  const amount = field(`${id}n`, '', {name: 'n', inputmode: 'decimal'}, trade?.n), each = field(`${id}p`, '', {name: 'p', inputmode: 'decimal'}, trade?.p), date = field(`${id}d`, '', {name: 'd', type: 'date', max: inDay(today())}, trade && !trade.open ? inDay(trade.d) : trade ? '' : inDay(today()));
+  const form = el('form', {onsubmit: event => {
+    event.preventDefault();
+    const next = readTrade(form, error);
+    if (!next) return;
+    const trades = cleanTrades([...item.trades.filter(t => t !== trade), next]);
+    if (settle(trades, store.facts[item.id]).short) { error.textContent = `That sells more than you owned on ${dateName(next.d)}.`; return; }
+    store.edit(item.id, {trades});
+    done();
+  }}, el('fieldset', {class: 'choices three'}, el('legend', {}, 'What happened'), kind('buy', 'Bought'), kind('sell', 'Sold'), kind('dividend', 'Dividend')),
+  amount, each, date, error, el('div', {class: 'pair-buttons'}, trade ? button('Delete', () => {
+    const before = item.trades, trades = before.filter(t => t !== trade);
+    if (settle(trades, store.facts[item.id]).short) { error.textContent = 'A later sale depends on this. Delete that first.'; return; }
+    store.edit(item.id, {trades});
+    toast(`${KINDS[trade.k]} deleted`, 'Undo', () => { store.edit(item.id, {trades: before}); app.render(); });
+    done();
+  }) : null, el('button', {class: 'primary'}, 'Save')));
+  function words() {
+    const k = form.querySelector('[name=kind]:checked').value;
+    amount[0].textContent = k === 'dividend' ? 'Total paid to you, in US dollars' : `How many ${unit}`;
+    each[0].textContent = 'Price for each, in US dollars (optional)';
+    for (const node of each) node.hidden = k === 'dividend';
+    date[0].textContent = k === 'buy' ? 'Date (optional)' : 'Date';
+  }
+  words();
+  return form;
+}
+function ownSection(item, redraw) {
+  const q = store.quotes[item.id], box = el('section', {class: 'part'}), held = isHeld(item), {hidden} = store.state, s = item.sum;
+  if (!item.trades.length) {
+    const details = el('details', {}, el('summary', {}, 'Add a purchase'));
+    details.append(tradeForm(item, null, redraw));
+    box.append(details);
+    return box;
+  }
+  box.append(el('h3', {}, held ? 'What you own' : 'You sold all of this'));
+  const p = held ? position(item, q) : null, t = totals(store.state.items, store.quotes, store.state.cash), both = (n, base) => hidden ? percent(n, base) : `${change(n)} (${percent(n, base)})`;
+  const colored = (n, text) => { const node = el('span', {class: tone(n)}, text); return node; };
+  box.append(el('dl', {class: 'facts'},
+    p && fact('Worth now', own(money(p.value))), p && t.value ? fact('Share of portfolio', `${Math.round(p.value / t.value * 100)}%`) : null,
+    held ? fact('You have', own(count(item.shares, item))) : null, held ? fact('Average cost', item.cost === null ? 'Not given' : own(price(item.cost))) : null,
+    p && p.gain !== null ? fact('Gain so far', colored(p.gain, both(p.gain, p.paid))) : null,
+    s.sold ? fact('Profit on sales', colored(s.realized, own(change(s.realized)))) : null,
+    s.dividends ? fact(item.trades.some(t => t.k === 'dividend') ? 'Dividends' : 'Dividends, before tax', own(money(s.dividends))) : null));
+  const split = looksSplit(q, store.history[item.id]?.points);
+  if (held && split) box.append(el('p', {class: 'notice'}, `This looks like a ${split} split. Your amount will adjust once the daily prices confirm it, usually within two days. Until then the value and gain here are wrong.`));
+  for (const [day, ratio] of s.splits) box.append(el('p', {class: 'fine'}, `Adjusted for the ${ratio >= 1 ? `${+ratio.toFixed(3)}-for-1` : `1-for-${+(1 / ratio).toFixed(3)}`} split on ${dateName(day)}.`));
+  if (item.trades.some(t => t.open)) box.append(el('p', {class: 'fine'}, 'Add the date you bought to count splits and dividends from then, and to compare with the S&P 500.'));
+  if (hidden) { box.append(button('Show amounts', () => { store.set({hidden: false}); redraw(); })); return box; }
+  const history = el('details', {}, el('summary', {}, `Buys and sales (${item.trades.length})`)), rows = el('div', {class: 'inside plain'});
+  const show = editing => rows.replaceChildren(...item.trades.toReversed().map(trade => trade === editing ? tradeForm(item, trade, redraw)
+    : el('button', {type: 'button', class: 'trade', onclick: () => show(trade)}, el('span', {}, el('b', {}, trade.k === 'dividend' ? `Dividend ${money(trade.n)}` : `${trade.open ? 'Owned' : KINDS[trade.k]} ${count(trade.n, item)}`),
+      el('small', {}, trade.open ? `No purchase date. Entered ${dateName(trade.d)}` : dateName(trade.d))), el('span', {}, trade.p === null ? '' : `at ${price(trade.p)}`))),
+    editing === 'new' ? tradeForm(item, null, redraw) : button('Add another', () => show('new')));
+  show();
+  history.append(rows);
+  box.append(history);
+  return box;
+}
+
+// ---- targets, notes and groups ----
+function tidySection(item, redraw) {
+  const error = el('p', {class: 'error', role: 'alert'}), said = el('p', {class: 'fine', role: 'status'});
+  const groups = [...new Set(store.state.items.map(i => i.group).filter(Boolean))], q = store.quotes[item.id];
+  const targets = el('form', {onsubmit: event => {
+    event.preventDefault();
+    const above = cleanAmount($('above').value), below = cleanAmount($('below').value);
+    if (above === undefined || below === undefined) { error.textContent = 'Use plain numbers, such as 150.'; return; }
+    if (q && above && above <= q.price) { error.textContent = `It is already above ${price(above)}.`; return; }
+    if (q && below && below >= q.price) { error.textContent = `It is already below ${price(below)}.`; return; }
+    store.edit(item.id, {above: above || null, below: below || null, hit: null});
+    said.textContent = above || below ? 'Saved. The app checks this whenever it is open.' : 'Targets cleared.';
+    app.render();
+  }}, field('above', 'Tell me when it rises to, in US dollars', {inputmode: 'decimal'}, item.above), field('below', 'Tell me when it falls to, in US dollars', {inputmode: 'decimal'}, item.below), error,
+  el('button', {class: 'primary'}, 'Save targets'), said, el('p', {class: 'fine'}, "A web app can't watch prices while it is closed. You'll see the note the next time you open it."));
+  const note = field('jot', 'Notes', {rows: 4, placeholder: 'Why you follow it, what would change your mind'}, item.note), group = field('group', 'Group', {list: 'groups', maxlength: 24, placeholder: 'For example, Long term', autocapitalize: 'words'}, item.group);
+  // Saved as they are typed, without redrawing the page under the keyboard.
+  note[1].addEventListener('input', () => store.edit(item.id, {note: note[1].value}));
+  group[1].addEventListener('input', () => store.edit(item.id, {group: group[1].value.trim()}));
+  const set = [item.above && `above ${price(item.above)}`, item.below && `below ${price(item.below)}`].filter(Boolean).join(', ');
+  return el('section', {class: 'part'},
+    el('details', {}, el('summary', {}, set ? `Price targets: ${set}` : 'Price targets'), targets),
+    el('details', {open: !!item.note}, el('summary', {}, 'Notes and group'), el('div', {class: 'inside plain'}, note, group, el('datalist', {id: 'groups'}, groups.map(g => el('option', {value: g}))),
+      el('label', {class: 'toggle'}, el('span', {}, 'Keep at the top of the watchlist'), el('input', {type: 'checkbox', checked: item.pinned, onchange: e => { store.edit(item.id, {pinned: e.target.checked}); app.render(); }})))));
+}
+
+export function openItem(id, side = 0) {
+  drawCharts();
+  const first = store.find(id), crypto = first.type === 'crypto', about = headlines(store, 'all', first).slice(0, 3), f = store.facts[id];
+  const top = el('div'), chart = el('div', {class: 'past'}), mine = el('div'), numbers = el('section', {class: 'part'}), view = el('div');
+  let shown = null, trades = null;
+  function drawChart() { chart.replaceChildren(chartFor(store.find(id), drawChart)); }
+  function drawNumbers() { const item = store.find(id); numbers.replaceChildren(el('h3', {}, 'Key figures'), ...figures(item, store.quotes[id], past(item), drawNumbers).filter(Boolean)); }
+  function draw() {
+    const item = store.find(id);
+    if (!item || chart.querySelector('[data-busy]') || document.activeElement === $('versus') && chart.contains($('versus'))) return;
+    const q = store.quotes[id], now = JSON.stringify([q, store.history[id]?.points.length, store.history[id]?.points.at(-1), sync.problems[id], backfill.problem, sync.status === 'offline', store.state.hidden, !!store.facts[id]]);
+    if (now !== shown) {
+      const fresh = shown === null;
+      shown = now;
+      top.replaceChildren(...(!q ? [el('p', {}, rowNote(item, q) ?? 'This one is not in the free daily prices. The price needs a free Finnhub key, which you can add in Settings.')] : [
+        glow(el('p', {class: 'sum small'}, price(q.price)), id, q.price),
+        q.prev ? el('p', {class: tone(q.price - q.prev)}, `${change(q.price - q.prev, q.price < 1)} (${percent(q.price - q.prev, q.prev)}) ${crypto ? 'in 24 hours' : 'since the previous close'}`) : '']));
+      drawChart();
+      drawNumbers();
+      if (fresh || !view.querySelector('.range')) view.replaceChildren(outlookSection(item));
+      trades = null;
+    }
+    // Left alone while someone is typing in it.
+    if (trades !== item.trades && !mine.contains(document.activeElement?.closest('form'))) { trades = item.trades; mine.replaceChildren(ownSection(item, () => { trades = null; document.activeElement?.blur(); draw(); app.render(); })); }
+  }
+  draw();
+  const order = app.order.includes(id) ? app.order.filter(i => store.find(i)) : store.state.items.map(i => i.id), at = order.indexOf(id);
+  const step = order.length > 1 ? by => openItem(order[(at + by + order.length) % order.length], by) : null;
+  openSheet(first.symbol, [store.nameOf(first) ? el('p', {class: 'fine'}, store.nameOf(first)) : null, top, chart, mine, numbers,
+    f?.about ? el('details', {class: 'about'}, el('summary', {}, `About ${store.nameOf(first) ?? first.symbol}`), el('p', {}, f.about)) : null,
+    view,
+    about.length ? el('section', {class: 'part news'}, el('h3', {}, 'In the news'), el('ul', {}, about.map(n => story(n)))) : null,
+    tidySection(first, draw),
+    el('button', {type: 'button', class: 'danger', onclick: () => {
+      const undo = store.takeOut(id);
+      closeSheet();
+      app.render();
+      toast(`${first.symbol} removed`, 'Undo', () => { undo(); app.render(); });
+    }}, `Remove ${first.symbol}`)], {redraw: draw, step, side});
+}
+
+// ---- adding ----
+// Suggestions while typing. Coins and the most traded US stocks come from lists saved on the device. Other stocks are looked up.
+async function suggest(type, text, signal) {
+  if (type === 'stock') {
+    const near = matchCoins((store.index?.symbols ?? []).map(([symbol, name]) => ({symbol, name})), text);
+    if (near.length >= 5 || !online()) return near;
+    const more = await (store.state.key ? searchStocks(text, {key: store.state.key, signal}).catch(() => searchOpen(text, {signal})) : searchOpen(text, {signal}));
+    return [...near, ...more.filter(m => !near.some(n => n.symbol === m.symbol))];
+  }
+  if (online() && Date.now() - (store.coins?.fetchedAt ?? 0) > 7 * DAY) {
+    try { store.saveCoins(await listCoins(signal), Date.now()); } catch (error) { if (!store.coins) throw error; }
+  }
+  return matchCoins(store.coins?.list ?? [], text);
+}
+// Names arrive in capitals from some sources.
+const tidyName = name => name && name === name.toUpperCase() && name.length > 5 ? name.toLowerCase().replace(/(^|[\s(/-])([a-z])/g, (all, a, b) => a + b.toUpperCase()).replace(/\b(Etf|Us|Usa|Uk|Ai|Ii|Iii|Plc|Adr|Reit|S&p|Spdr|Ishares|Msci)\b/g, w => ({Ishares: 'iShares'})[w] ?? w.toUpperCase()) : name;
+
+export function openAdd() {
+  const error = el('p', {class: 'error', role: 'alert'}), found = el('ul', {class: 'found', 'aria-label': 'Matches'}), done = el('p', {class: 'fine', role: 'status'});
+  const choice = (value, label, on) => el('label', {class: 'choice'}, el('input', {type: 'radio', name: 'type', value, checked: on, onchange: search}), el('span', {}, label));
+  const added = [];
+  let matches = [], timer, looking, sure = null; // sure: a symbol that could not be checked goes in on a second tap
+  const type = () => form.elements.type.value, bare = () => !form.elements.n.value.trim();
+  function search() {
+    clearTimeout(timer);
+    looking?.abort();
+    found.replaceChildren();
+    matches = [];
+    const text = $('symbol').value.trim(), kind = type(), mine = looking = new AbortController();
+    if (!text || text.includes(',')) return;
+    timer = setTimeout(async () => {
+      const results = await suggest(kind, text, mine.signal).catch(() => []);
+      if (looking === mine && !mine.signal.aborted) offer(results);
+    }, kind === 'stock' ? 300 : 50);
+  }
+  function offer(results) {
+    matches = results.filter(m => cleanSymbol(type(), m.symbol));
+    found.replaceChildren(...matches.slice(0, 6).map(m => {
+      const has = store.find(idOf(type(), m.symbol));
+      return el('li', {}, el('button', {type: 'button', class: 'pick', onclick: () => {
+        $('symbol').value = m.symbol;
+        matches = [m];
+        found.replaceChildren();
+        form.elements.n.focus();
+      }}, el('b', {}, m.symbol), el('small', {}, tidyName(m.name))),
+      el('button', {type: 'button', class: 'plus', disabled: !!has, 'aria-label': has ? `${m.symbol} is on your list` : `Add ${m.symbol}`, onclick: e => { put(m.symbol, m.name); e.currentTarget.disabled = true; }}, icon(ICONS.plus)));
+    }));
+  }
+  function put(symbol, name, more = {}) {
+    store.add(type(), symbol, {name: tidyName(name), ...more});
+    added.push(symbol);
+    done.textContent = `Added ${listed(added)}.`;
+    app.render();
+    wake();
+  }
+  // Finds what a symbol belongs to. Null means it couldn't be checked. {near} means there is no such thing, with what comes close.
+  async function check(symbol) {
+    const known = matches.find(m => m.symbol === symbol);
+    if (known) return known;
+    const results = await suggest(type(), symbol, new AbortController().signal).catch(() => null);
+    return results?.find(m => m.symbol === symbol) ?? (results && online() ? {near: results} : null);
+  }
+  const form = el('form', {onsubmit: async event => {
+    event.preventDefault();
+    const names = $('symbol').value.split(',').map(s => s.trim()).filter(Boolean), kind = type();
+    if (names.length > 1) return several(names);
+    const symbol = cleanSymbol(kind, names[0]);
+    if (!symbol) {
+      if (added.length && !names.length) { closeSheet(); return; }
+      error.textContent = names.length && matches.length ? 'Pick one of the matches above.' : 'Enter a ticker symbol, such as AAPL or BTC.';
+      return;
+    }
+    if (store.find(idOf(kind, symbol))) { error.textContent = `${symbol} is already on your list. Tap it there to change it.`; return; }
+    const trade = bare() ? null : readTrade(form, error);
+    if (!bare() && !trade) return;
+    error.textContent = 'Checking the symbol.';
+    const match = await check(symbol);
+    if (!form.isConnected || cleanSymbol(kind, $('symbol').value) !== symbol) return;
+    if (match?.near) {
+      error.textContent = match.near.length ? `There is no ${kind === 'crypto' ? 'coin' : 'US stock or ETF'} called ${symbol}. Pick one of the matches above.` : `${symbol} wasn't found. Check the spelling, or search by name.`;
+      offer(match.near);
+      return;
+    }
+    if (!match && sure !== symbol) { error.textContent = `${symbol} can't be checked right now. Tap Add again to add it anyway.`; sure = symbol; return; }
+    put(symbol, match?.name, trade ? {shares: trade.n, cost: trade.p, day: trade.open ? null : trade.d} : {});
+    closeSheet();
+  }}, el('fieldset', {class: 'choices'}, el('legend', {}, 'Type'), choice('stock', 'Stock or ETF', true), choice('crypto', 'Crypto')),
+  field('symbol', 'Name or symbol', {autocapitalize: 'off', autocorrect: 'off', spellcheck: 'false', placeholder: 'Apple, or several: AAPL, MSFT', oninput: search}),
+  found, done, field('n', 'Amount you own (optional)', {name: 'n', inputmode: 'decimal', placeholder: 'Leave blank to only watch it'}), field('p', 'Price you paid for each, in US dollars (optional)', {name: 'p', inputmode: 'decimal'}),
+  field('d', 'Date you bought it (optional)', {name: 'd', type: 'date', max: inDay(today())}), error, el('button', {class: 'primary'}, 'Add'));
+  async function several(names) {
+    if (!bare()) { error.textContent = 'Amounts can only be added one stock at a time.'; return; }
+    const symbols = [...new Set(names.map(n => cleanSymbol(type(), n)).filter(Boolean))].slice(0, 30), missed = [];
+    error.textContent = 'Checking the symbols.';
+    for (const symbol of symbols) {
+      if (store.find(idOf(type(), symbol))) continue;
+      matches = [];
+      const match = await check(symbol);
+      if (!form.isConnected) return;
+      if (match && !match.near) put(symbol, match.name); else missed.push(symbol);
+    }
+    error.textContent = missed.length ? `${listed(missed)} couldn't be found.` : '';
+    $('symbol').value = missed.join(', ');
+    if (!missed.length) closeSheet();
+  }
+  openSheet('Add', form);
+}
+
+export function openCash() {
+  const error = el('p', {class: 'error', role: 'alert'});
+  openSheet('Cash', el('form', {onsubmit: event => {
+    event.preventDefault();
+    const cash = cleanAmount($('cash').value);
+    if (cash === undefined) { error.textContent = 'Use a plain number, such as 2500.'; return; }
+    store.set({cash: cash || null, changed: store.state.changed + 1});
+    closeSheet();
+    app.render();
+  }}, field('cash', 'Cash in your account, in US dollars', {inputmode: 'decimal', placeholder: '0'}, store.state.cash), error, el('button', {class: 'primary'}, 'Save')));
+}
+Object.assign(app, {openItem, openAdd, openCash});

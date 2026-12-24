@@ -4,10 +4,14 @@
 // A source that fails keeps its earlier headlines, so one outage never empties the list.
 import {readFileSync, writeFileSync} from 'node:fs';
 import {pathToFileURL} from 'node:url';
+import {outletOf} from '../js/news.js';
 
-const HOUR = 3_600_000, youtube = id => `https://www.youtube.com/feeds/videos.xml?channel_id=${id}`;
+const HOUR = 3_600_000;
 const google = 'https://news.google.com/rss/';
 const best = (...sites) => encodeURIComponent(`(${sites.map(s => `site:${s}`).join(' OR ')}) (stocks OR markets OR economy OR earnings) when:2d`);
+const search = text => `${google}search?q=${encodeURIComponent(text)}&hl=en-US&gl=US&ceid=US:en`;
+// Headlines naming the companies the app starts with. A public list, so it says nothing about anyone's own.
+const about = (...names) => search(`(${names.map(n => `intitle:"${n}"`).join(' OR ')}) (stock OR shares OR earnings OR sales OR investors) when:3d`);
 // Add new sources at the end: saved headlines remember their source by its place in this list.
 export const SOURCES = [
   ['The Wall Street Journal', 'news', 'https://feeds.content.dowjones.io/public/rss/RSSMarketsMain'],
@@ -21,9 +25,10 @@ export const SOURCES = [
   ['Google News', 'news', `${google}search?q=stocks+when:1d&hl=en-US&gl=US&ceid=US:en`],
   ['Cointelegraph', 'news', 'https://cointelegraph.com/rss'],
   ['Decrypt', 'news', 'https://decrypt.co/feed'],
-  ['CNBC', 'video', youtube('UCrp_UI8XtuYfpiqluWLD7Lw')],
-  ['Bloomberg', 'video', youtube('UCIALMKvObZNtJ6AmdCLP7Lg')],
-  ['Yahoo Finance', 'video', youtube('UCEAZeUIeJs0IjQiqTCdVSIg')],
+  // YouTube refuses GitHub's machines, so videos come from the broadcasters' own pages.
+  ['Google News', 'video', search('site:cnbc.com/video (stocks OR markets OR Fed OR earnings OR economy) when:2d')],
+  ['Google News', 'video', search('site:bloomberg.com/news/videos (stocks OR markets OR Fed OR earnings OR economy) when:2d')],
+  ['Google News', 'video', search('site:finance.yahoo.com/video (stocks OR markets OR Fed OR earnings OR economy) when:2d')],
   ['Hacker News', 'community', `https://hn.algolia.com/api/v1/search_by_date?tags=story&hitsPerPage=300&attributesToRetrieve=title,created_at_i,objectID&attributesToHighlight=none&numericFilters=points%3E20,created_at_i%3E${Math.floor(Date.now() / 1000) - 7 * 86400}`],
   ['Stocktwits', 'community', 'https://api.stocktwits.com/api/2/trending/symbols.json'],
   ['Federal Reserve', 'official', 'https://www.federalreserve.gov/feeds/press_all.xml'],
@@ -31,7 +36,12 @@ export const SOURCES = [
   // Strong outlets with no open feed of their own, through Google News.
   ['Google News', 'news', `${google}search?q=${best('reuters.com', 'apnews.com', 'ft.com', 'theguardian.com/business')}&hl=en-US&gl=US&ceid=US:en`],
   ['Google News', 'news', `${google}search?q=${best('bloomberg.com', 'cnbc.com', 'barrons.com', 'economist.com')}&hl=en-US&gl=US&ceid=US:en`],
+  ['Google News', 'news', about('Apple', 'Google', 'Alphabet', 'Microsoft')],
+  ['Google News', 'news', about('Amazon', 'Meta', 'Tesla', 'Nvidia')],
+  ['Google News', 'news', about('SpaceX', 'Broadcom', 'Berkshire', 'Walmart')],
+  ['Google News', 'news', about('Eli Lilly', 'Exxon', 'NextEra', 'Welltower', 'Southern Copper')],
 ];
+const COMPANY = 20; // from here on, only outlets the app knows by name are kept
 const KEEP = {news: 72 * HOUR, video: 72 * HOUR, community: 7 * 24 * HOUR, official: 30 * 24 * HOUR}, MOST = {news: 40, video: 15, community: 20, official: 15};
 
 const NAMED = {amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: ' '};
@@ -94,7 +104,11 @@ export function merge(batches, previous, now = Date.now()) {
   return out.sort((a, b) => b.at - a.at);
 }
 
-async function load([source, kind, url]) {
+// Business sections and video pages also carry films, food and football. This keeps what bears on money.
+const GENERAL = new Set(['The New York Times', 'BBC', 'The Guardian']);
+const MATTERS = /\b(stocks?|shares?|shareholders?|market|markets|earnings|profits?|revenue|sales|inflation|prices?|econom\w*|tariffs?|trade|trading|traders?|invest\w*|recession|layoffs?|jobs?|jobless|unemployment|wages?|merger|deal|acqui\w+|takeover|buyout|antitrust|regulat\w*|rates?|fed|federal reserve|central bank|bank\w*|bonds?|yields?|debt|deficit|budget|tax\w*|dollar|currenc\w+|oil|gas|energy|gold|chips?|semiconductors?|crypto|bitcoin|IPO|C\.?E\.?O\.?s?|billion|trillion|million|exports?|imports?|sanctions|housing|mortgages?|retail\w*|consumers?|growth|GDP|firms?|compan(y|ies)|startups?|supply|factor(y|ies)|manufactur\w*|bankruptcy|funds?|Nvidia|Apple|Google|Alphabet|Amazon|Microsoft|Meta|Tesla|SpaceX|OpenAI|Anthropic|Boeing|Intel|Walmart|Exxon|AI)\b/i;
+
+async function load([source, kind, url], place) {
   const get = async u => {
     const res = await fetch(u, {headers: {'user-agent': 'Mozilla/5.0 (compatible; portfolio-news/1.0)'}, signal: AbortSignal.timeout(40_000)});
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
@@ -104,6 +118,8 @@ async function load([source, kind, url]) {
   if (source === 'Hacker News') list = parseHN(JSON.parse(await get(url)));
   else if (source === 'Stocktwits') list = parseStocktwits(JSON.parse(await get(url)), Date.now());
   else list = parseFeed(await get(url), source, kind);
+  if (GENERAL.has(source) || kind === 'video') list = list.filter(n => MATTERS.test(n.t));
+  if (place >= COMPANY) list = list.filter(n => outletOf(n.s) !== 'other');
   if (!list.length) throw new Error('no headlines');
   return list;
 }

@@ -1,8 +1,9 @@
-import {pack, unpack, join} from './daily.js';
+import {pack, unpack, join, thin} from './daily.js';
+import {cleanTrades, settle, today} from './trades.js';
 
 // Everything the app remembers, kept on this device.
 // Keys start with "pf:" because every GitHub Pages site under one account shares the same browser storage.
-const STATE = 'pf:state', QUOTES = 'pf:quotes', HISTORY = 'pf:history', COINS = 'pf:coins', NEWS = 'pf:news', FACTS = 'pf:facts', INDEX = 'pf:index';
+const STATE = 'pf:state', QUOTES = 'pf:quotes', HISTORY = 'pf:history', COINS = 'pf:coins', NEWS = 'pf:news', FACTS = 'pf:facts', INDEX = 'pf:index', LOG = 'pf:log', SEEN = 'pf:seen';
 export const VERSION = 3;
 
 // What a new install follows. A rule picks it, not a forecast: three broad funds, the ten largest US companies, the largest
@@ -38,10 +39,17 @@ export function cleanAmount(raw, comma = commaDecimals) {
   return Number.isFinite(n) && n >= 0 ? n : undefined;
 }
 
-const makeItem = (type, symbol, name = null, shares = null, cost = null) => ({id: idOf(type, symbol), type, symbol, name, shares, cost});
+const makeItem = (type, symbol, name = null, more = {}) => work({id: idOf(type, symbol), type, symbol, name, trades: [], note: '', group: '', pinned: false, above: null, below: null, hit: null, ...more});
+// shares, cost and sum always follow from the trades, so nothing else sets them.
+function work(item, facts) {
+  const {shares, cost, ...sum} = settle(item.trades, facts);
+  return {...item, shares, cost, sum};
+}
+// An amount given without a date. Splits and dividends count from the day it was entered.
+const openAmount = (shares, cost, day = today()) => shares ? [{k: 'buy', d: day, n: shares, p: cost ?? null, open: true}] : [];
 
 function defaults() {
-  return {v: VERSION, items: STARTERS.map(s => makeItem(...s)), key: '', chartKey: '', tab: 'watchlist', sort: 'added', range: '1Y', horizon: 2, newsKind: 'all', outlets: {}, hidden: false, syncedAt: null};
+  return {v: VERSION, items: STARTERS.map(s => makeItem(...s)), key: '', chartKey: '', tab: 'watchlist', sort: 'added', holdSort: 'value', split: 'company', group: '', range: '1Y', horizon: 2, oddsSort: 'added', newsKind: 'all', free: false, outlets: {}, saved: [], cash: null, theme: 'auto', hidden: false, syncedAt: null, backedUp: null, changed: 0};
 }
 
 // Older saves are upgraded here when the shape changes: add a step per version.
@@ -55,13 +63,17 @@ function restore(raw) {
   return {...defaults(), ...raw, v: VERSION, items};
 }
 
-function cleanItems(list) {
+const words = (v, most) => typeof v === 'string' ? v.slice(0, most) : '';
+function cleanItems(list, day) {
   if (!Array.isArray(list)) return null;
   const items = new Map();
   for (const i of list) {
     const type = i?.type === 'crypto' ? 'crypto' : 'stock', symbol = cleanSymbol(type, i?.symbol);
     if (symbol) {
-      const item = makeItem(type, symbol, typeof i.name === 'string' ? i.name.slice(0, 80) : null, cleanAmount(i.shares) ?? null, cleanAmount(i.cost) ?? null);
+      const item = makeItem(type, symbol, words(i.name, 80) || null, {
+        trades: Array.isArray(i.trades) ? cleanTrades(i.trades) : cleanTrades(openAmount(cleanAmount(i.shares), cleanAmount(i.cost), day)),
+        note: words(i.note, 2000), group: words(i.group, 24), pinned: i.pinned === true, above: cleanAmount(i.above) || null, below: cleanAmount(i.below) || null,
+        hit: i.hit?.at && i.hit?.price ? {side: i.hit.side === 'below' ? 'below' : 'above', target: +i.hit.target || null, price: +i.hit.price, at: +i.hit.at} : null});
       items.set(item.id, item);
     }
   }
@@ -69,11 +81,17 @@ function cleanItems(list) {
 }
 
 // Keys are left out of backups on purpose: a backup file is easy to pass around.
-export const makeBackup = items => JSON.stringify({app: 'portfolio', v: VERSION, saved: new Date().toISOString(), items}, null, 2);
+const CHOICES = ['sort', 'holdSort', 'split', 'range', 'horizon', 'oddsSort', 'free', 'outlets', 'saved', 'cash', 'theme'];
+export const makeBackup = state => JSON.stringify({app: 'portfolio', v: VERSION, saved: new Date().toISOString(),
+  items: state.items.map(({id, sum, hit, ...i}) => i), settings: Object.fromEntries(CHOICES.map(k => [k, state[k]]))}, null, 2);
 export function readBackup(text) {
   let raw;
   try { raw = JSON.parse(text); } catch { return null; }
-  return raw?.app === 'portfolio' && raw.v <= VERSION ? cleanItems(raw.items) : null;
+  const items = raw?.app === 'portfolio' && raw.v <= VERSION ? cleanItems(raw.items, today(Date.parse(raw.saved) || Date.now())) : null;
+  if (!items) return null;
+  const base = defaults(), settings = {};
+  for (const k of CHOICES) if (raw.settings && (k === 'cash' ? cleanAmount(raw.settings.cash) !== undefined : typeof raw.settings[k] === typeof base[k] && Array.isArray(raw.settings[k]) === Array.isArray(base[k]))) settings[k] = raw.settings[k];
+  return {items, settings};
 }
 
 // The market each estimate is measured against. Its past prices are kept even when it is not on the list.
@@ -98,10 +116,10 @@ export function createStore(storage) {
   // Prices are kept packed, because the space on the device is shared and small.
   function readHistory() {
     const out = {};
-    for (const [id, h] of Object.entries(read(HISTORY) ?? {})) out[id] = h.points ? h : {points: unpack(h), fetchedAt: h.fetchedAt};
+    for (const [id, h] of Object.entries(read(HISTORY) ?? {})) out[id] = h.points ? h : {points: unpack(h), fetchedAt: h.fetchedAt, long: h.long};
     return out;
   }
-  const writeHistory = () => write(HISTORY, Object.fromEntries(Object.entries(store.history).map(([id, h]) => [id, {...pack(h.points), fetchedAt: h.fetchedAt}])));
+  const writeHistory = () => write(HISTORY, Object.fromEntries(Object.entries(store.history).map(([id, h]) => [id, {...pack(h.points), fetchedAt: h.fetchedAt, long: h.long}])));
   const store = {
     state: restore(read(STATE)) ?? defaults(),
     quotes: read(QUOTES) ?? {},
@@ -110,33 +128,42 @@ export function createStore(storage) {
     index: read(INDEX), // {symbols: [[symbol, name], ...], fetchedAt}
     coins: read(COINS), // {list, fetchedAt}
     news: read(NEWS), // {items, own, fetchedAt}
+    log: read(LOG) ?? {}, // past estimates, see noteEstimate in outlook.js
+    seen: read(SEEN) ?? [], // stories already opened
     saveFailed: false,
     find: id => store.state.items.find(i => i.id === id),
     needsHistory: id => !!store.find(id) || store.state.items.some(i => MARKET[i.type].id === id),
     set(patch) { Object.assign(store.state, patch); write(STATE, store.state); },
-    add(type, symbol, {name, shares, cost} = {}) {
-      const item = makeItem(type, symbol, name, shares, cost);
-      store.set({items: [...store.state.items, item]});
+    // The user's own list changed, which is what a backup is for.
+    setItems(items) { store.set({items, changed: store.state.changed + 1}); },
+    add(type, symbol, {name, shares, cost, day} = {}) {
+      const item = makeItem(type, symbol, name, {trades: day && shares ? cleanTrades([{k: 'buy', d: day, n: shares, p: cost ?? null}]) : openAmount(shares, cost)});
+      store.setItems([...store.state.items, item]);
       return item;
     },
     missingStarters: () => STARTERS.filter(([type, symbol]) => !store.find(idOf(type, symbol))).length,
-    addStarters() { store.set({items: [...store.state.items, ...STARTERS.map(s => makeItem(...s)).filter(i => !store.find(i.id))]}); },
-    edit(id, patch) { store.set({items: store.state.items.map(i => i.id === id ? {...i, ...patch} : i)}); },
+    addStarters() { store.setItems([...store.state.items, ...STARTERS.map(s => makeItem(...s)).filter(i => !store.find(i.id))]); },
+    edit(id, patch) { store.setItems(store.state.items.map(i => i.id === id ? work({...i, ...patch}, store.facts[id]) : i)); },
+    // Moves an item to just before another, or to the end.
+    move(id, before) {
+      const item = store.find(id), rest = store.state.items.filter(i => i.id !== id), at = before ? rest.findIndex(i => i.id === before) : rest.length;
+      store.setItems([...rest.slice(0, at), item, ...rest.slice(at)]);
+    },
     // Removes an item and returns a function that puts it back where it was, saved prices included.
     takeOut(id) {
       const at = store.state.items.findIndex(i => i.id === id), item = store.state.items[at], quote = store.quotes[id], past = store.history[id], facts = store.facts[id];
       store.replace(store.state.items.filter(i => i.id !== id));
       return () => {
         if (store.find(id)) return;
-        store.set({items: [...store.state.items.slice(0, at), item, ...store.state.items.slice(at)]});
+        store.setItems([...store.state.items.slice(0, at), item, ...store.state.items.slice(at)]);
         if (quote) store.saveQuote(id, quote);
         if (facts) store.facts[id] = facts;
-        if (past) store.saveHistory(id, past.points, past.fetchedAt);
+        if (past) store.saveHistory(id, past.points, past.fetchedAt, past.long);
       };
     },
     // Swaps the whole list and drops saved prices nothing uses any more.
     replace(items) {
-      store.set({items});
+      store.setItems(items.map(i => work(i, store.facts[i.id])));
       for (const id of Object.keys(store.quotes)) if (!store.find(id)) delete store.quotes[id];
       for (const kept of [store.history, store.facts]) for (const id of Object.keys(kept)) if (!store.needsHistory(id)) delete kept[id];
       write(QUOTES, store.quotes);
@@ -148,9 +175,9 @@ export function createStore(storage) {
       store.quotes[id] = quote;
       write(QUOTES, store.quotes);
     },
-    saveHistory(id, points, fetchedAt) {
+    saveHistory(id, points, fetchedAt, long = store.history[id]?.long) {
       if (!store.needsHistory(id)) return;
-      store.history[id] = {points, fetchedAt};
+      store.history[id] = {points: thin(points), fetchedAt, long};
       writeHistory();
     },
     // One daily file. A live price that is newer than its close is kept.
@@ -159,15 +186,22 @@ export function createStore(storage) {
       store.facts[id] = {...got?.facts, revision};
       write(FACTS, store.facts);
       if (!got) return;
+      // New splits and dividends change what is held.
+      store.set({items: store.state.items.map(i => i.id === id ? work(i, store.facts[id]) : i)});
       const old = store.history[id], last = got.points.at(-1)[0];
-      store.history[id] = {points: join(got.points, (old?.points ?? []).filter(p => p[0] > last)), fetchedAt: old?.fetchedAt ?? 0};
+      store.history[id] = {points: join(got.points, (old?.points ?? []).filter(p => p[0] > last)), fetchedAt: old?.fetchedAt ?? 0, long: true};
       writeHistory();
       if (!((store.quotes[id]?.at ?? 0) >= got.quote.at) || store.quotes[id].closing) store.saveQuote(id, {...got.quote, fetchedAt: now});
     },
     saveIndex(symbols, fetchedAt) { if (Array.isArray(symbols) && symbols.length) { store.index = {symbols, fetchedAt}; write(INDEX, store.index); } },
     nameOf: item => item.name && item.name !== item.name.toUpperCase() ? item.name : store.facts[item.id]?.name ?? store.index?.symbols.find(([s]) => item.type === 'stock' && s === item.symbol)?.[1] ?? item.name,
+    saveLog(log) { store.log = log; write(LOG, log); },
+    markSeen(url) { if (!store.seen.includes(url)) { store.seen = [...store.seen, url].slice(-400); write(SEEN, store.seen); } },
+    // A target was reached. Not a change of the person's own, so it doesn't count toward a backup.
+    mark(id, hit) { store.set({items: store.state.items.map(i => i.id === id ? {...i, hit} : i)}); },
     saveNews(news) { store.news = news; write(NEWS, news); },
     saveCoins(list, fetchedAt) { store.coins = {list, fetchedAt}; write(COINS, store.coins); },
   };
+  store.state.items = store.state.items.map(i => work(i, store.facts[i.id]));
   return store;
 }

@@ -1,5 +1,8 @@
 // Keeps prices current: at launch, the moment a connection returns, on reopening the app, and every minute while it is open.
+// Stock prices rest while the market is closed, once its last price is in.
 // Saved prices are only ever replaced by newer ones. A failed refresh leaves them as they were.
+import {closeOf, isOpen, lastClosed} from './market.js';
+
 const EVERY = 60_000, AT_ONCE = 6;
 const PER_PASS = 50; // Finnhub allows 60 a minute. A longer list takes turns, oldest price first.
 const RETRY = [1_000, 2_000, 4_000, 8_000, 15_000, 30_000, 60_000];
@@ -34,7 +37,9 @@ export function createSync({store, getQuote, isOnline, isVisible, onChange, onLi
     const mine = run = new AbortController();
     const key = store.state.key;
     const age = i => store.quotes[i.id]?.fetchedAt ?? 0;
-    const queue = store.state.items.filter(i => i.type !== 'stock' || key).sort((a, b) => age(a) - age(b)).slice(0, PER_PASS);
+    const shut = !awaited && !isOpen(now()), settled = shut && closeOf(lastClosed(now())) + 20 * 60_000;
+    const rests = i => store.quotes[i.id] && !store.quotes[i.id].closing && age(i) > settled && !sync.problems[i.id];
+    const queue = store.state.items.filter(i => i.type !== 'stock' || key && !(shut && rests(i))).sort((a, b) => age(a) - age(b)).slice(0, PER_PASS);
     for (const i of store.state.items) if (i.type === 'stock' && !key) sync.problems[i.id] = 'key';
     const total = queue.length;
     let done = 0;

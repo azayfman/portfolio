@@ -134,3 +134,24 @@ export function createSheet(sheet) {
   });
   return {open, close: () => close()};
 }
+
+// Pulling the page down past its top asks for fresh prices. iOS stretches the page by itself, so this only watches.
+export function pullToRefresh(sign, refresh) {
+  const FAR = 90;
+  let start = null, ready = false;
+  const show = by => {
+    ready = by > FAR;
+    sign.hidden = by < 24;
+    sign.textContent = ready ? 'Release to update' : 'Pull to update';
+    sign.style.opacity = Math.min(1, by / FAR);
+  };
+  addEventListener('touchstart', e => { start = scrollY <= 0 && e.touches.length === 1 && !e.target.closest('dialog, #tabs, .plot, .grip') ? {x: e.touches[0].clientX, y: e.touches[0].clientY} : null; }, {passive: true});
+  addEventListener('touchmove', e => {
+    if (!start) return;
+    const by = e.touches[0].clientY - start.y;
+    if (scrollY > 0 || Math.abs(e.touches[0].clientX - start.x) > Math.max(30, by)) { start = null; show(0); } else show(by);
+  }, {passive: true});
+  const end = e => { if (!start) return; const go = ready && e.type === 'touchend'; start = null; show(0); if (go) refresh(); };
+  addEventListener('touchend', end, {passive: true});
+  addEventListener('touchcancel', end, {passive: true});
+}

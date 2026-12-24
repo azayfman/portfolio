@@ -3,7 +3,7 @@
 // straight from the phone, so the list itself is never published.
 import {getJSON, companyNews} from './providers.js';
 
-export const KINDS = [['all', 'All'], ['mine', 'My list'], ['news', 'News'], ['video', 'Video'], ['community', 'Community'], ['official', 'Official']];
+export const KINDS = [['all', 'All'], ['mine', 'My list'], ['news', 'News'], ['video', 'Video'], ['community', 'Community'], ['official', 'Official'], ['saved', 'Saved']];
 const EVERY = 10 * 60_000, OWN_EVERY = 60 * 60_000, OWN_AT_ONCE = 5;
 
 // https://name.github.io/repo/ -> that repository's news-data branch. Anywhere else, a news.json beside the page.
@@ -15,7 +15,7 @@ export function feedURL({hostname, pathname}) {
 export function cleanNews(list) {
   if (!Array.isArray(list)) return [];
   return list.filter(n => typeof n?.t === 'string' && n.t && /^https:\/\//.test(n.u) && Number.isFinite(n.at))
-    .map(n => ({t: n.t.slice(0, 300), u: n.u, s: String(n.s ?? '').slice(0, 60), k: String(n.k), at: n.at, tags: Array.isArray(n.tags) ? n.tags.map(String) : []}));
+    .map(n => ({t: n.t.slice(0, 300).replace(/^Watch (?=[A-Z])/, ''), u: n.u, s: String(n.s ?? '').slice(0, 60), k: String(n.k), at: n.at, tags: Array.isArray(n.tags) ? n.tags.map(String) : []}));
 }
 
 export function createNews({store, url, onChange, now = Date.now}) {
@@ -60,6 +60,10 @@ export const outletOf = source => (OUTLETS.find(o => o.test.test(source)) ?? OUT
 // Only choices that differ from the starting ones are saved, so later improvements to those still arrive.
 export const outletOn = (chosen, id) => chosen?.[id] ?? OUTLETS.find(o => o.id === id).on;
 
+// These usually ask for a subscription. Their videos are mostly free.
+const PAID = new Set(['bloomberg', 'wsj', 'ft', 'nyt', 'barrons', 'economist']);
+export const isPaid = n => n.k !== 'video' && PAID.has(outletOf(n.s));
+
 // Names a company is better known by in headlines.
 const ALSO = {GOOGL: 'Google', GOOG: 'Google', XOM: 'Exxon', NEE: 'NextEra', 'BRK.B': 'Berkshire', LLY: 'Lilly', ETH: 'Ether'};
 
@@ -78,15 +82,33 @@ export function mentions(item) {
 }
 
 const plain = t => t.toLowerCase().replace(/[^a-z0-9]+/g, '');
-export function headlines(store, kind = 'all', only = null) {
-  const own = Object.values(store.news?.own ?? {}).flatMap(o => o.items), seen = new Set();
-  const wanted = (store.news?.items ?? []).filter(n => outletOn(store.state.outlets, outletOf(n.s)));
-  // Finnhub's news about someone's own stocks is shown whoever wrote it.
+export function headlines(store, kind = 'all', only = null, {query = '', free = false} = {}) {
+  if (kind === 'saved') return store.state.saved.filter(n => n.t.toLowerCase().includes(query)).sort((a, b) => b.at - a.at);
+  const own = Object.values(store.news?.own ?? {}).flatMap(o => o.items), seen = new Set(), chosen = store.state.outlets, mine = only || kind === 'mine';
+  // News about someone's own stocks is harder to come by, so there every known outlet counts unless it was switched off.
+  const wanted = (store.news?.items ?? []).filter(n => { const id = outletOf(n.s); return mine && id !== 'other' && id !== 'stocktwits' ? chosen?.[id] !== false : outletOn(chosen, id); });
   let list = [...own, ...wanted].filter(n => { const k = plain(n.t); return !seen.has(k) && seen.add(k); });
   if (only) { const about = mentions(only); list = list.filter(about); }
-  else if (kind === 'mine') { const tests = store.state.items.map(mentions); list = list.filter(n => tests.some(t => t(n))); }
+  else if (kind === 'mine') { const tests = store.state.items.map(i => mentions({...i, name: store.nameOf(i)})); list = list.filter(n => tests.some(t => t(n))); }
   else if (kind !== 'all') list = list.filter(n => n.k === kind);
+  if (free) list = list.filter(n => !isPaid(n));
+  if (query) list = list.filter(n => query.split(/\s+/).every(w => `${n.t} ${n.s}`.toLowerCase().includes(w)));
   return list.sort((a, b) => b.at - a.at);
+}
+
+// The same story from several outlets becomes one entry, led by one that is free to read, with the others under "more".
+const COMMON = new Set('about after again against amid and are but can could from has have here how into its more new not now off over says than that the their them these they this top what when where why will with year'.split(' '));
+const gist = t => new Set((t.toLowerCase().replace(/\bu\.s\./g, 'us').match(/[a-z0-9]{2,}/g) ?? []).filter(w => !COMMON.has(w)).map(w => w.length > 4 ? w.replace(/(ing|ed|es|s)$/, '') : w));
+export function bundle(list) {
+  const out = [];
+  for (const n of list) {
+    const words = gist(n.t), same = n.k === 'community' ? null : out.find(g => g.k !== 'community' && Math.abs(g.at - n.at) < 36 * 3_600_000 && !g.all.some(x => x.s === n.s) && (() => {
+      const shared = [...words].filter(w => g.words.has(w)).length;
+      return shared >= 4 && shared / Math.min(words.size, g.words.size) >= .6;
+    })());
+    if (same) same.all.push(n); else out.push({words, k: n.k, at: n.at, all: [n]});
+  }
+  return out.map(({all}) => { const lead = all.find(n => !isPaid(n)) ?? all[0]; return {...lead, more: all.filter(n => n !== lead)}; });
 }
 
 export function ago(ms, now = Date.now()) {

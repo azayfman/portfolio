@@ -63,9 +63,9 @@ async function coinbaseHistory(symbol, {signal}) {
 }
 
 // Finnhub charges for past prices, so stock charts use Twelve Data. Free key, 8 requests a minute and 800 a day.
-async function twelveHistory(symbol, {chartKey, signal}) {
+async function twelveHistory(symbol, {chartKey, signal, long}) {
   if (!chartKey) throw new QuoteError('key');
-  const r = await getJSON(`https://api.twelvedata.com/time_series?symbol=${encodeURIComponent(symbol)}&interval=1day&outputsize=300&apikey=${encodeURIComponent(chartKey)}`, signal);
+  const r = await getJSON(`https://api.twelvedata.com/time_series?symbol=${encodeURIComponent(symbol)}&interval=1day&outputsize=${long ? 5000 : 300}&apikey=${encodeURIComponent(chartKey)}`, signal);
   if (r.status === 'error') throw new QuoteError({401: 'key', 429: 'limit'}[r.code] ?? (r.code >= 500 ? 'network' : 'unknown'));
   if (!r.values?.length) throw new QuoteError('unknown');
   return tidy(r.values.map(v => [Date.parse(v.datetime.slice(0, 10)), num(v.close)]));
@@ -73,6 +73,37 @@ async function twelveHistory(symbol, {chartKey, signal}) {
 
 const tidy = points => [...new Map(points.filter(p => p[0] && p[1])).entries()].sort((a, b) => a[0] - b[0]);
 export const getHistory = (item, options) => (item.type === 'crypto' ? coinbaseHistory : twelveHistory)(item.symbol, options);
+
+// Every year a coin has traded, a page of 300 days at a time. Asked for only when someone opens a long chart.
+export async function getLong(item, {signal} = {}) {
+  const out = [];
+  for (let end = Date.now() - 300 * DAY, empty = 0; end > Date.UTC(2014, 0, 1) && empty < 2; end -= 300 * DAY) {
+    const rows = await getJSON(`https://api.exchange.coinbase.com/products/${encodeURIComponent(item.symbol)}-USD/candles?granularity=86400&start=${new Date(end - 299 * DAY).toISOString()}&end=${new Date(end).toISOString()}`, signal);
+    if (Array.isArray(rows) && rows.length) { empty = 0; out.push(...rows.map(r => [r[0] * 1000, num(r[4])])); } else empty++;
+  }
+  return tidy(out);
+}
+
+// Today in steps of 15 minutes: [[time, price], ...]. For stocks that is the latest trading day.
+export async function getToday(item, {chartKey, signal} = {}) {
+  if (item.type === 'crypto') {
+    const rows = await getJSON(`https://api.exchange.coinbase.com/products/${encodeURIComponent(item.symbol)}-USD/candles?granularity=900`, signal);
+    return tidy(rows.map(r => [r[0] * 1000, num(r[4])])).filter(p => p[0] > Date.now() - DAY);
+  }
+  if (!chartKey) throw new QuoteError('key');
+  const r = await getJSON(`https://api.twelvedata.com/time_series?symbol=${encodeURIComponent(item.symbol)}&interval=15min&outputsize=26&timezone=UTC&apikey=${encodeURIComponent(chartKey)}`, signal);
+  if (r.status === 'error') throw new QuoteError({401: 'key', 429: 'limit'}[r.code] ?? 'unknown');
+  const points = tidy((r.values ?? []).map(v => [Date.parse(v.datetime.replace(' ', 'T') + 'Z'), num(v.close)]));
+  return points.filter(p => p[0] > (points.at(-1)?.[0] ?? 0) - DAY / 2);
+}
+
+// The next earnings report, as midnight UTC, or null when none is announced.
+export async function nextReport(symbol, {key, signal}) {
+  const day = ms => new Date(ms).toISOString().slice(0, 10);
+  const r = await getJSON(`https://finnhub.io/api/v1/calendar/earnings?symbol=${encodeURIComponent(symbol)}&from=${day(Date.now())}&to=${day(Date.now() + 120 * DAY)}&token=${encodeURIComponent(key)}`, signal);
+  const days = (r.earningsCalendar ?? []).filter(e => e.symbol === symbol).map(e => Date.parse(e.date)).filter(Boolean).sort((a, b) => a - b);
+  return days[0] ?? null;
+}
 
 // ---- search by name: [{symbol, name}] ----
 export async function searchStocks(text, {key, signal}) {

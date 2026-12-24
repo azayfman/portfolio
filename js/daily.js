@@ -34,3 +34,13 @@ export function createDaily(base) {
 
 // Two runs of prices as one. Where they overlap, the second is used.
 export const join = (older, newer) => newer.length ? [...older.filter(p => p[0] < newer[0][0]), ...newer] : older;
+
+// Every day for the past 400 days, one close a week for six years and one a month before that, as in the daily files.
+export function thin(points) {
+  if (points.length < 500) return points;
+  const last = points.at(-1)[0], week = t => Math.floor((t / DAY + 3) / 7), month = t => new Date(t).getUTCMonth();
+  return points.filter(([t], i) => {
+    const age = (last - t) / DAY, next = points[i + 1]?.[0];
+    return age <= 400 || next === undefined || (age <= 2190 ? week(t) !== week(next) : month(t) !== month(next));
+  });
+}

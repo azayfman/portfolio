@@ -62,10 +62,11 @@ export function createBackfill({store, getHistory, daily, onChange, now = Date.n
     const stocks = chartKey && fill.problem !== 'key' ? due.filter(i => i.type === 'stock').slice(0, PER_MINUTE - asked.length) : [];
     for (const item of [...coins, ...stocks]) {
       if (item.type === 'stock') asked.push(now());
+      const long = item.type === 'stock' && !store.history[item.id]?.long;
       try {
-        const points = await getHistory(item, {chartKey, signal: mine.signal});
+        const points = await getHistory(item, {chartKey, signal: mine.signal, long});
         if (going !== mine) return;
-        store.saveHistory(item.id, join(store.history[item.id]?.points ?? [], points), now());
+        store.saveHistory(item.id, join(store.history[item.id]?.points ?? [], points), now(), item.type === 'stock' || undefined);
         if (item.type === 'stock') fill.problem = null;
       } catch (error) {
         if (going !== mine) return;

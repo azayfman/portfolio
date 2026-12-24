@@ -59,6 +59,30 @@ export const horizonName = days => days < 45 ? '1 month' : days < 150 ? '3 month
 // Two points either way is about as far as the tested lean goes, so anything less is called level.
 export const leaning = h => h.up - h.usual >= .015 ? 'better' : h.up - h.usual <= -.015 ? 'worse' : 'level';
 
+// A log of the one-month estimates, one a week for each symbol: [day, up, fall10, low, high]. Looking back at it later shows how they did.
+const DAY = 86_400_000;
+export function noteEstimate(log, id, o) {
+  const h = o.horizons[0], list = log[id] ?? [], last = list.at(-1)?.[0] ?? 0, short = n => +n.toFixed(4);
+  if (o.asOf - last < 7 * DAY) return null;
+  return {...log, [id]: [...list, [o.asOf, short(h.up), short(h.fall10), short(h.low), short(h.high)]].slice(-104)};
+}
+// Prices come from the saved history, which is adjusted for splits.
+export function review(log, history) {
+  const r = {n: 0, up: 0, rose: 0, fall: 0, fell: 0, inside: 0};
+  for (const [id, list] of Object.entries(log)) {
+    const points = history[id]?.points;
+    if (!points) continue;
+    for (const [day, up, fall, low, high] of list) {
+      const start = points.find(p => p[0] === day), end = points.find(p => p[0] >= day + 30 * DAY);
+      if (!start || !end || end[0] - day > 37 * DAY) continue;
+      const move = end[1] / start[1] - 1;
+      r.n++; r.up += up; r.fall += fall; r.rose += move > 0; r.fell += move <= -.1; r.inside += move >= low && move <= high;
+    }
+  }
+  for (const k of ['up', 'rose', 'fall', 'fell', 'inside']) r[k] /= r.n || 1;
+  return r;
+}
+
 const pct = n => `${Math.round(n * 100)}%`;
 const PLURAL = {stock: 'stocks', fund: 'index funds', crypto: 'coins'};
 

@@ -1,16 +1,17 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import {settle, looksSplit, sameMoney} from '../js/trades.js';
 import {createStore, cleanSymbol, cleanAmount, makeBackup, readBackup} from '../js/store.js';
 import {createSync} from '../js/sync.js';
 import {readFileSync} from 'node:fs';
-import {estimate, outlook, verdict, trust} from '../js/outlook.js';
-import {feedURL, cleanNews, mentions, headlines, createNews, OUTLETS, outletOf, outletOn} from '../js/news.js';
+import {estimate, outlook, verdict, trust, noteEstimate, review} from '../js/outlook.js';
+import {feedURL, cleanNews, mentions, headlines, createNews, OUTLETS, outletOf, outletOn, bundle, isPaid} from '../js/news.js';
 import {parseFeed, merge, SOURCES} from '../tools/publish_news.mjs';
-import {pack, unpack, readDaily, join, dailyURL} from '../js/daily.js';
+import {pack, unpack, readDaily, join, dailyURL, thin} from '../js/daily.js';
 import {createBackfill} from '../js/backfill.js';
 import {getQuote, getHistory, matchCoins, QuoteError} from '../js/providers.js';
 import {isOpen, lastClosed, closeOf, tradingDay} from '../js/market.js';
-import {totals, change, percent, price, series, holdingsSeries, sorted} from '../js/math.js';
+import {totals, change, percent, price, series, holdingsSeries, sorted, slices, bumps, alongside} from '../js/math.js';
 
 function memory(start = {}) {
   const data = {...start};
@@ -147,11 +148,19 @@ test('backups round trip without keys, and other files are refused', () => {
   const s = createStore(memory());
   s.set({key: 'SECRET', chartKey: 'SECRET'});
   s.add('stock', 'MCD', {shares: 2, cost: 100, name: 'McDonalds'});
-  const text = makeBackup(s.state.items);
+  s.edit('stock:MCD', {note: 'Fries', group: 'Food', above: 150});
+  s.set({cash: 50, theme: 'dark', outlets: {hn: false}});
+  const text = makeBackup(s.state);
   assert.ok(!text.includes('SECRET'));
-  assert.deepEqual(readBackup(text), s.state.items);
+  assert.deepEqual(readBackup(text).items, s.state.items);
+  const {cash, theme, outlets} = readBackup(text).settings;
+  assert.deepEqual({cash, theme, outlets}, {cash: 50, theme: 'dark', outlets: {hn: false}});
+  // Version 1 to 3 backups held one amount per holding.
+  const [old] = readBackup('{"app":"portfolio","v":3,"saved":"2026-05-06T12:00:00Z","items":[{"symbol":"x","shares":4,"cost":5}]}').items;
+  assert.deepEqual([old.shares, old.cost, old.trades], [4, 5, [{k: 'buy', d: Date.UTC(2026, 4, 6), n: 4, p: 5, open: true}]]);
   for (const bad of ['nope', '{}', '[]', '{"app":"portfolio","v":99,"items":[]}', '{"app":"portfolio","v":1}']) assert.equal(readBackup(bad), null);
-  assert.deepEqual(readBackup('{"app":"portfolio","v":1,"items":[{"symbol":"<b>"},{"symbol":"x","shares":"-1","name":{}}]}'), [{id: 'stock:X', type: 'stock', symbol: 'X', name: null, shares: null, cost: null}]);
+  const odd = readBackup('{"app":"portfolio","v":1,"items":[{"symbol":"<b>"},{"symbol":"x","shares":"-1","name":{},"above":"y","trades":[{"k":"steal","n":1}]}]}').items;
+  assert.deepEqual(odd.map(i => [i.id, i.name, i.shares, i.cost, i.above, i.trades]), [['stock:X', null, null, null, null, []]]);
 });
 
 test('the latest price replaces today and extends the line', () => {
@@ -173,7 +182,8 @@ test('past value carries closed days forward and starts when most of the value h
 
 test('sorting and coin search', () => {
   const items = [{id: 'b', symbol: 'B'}, {id: 'a', symbol: 'A'}, {id: 'c', symbol: 'C'}], q = {b: {price: 11, prev: 10}, a: {price: 5, prev: 10}};
-  assert.equal(sorted(items, q, 'move').map(i => i.id).join(''), 'abc');
+  assert.equal(sorted(items, q, 'down').map(i => i.id).join(''), 'abc');
+  assert.equal(sorted(items, q, 'up').map(i => i.id).join(''), 'bac', 'one with no price goes last either way');
   assert.equal(sorted(items, q, 'name').map(i => i.id).join(''), 'abc');
   assert.equal(sorted(items, q, 'added').map(i => i.id).join(''), 'bac');
   assert.equal(matchCoins([{symbol: 'LAYER', name: 'Solayer'}, {symbol: 'SOL', name: 'Solana'}], 'sol')[0].symbol, 'SOL');
@@ -415,4 +425,75 @@ test('daily files give prices, history and facts without a key', async () => {
   [time, fail] = [time + 4 * 3_600_000, true];
   await fill.run();
   assert.ok(fill.unreachable && store.history['stock:TST'].points.length === 3 && store.quotes['stock:TST'].price === 99);
+});
+
+test('buys, sales, splits and dividends add up', () => {
+  const day = n => Date.UTC(2026, 0, n), t = (k, d, n, p = null) => ({k, d: day(d), n, p});
+  const plain = settle([t('buy', 1, 10, 100), t('buy', 2, 10, 200), t('sell', 3, 5, 250)]);
+  assert.deepEqual([plain.shares, plain.cost, plain.realized, plain.short], [15, 150, 500, false]);
+  // 2-for-1 on the 10th: the 10 shares bought before it are 20 now, at half the cost each.
+  const split = settle([t('buy', 1, 10, 100), t('sell', 12, 4, 60)], {splits: [[day(10), 2]], dividends: [[day(5), .5], [day(20), 1]]});
+  assert.deepEqual([split.shares, split.cost, split.realized], [16, 50, 40]);
+  assert.equal(split.dividends, 20 * .5 + 16, 'dividends are per share of today, on what was held then');
+  assert.equal(settle([t('buy', 1, 10, 1), {k: 'dividend', d: day(6), n: 7, p: null}], {dividends: [[day(5), .5]]}).dividends, 7, 'ones entered by hand replace the automatic ones');
+  assert.equal(settle([t('buy', 5, 1, 1), t('sell', 6, 2, 1)]).short, true);
+  assert.equal(settle([t('buy', 1, 1)]).cost, null);
+  const again = settle([t('buy', 1, 2, 10), t('sell', 2, 2, 15), t('buy', 3, 1, 30)]);
+  assert.deepEqual([again.shares, again.cost, again.realized], [1, 30, 10]);
+  assert.equal(settle([]).shares, null);
+});
+
+test('a split that the daily files lack is noticed, and a crash is not', () => {
+  const points = [[Date.UTC(2026, 0, 5), 400]], at = Date.UTC(2026, 0, 6, 18);
+  assert.equal(looksSplit({price: 101, prev: 100, at}, points), '4-for-1');
+  assert.equal(looksSplit({price: 4010, prev: 4000, at}, points), '1-for-10');
+  assert.equal(looksSplit({price: 100, prev: 400, at}, points), null);
+  assert.equal(looksSplit({price: 390, prev: 400, at}, points), null);
+});
+
+test('the same money in the market is only compared when every trade is dated and priced', () => {
+  const market = [[0, 100], [10 * D, 200], [20 * D, 300]], buy = {k: 'buy', d: 0, n: 1, p: 100}, sell = {k: 'sell', d: 10 * D, n: 1, p: 100};
+  assert.equal(sameMoney([[buy]], market).gain, 200);
+  assert.equal(sameMoney([[buy, sell]], market).gain, 150, 'half was taken out at 200, and half grew to 150');
+  assert.equal(sameMoney([[{...buy, open: true}]], market), null);
+  assert.equal(sameMoney([[{...buy, p: null}]], market), null);
+});
+
+test('older prices are thinned and today keeps every day', () => {
+  const long = Array.from({length: 4000}, (_, i) => [i * D, i]), thinned = thin(long);
+  assert.ok(thinned.length < 760 && thinned.length > 600, String(thinned.length));
+  assert.deepEqual(thinned.slice(-400), long.slice(-400));
+  assert.deepEqual(thin(thinned), thinned);
+});
+
+test('a comparison line starts level and leaves out what reaches too short', () => {
+  const mine = [[0, 50], [D, 60], [2 * D, 55]];
+  assert.deepEqual(alongside(mine, [[0, 200], [D, 220], [2 * D, 180]]), [[0, 50], [D, 55], [2 * D, 45]]);
+  assert.equal(alongside([[0, 1], [40 * D, 2]], [[30 * D, 1], [40 * D, 2]]), null);
+});
+
+test('slices and past swings of a portfolio', () => {
+  const items = [{id: 'a', symbol: 'A', type: 'stock', shares: 3}, {id: 'b', symbol: 'B', type: 'stock', shares: 1}], q = {a: {price: 10}, b: {price: 10}};
+  assert.deepEqual(slices(items, q, i => i.symbol, 10).map(s => [s.name, s.share]), [['A', .6], ['B', .2], ['Cash', .2]]);
+  const walk = by => Array.from({length: 300}, (_, i) => [i * D, 100 * (1 + (i % 2 ? by : 0))]);
+  const b = bumps(walk(.02), walk(.01));
+  assert.ok(Math.abs(b.ratio - 2) < .02);
+  assert.equal(bumps(walk(.02).slice(-50), walk(.01)), null);
+});
+
+test('past estimates are kept weekly and checked a month later', () => {
+  const o = day => ({asOf: day * D, horizons: [{up: .6, fall10: .1, low: -.08, high: .1}]});
+  let log = noteEstimate({}, 'a', o(10));
+  assert.equal(noteEstimate(log, 'a', o(13)), null);
+  log = noteEstimate(log, 'a', o(17));
+  const r = review(log, {a: {points: Array.from({length: 45}, (_, i) => [i * D, i < 40 ? 100 : 105])}});
+  assert.deepEqual([r.n, r.up, r.rose, r.fell, r.inside], [1, .6, 1, 0, 1]);
+});
+
+test('the same story from several outlets becomes one, led by a free one', () => {
+  const n = (t, s, at) => ({t, s, k: 'news', at, u: t, tags: []});
+  const out = bundle([n('Nvidia shares fall after new export rules on AI chips', 'Bloomberg', 3), n('Nvidia shares drop after US sets new export rules for AI chips', 'CNBC', 2), n('Oil rises as OPEC holds output', 'Reuters', 1)]);
+  assert.deepEqual(out.map(x => [x.s, x.more.length]), [['CNBC', 1], ['Reuters', 0]]);
+  assert.equal(isPaid(n('x', 'Bloomberg', 1)), true);
+  assert.equal(isPaid({...n('x', 'Bloomberg', 1), k: 'video'}), false);
 });

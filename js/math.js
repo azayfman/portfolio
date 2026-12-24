@@ -13,8 +13,9 @@ export function position(item, quote) {
 }
 
 // Holdings without a price or a cost are left out of the sums they would distort, and counted so the page can say so.
-export function totals(items, quotes) {
-  const t = {value: 0, day: 0, dayBase: 0, gain: 0, paid: 0, held: 0, unpriced: 0, uncosted: 0, crypto: false};
+export function totals(items, quotes, cash = 0) {
+  const t = {value: 0, day: 0, dayBase: 0, gain: 0, paid: 0, held: 0, unpriced: 0, uncosted: 0, crypto: false, cash: cash || 0, realized: 0, dividends: 0};
+  for (const item of items) { t.realized += item.sum?.realized ?? 0; t.dividends += item.sum?.dividends ?? 0; }
   for (const item of items.filter(isHeld)) {
     t.held++;
     if (item.type === 'crypto') t.crypto = true;
@@ -24,6 +25,8 @@ export function totals(items, quotes) {
     if (p.day !== null) { t.day += p.day; t.dayBase += p.value - p.day; }
     if (p.gain === null) t.uncosted++; else { t.gain += p.gain; t.paid += p.paid; }
   }
+  t.invested = t.value;
+  t.value += t.cash;
   return t;
 }
 
@@ -32,6 +35,8 @@ export const money = n => usd(n, 2);
 export const price = n => usd(n, Math.abs(n) < 1 ? 6 : 2);
 // For chart labels, where cents on a large number only take up room.
 export const rough = n => Math.abs(n) >= 1000 ? n.toLocaleString('en-US', {style: 'currency', currency: 'USD', maximumFractionDigits: 0}) : price(n);
+// Company sizes: $4.97 trillion.
+export const large = n => n >= 1e12 ? `$${(n / 1e12).toFixed(2)} trillion` : n >= 1e9 ? `$${(n / 1e9).toFixed(n >= 1e11 ? 0 : 1)} billion` : `$${Math.round(n / 1e6).toLocaleString('en-US')} million`;
 const signed = (n, text) => (n > 0 ? '+' : n < 0 ? '\u2212' : '') + text;
 // Decide the sign after rounding, so a hair below zero does not show as "-$0.00".
 const settle = (n, digits) => +n.toFixed(digits) || 0;
@@ -82,9 +87,46 @@ export function holdingsSeries(items, history, quotes) {
   return sums;
 }
 
+// Today's change as a share of the price before. Null when it isn't known, which sorts last either way.
+export const moved = q => q?.prev ? q.price / q.prev - 1 : null;
+const by = (items, score, down) => [...items].sort((a, b) => { const x = score(a), y = score(b); return x === null ? (y === null ? 0 : 1) : y === null ? -1 : down ? y - x : x - y; });
 export function sorted(items, quotes, how) {
-  const move = i => { const q = quotes[i.id]; return q?.prev ? Math.abs(q.price / q.prev - 1) : -1; };
-  if (how === 'move') return [...items].sort((a, b) => move(b) - move(a));
+  const move = i => moved(quotes[i.id]);
+  if (how === 'up') return by(items, move, true);
+  if (how === 'down') return by(items, move, false);
   if (how === 'name') return [...items].sort((a, b) => a.symbol.localeCompare(b.symbol));
   return items;
+}
+export const sortHeld = (items, quotes, how) => by(items, i => {
+  const p = position(i, quotes[i.id]);
+  return !p ? null : how === 'today' ? moved(quotes[i.id]) : how === 'gain' ? (p.paid ? p.gain / p.paid : null) : p.value;
+}, true);
+
+// Slices of what is owned: [{name, value, share}], largest first.
+export function slices(items, quotes, nameOf, cash = 0) {
+  const sums = new Map();
+  for (const i of items.filter(isHeld)) { const p = position(i, quotes[i.id]); if (p) sums.set(nameOf(i), (sums.get(nameOf(i)) ?? 0) + p.value); }
+  if (cash > 0) sums.set('Cash', (sums.get('Cash') ?? 0) + cash);
+  const total = [...sums.values()].reduce((a, b) => a + b, 0);
+  return total ? [...sums].map(([name, value]) => ({name, value, share: value / total})).sort((a, b) => b.value - a.value) : [];
+}
+
+// How bumpy a mix has been over the past year, looking back only. Days are the market's own, so weekends of coins don't count.
+export function bumps(worth, market) {
+  if (!worth || !market) return null;
+  const from = market.at(-1)[0] - 366 * DAY, on = new Map(worth), days = market.filter(p => p[0] >= from && on.has(p[0]));
+  if (days.length < 126) return null;
+  const mine = days.map(p => on.get(p[0])), theirs = days.map(p => p[1]);
+  const spread = list => { const m = list.slice(1).map((v, i) => Math.log(v / list[i])), a = m.reduce((x, y) => x + y, 0) / m.length; return Math.sqrt(m.reduce((x, y) => x + (y - a) ** 2, 0) / m.length); };
+  let worst = 0;
+  for (let i = 21; i < mine.length; i++) worst = Math.min(worst, mine[i] / mine[i - 21] - 1);
+  return {month: spread(mine) * Math.sqrt(21), ratio: spread(mine) / spread(theirs), worst};
+}
+
+// Another line put on this one's scale: it starts at the same height, so the two show which did better.
+export function alongside(points, other) {
+  const start = points[0][0], from = other.filter(p => p[0] <= start).at(-1) ?? other[0];
+  if (!from || from[0] > start + 10 * DAY) return null; // it doesn't reach back that far
+  const run = [[start, from[1]], ...other.filter(p => p[0] > start && p[0] <= points.at(-1)[0])];
+  return run.length > 1 ? run.map(([t, v]) => [t, v * points[0][1] / from[1]]) : null;
 }

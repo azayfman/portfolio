@@ -4,8 +4,11 @@
 - This site shares its origin with the owner's other GitHub Pages apps. Storage keys start with `pf:` and caches with `pf-`. Never clear storage or caches wholesale.
 - A failed refresh must never remove or replace a saved price, and the screen must always say how old prices are.
 - Movement lives in `js/motion.js` and must do nothing under reduced motion. Prices redraw the page at any moment, so an animation must survive a redraw.
-- Keys and holdings never go in the repository. Build page content with `el()` in `js/app.js`, not HTML strings.
+- Keys and holdings never go in the repository. Build page content with `el()` in `js/core.js`, not HTML strings.
+- `shares` and `cost` on an item always follow from its `trades` (`settle` in `js/trades.js`). Change the trades, not the totals.
+- The screens must hold up with large text on a small phone. After changing the icon or background colors, run `node tools/launch_images.mjs`.
 - A new price source also needs its host in `connect-src` in `index.html`.
 - Outlook wording must stay within what testing supports: no buy signals, no confident direction calls. Retrain with `tools/train_outlook.py`, which also rewrites the examples the tests check. Never edit `js/outlook-model.js` by hand.
-- Headlines come from the `news-data` branch, rewritten by a workflow. Keep only headlines, sources, times and links.
+- Closing prices come from the `market-data` branch and headlines from `news-data`, both rewritten by workflows. Add news sources at the end of `SOURCES`.
+- For headlines, keep only headlines, sources, times and links.
 - In a cloud session, run `tools/publish_news.mjs` with `NODE_USE_ENV_PROXY=1`.
