@@ -42,7 +42,12 @@ export function kindOf(item, closes) {
   return MODEL.funds.includes(item.symbol) && vol(steps(closes.slice(-64)), 63) <= MODEL.fund.riskLevels[2] ? 'fund' : 'stock';
 }
 
+// Bond funds behave like neither group the model learned from, so no estimate is honest for them.
+const BONDS = new Set('BND AGG BNDX TLT IEF SHY GOVT LQD HYG JNK MUB TIP SCHP VCIT VCSH VGIT VGSH VGLT BSV BIV BLV SGOV BIL SHV SPAB SCHZ FBND BNDW EMB IGSB USFR JPST MINT'.split(' '));
+export const isBondFund = item => item.type === 'stock' && BONDS.has(item.symbol);
+
 export function outlook(item, points, marketPoints) {
+  if (isBondFund(item)) return null;
   if (!points || !marketPoints) return null;
   const closes = points.map(p => p[1]), kind = kindOf(item, closes), result = estimate(kind, closes, marketPoints.map(p => p[1]));
   if (!result) return null;

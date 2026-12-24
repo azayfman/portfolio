@@ -125,6 +125,14 @@ summary::after { content: ''; width: 7px; height: 7px; margin: -3px 4px 0 auto; 
 .outlook details { margin-top: 6px; }
 .outlook details ul { list-style: disc; padding-left: 1.2em; display: grid; gap: 6px; font-size: .92rem; margin-bottom: 10px; }
 .mine { padding-top: 4px; }
+summary { list-style: none; }
+.switches label { display: flex; justify-content: space-between; align-items: center; gap: 12px; min-height: 46px; color: var(--ink); font-size: 1rem; border-top: 1px solid var(--line); }
+.switches { margin-bottom: 12px; }
+.switches input { appearance: none; -webkit-appearance: none; flex: none; width: 46px; height: 28px; margin: 0; border-radius: 14px; background: var(--soft); position: relative; transition: background .15s; }
+.switches input::before { content: ''; position: absolute; top: 3px; left: 3px; width: 22px; height: 22px; border-radius: 50%; background: var(--surface); transition: transform .15s; }
+.switches input:checked { background: var(--accent); }
+.switches input:checked::before { transform: translateX(18px); }
+@media (prefers-reduced-motion: reduce) { .switches input, .switches input::before { transition: none; } }
 .story { display: block; padding: 12px 16px; color: var(--ink); text-decoration: none; }
 .story b { display: block; font-weight: 550; line-height: 1.32; overflow-wrap: anywhere; }
 .story small { color: var(--soft); display: block; margin-top: 3px; }

@@ -46,6 +46,23 @@ export function createNews({store, url, onChange, now = Date.now}) {
   return news;
 }
 
+// [id, name in Settings, on from the start, names it appears under]. The ones that start on do their own reporting or are
+// the official source. The rest mix in opinion, personal finance, reposts or chatter.
+export const OUTLETS = [
+  ['reuters', 'Reuters', true], ['ap', 'AP News', true, /^(ap news|associated press)/i], ['bloomberg', 'Bloomberg', true], ['wsj', 'The Wall Street Journal', true, /^(the )?wall street journal|^wsj/i],
+  ['ft', 'Financial Times', true], ['cnbc', 'CNBC', true], ['nyt', 'The New York Times', true, /^(the )?new york times/i], ['barrons', "Barron's", true], ['economist', 'The Economist', true, /^(the )?economist/i],
+  ['bbc', 'BBC', true], ['guardian', 'The Guardian', true, /^(the )?guardian/i], ['fed', 'Federal Reserve', true], ['sec', 'SEC', true, /^sec$/i],
+  ['decrypt', 'Decrypt (crypto)', true, /^decrypt/i], ['hn', 'Hacker News (money stories)', true, /^hacker news/i],
+  ['cointelegraph', 'Cointelegraph (crypto)', false, /^cointelegraph/i], ['marketwatch', 'MarketWatch', false], ['yahoo', 'Yahoo Finance', false, /^yahoo/i], ['investing', 'Investing.com', false],
+  ['seekingalpha', 'Seeking Alpha', false], ['stocktwits', 'Stocktwits', false], ['other', 'Everyone else on Google News', false, /^$/],
+].map(([id, name, on, test]) => ({id, name, on, test: test ?? new RegExp(`^${name.replace(/[.]/g, '\\.').replace("'", "['\u2019]")}`, 'i')}));
+export const outletOf = source => (OUTLETS.find(o => o.test.test(source)) ?? OUTLETS.at(-1)).id;
+// Only choices that differ from the starting ones are saved, so later improvements to those still arrive.
+export const outletOn = (chosen, id) => chosen?.[id] ?? OUTLETS.find(o => o.id === id).on;
+
+// Names a company is better known by in headlines.
+const ALSO = {GOOGL: 'Google', GOOG: 'Google', XOM: 'Exxon', NEE: 'NextEra', 'BRK.B': 'Berkshire', LLY: 'Lilly', ETH: 'Ether'};
+
 const FILLER = /\b(incorporated|inc|corporation|corp|company|co|limited|ltd|plc|class [a-c]|cl [a-c]|holdings?|group|platforms|technolog(y|ies)|the|etf|trust|fund|index|common stock|com|nv|sa|ag|adr)\b\.?/gi;
 const escape = s => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 // Symbols that are also everyday words in a headline. They still match as $NOW or (NOW).
@@ -56,13 +73,16 @@ export function mentions(item) {
   const tests = [new RegExp(`(\\$|\\()${s}\\b`)];
   if (symbol.length > 2 && !WORDS.has(symbol)) tests.push(new RegExp(`(^|[^\\w$])${s}(?!\\w)`));
   if (name.length > 3) tests.push(new RegExp(`(^|[^\\w])${escape(name).replace(/[ -]/g, '[ -]')}(?!\\w)`, 'i'));
+  if (Object.hasOwn(ALSO, symbol)) tests.push(new RegExp(`(^|[^\\w])${ALSO[symbol]}(?!\\w)`));
   return n => n.tags.includes(symbol) || tests.some(t => t.test(n.t));
 }
 
 const plain = t => t.toLowerCase().replace(/[^a-z0-9]+/g, '');
 export function headlines(store, kind = 'all', only = null) {
   const own = Object.values(store.news?.own ?? {}).flatMap(o => o.items), seen = new Set();
-  let list = [...own, ...(store.news?.items ?? [])].filter(n => { const k = plain(n.t); return !seen.has(k) && seen.add(k); });
+  const wanted = (store.news?.items ?? []).filter(n => outletOn(store.state.outlets, outletOf(n.s)));
+  // Finnhub's news about someone's own stocks is shown whoever wrote it.
+  let list = [...own, ...wanted].filter(n => { const k = plain(n.t); return !seen.has(k) && seen.add(k); });
   if (only) { const about = mentions(only); list = list.filter(about); }
   else if (kind === 'mine') { const tests = store.state.items.map(mentions); list = list.filter(n => tests.some(t => t(n))); }
   else if (kind !== 'all') list = list.filter(n => n.k === kind);

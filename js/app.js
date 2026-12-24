@@ -3,8 +3,8 @@ import {getQuote, getHistory, searchStocks, listCoins, matchCoins} from './provi
 import {createSync} from './sync.js';
 import {createBackfill} from './backfill.js';
 import {lineChart, sparkline, inRange, RANGES} from './chart.js';
-import {outlook, verdict, trust, horizonName} from './outlook.js';
-import {createNews, feedURL, headlines, ago, KINDS} from './news.js';
+import {outlook, isBondFund, verdict, trust, horizonName} from './outlook.js';
+import {createNews, feedURL, headlines, ago, KINDS, OUTLETS, outletOn} from './news.js';
 import {isHeld, position, totals, series, holdingsSeries, sorted, money, price, rough, change, percent, tone, when} from './math.js';
 
 const $ = id => document.getElementById(id);
@@ -76,7 +76,7 @@ const count = i => `${i.shares.toLocaleString('en-US', {maximumFractionDigits: 8
 function rowNote(item, quote) {
   const problem = sync.problems[item.id];
   if (problem === 'unknown') return 'Symbol not found';
-  if (!quote) return problem === 'key' ? 'Needs a Finnhub key' : 'No price yet';
+  if (!quote) return problem === 'key' ? null : 'No price yet'; // the notice above the list covers a missing key
   // The status line gives the time for the list. A row says so when its own price is older than that.
   if ((store.state.syncedAt ?? 0) - quote.fetchedAt > 120_000) return `Price from ${when(quote.fetchedAt)}`;
   return null;
@@ -158,6 +158,7 @@ const RISKS = {low: 'Calmer than most', typical: 'Normal swings', high: 'Bigger 
 
 function noOutlook(item) {
   if (sync.problems[item.id] === 'unknown') return 'Symbol not found';
+  if (isBondFund(item)) return 'Not made for bond funds';
   const points = past(item);
   if (points && past(MARKET[item.type])) return 'Too new to judge';
   if (item.type === 'stock' && !store.state.chartKey) return 'Needs a key';
@@ -176,8 +177,8 @@ function outlookView() {
     el('ul', {class: 'list odds'},
       el('li', {class: 'head', 'aria-hidden': 'true'}, el('span', {}, ''), el('span', {}, 'Rise'), el('span', {}, 'Falls 10%')),
       items.map(item => {
-        const o = outlookFor(item), h = o?.horizons[horizon];
-        const note = !o ? noOutlook(item) : !h ? '1 month only' : RISKS[o.risk];
+        const o = outlookFor(item), h = o?.horizons[horizon] ?? o?.horizons[0]; // coins only have one month
+        const note = !o ? noOutlook(item) : o.horizons.length === 1 && horizon ? '1-month estimate' : RISKS[o.risk];
         return el('li', {}, el('button', {type: 'button', class: 'row', onclick: () => openItem(item.id),
           'aria-label': h ? `${item.symbol}: ${whole(h.up)} chance of a rise, ${whole(h.fall10)} chance of falling 10% or more. ${note}` : `${item.symbol}: ${note}`},
         el('span', {class: 'who'}, el('b', {}, item.symbol), el('small', {}, note)),
@@ -190,7 +191,7 @@ function outlookSection(item) {
   const box = el('section', {class: 'outlook'});
   function draw() {
     const o = outlookFor(item);
-    if (!o) { box.replaceChildren(el('h3', {}, 'Outlook'), el('p', {class: 'fine'}, item.type === 'stock' && !store.state.chartKey ? 'Needs a free Twelve Data key, which you can add in Settings.' : `${noOutlook(item)}.`)); return; }
+    if (!o) { box.replaceChildren(el('h3', {}, 'Outlook'), el('p', {class: 'fine'}, item.type === 'stock' && !store.state.chartKey && !isBondFund(item) ? 'Needs a free Twelve Data key, which you can add in Settings.' : `${noOutlook(item)}.`)); return; }
     // Coins only have a one-month estimate.
     const h = o.horizons[store.state.horizon] ?? o.horizons[0], t = totals(store.state.items, store.quotes), mine = position(item, store.quotes[item.id]);
     const v = verdict(o, h, isHeld(item) && mine && t.value ? mine.value / t.value : 0), fact = (name, value) => el('div', {}, el('dt', {}, name), el('dd', {}, value));
@@ -216,9 +217,9 @@ const story = n => el('li', {}, el('a', {class: 'story', href: n.u, target: '_bl
 
 function newsView() {
   const {newsKind} = store.state, list = headlines(store, newsKind), saved = store.news?.items?.length;
-  const note = saved ? `${store.news.sources} sources, gathered ${when(store.news.made)}. Headlines work offline. Full stories need a connection.` : null;
+  const note = saved ? `Gathered ${when(store.news.made)} from the sources chosen in Settings. Headlines work offline. Full stories need a connection.` : null;
   const none = !saved ? (online() ? (news.failed ? "Headlines can't be reached right now. The app will keep trying." : 'Loading headlines.') : 'Headlines will load when you connect.')
-    : newsKind === 'mine' ? 'No recent headlines mention anything on your list.' : 'Nothing recent here.';
+    : newsKind === 'mine' ? 'No recent headlines mention anything on your list.' : 'Nothing recent from your sources. You can turn on more in Settings.';
   return [
     chips('Kind of news', KINDS, newsKind, k => { store.set({newsKind: k}); shown = 40; render(); scrollTo(0, 0); }),
     note ? el('p', {class: 'fine'}, note) : null,
@@ -288,6 +289,36 @@ async function loadBackup(input, said) {
   sync.wake();
 }
 
+function outletPicker() {
+  const box = el('details', {}), count = () => OUTLETS.filter(o => outletOn(store.state.outlets, o.id)).length;
+  const summary = el('summary', {}), label = () => { summary.textContent = `Choose sources: ${count()} of ${OUTLETS.length} on`; };
+  function draw() {
+    label();
+    box.replaceChildren(summary, el('div', {class: 'switches'}, OUTLETS.map(o => el('label', {}, el('span', {}, o.name),
+      el('input', {type: 'checkbox', checked: outletOn(store.state.outlets, o.id), onchange: event => {
+        const outlets = {...store.state.outlets};
+        if (event.target.checked === o.on) delete outlets[o.id]; else outlets[o.id] = event.target.checked;
+        store.set({outlets});
+        label();
+      }})))),
+    el('button', {type: 'button', class: 'secondary', onclick: () => { store.set({outlets: {}}); draw(); }}, 'Use the recommended sources'));
+  }
+  draw();
+  return box;
+}
+
+function listCard() {
+  const card = el('section', {class: 'card'}, el('h2', {}, 'Starter list'),
+    el('p', {}, 'Three broad funds, the ten largest US companies, the largest in each other sector, and the two largest coins. They were picked by size, not as a forecast of what will do best.'));
+  const missing = store.missingStarters();
+  card.append(missing ? el('button', {type: 'button', class: 'secondary', onclick: event => {
+    store.addStarters();
+    event.target.replaceWith(el('p', {class: 'fine', role: 'status'}, `Added ${missing} to your list.`));
+    wake();
+  }}, `Add the ${missing} you don't have`) : el('p', {class: 'fine'}, 'All of them are on your list.'));
+  return card;
+}
+
 function settingsView() {
   const said = el('p', {class: 'fine', role: 'status'});
   const picker = el('input', {type: 'file', accept: '.json,application/json', hidden: true, onchange: () => loadBackup(picker, said)});
@@ -300,7 +331,8 @@ function settingsView() {
       el('p', {}, 'Finnhub charges for past prices, so stock charts and estimates come from Twelve Data, with its own free key. ', link('https://twelvedata.com/register', 'Get a key from Twelve Data'), '.'),
       keyForm('chart-key', 'Twelve Data key', store.state.chartKey, saveChartKey)),
     el('section', {class: 'card'}, el('h2', {}, 'Crypto'), el('p', {}, 'Coinbase supplies crypto prices and charts. No key needed.')),
-    el('section', {class: 'card'}, el('h2', {}, 'News'), el('p', {}, 'Headlines are gathered every half hour from newspapers, video channels, community sites and regulators. With a Finnhub key, news about your own stocks is added on this device.')),
+    el('section', {class: 'card'}, el('h2', {}, 'News'), el('p', {}, 'The sources known for their own reporting start switched on. With a Finnhub key, news about your own stocks is added too.'), outletPicker()),
+    listCard(),
     el('section', {class: 'card'}, el('h2', {}, 'Your data'),
       el('p', {}, 'Your symbols, amounts and keys are kept on this device. Each key is only sent to the service it belongs to. Removing the app from your Home Screen deletes everything, so keep a backup.'),
       el('div', {class: 'pair-buttons'},
@@ -392,7 +424,7 @@ function openItem(id) {
   const item = store.find(id), q = store.quotes[id], crypto = item.type === 'crypto';
   const error = el('p', {class: 'error', role: 'alert'});
   const fact = (name, value) => el('div', {}, el('dt', {}, name), el('dd', {}, value === null || value === undefined ? '\u2013' : price(value)));
-  const facts = !q ? el('p', {}, rowNote(item, q)) : el('div', {},
+  const facts = !q ? el('p', {}, rowNote(item, q) ?? 'The price needs a free Finnhub key, which you can add in Settings.') : el('div', {},
     el('p', {class: 'sum small'}, price(q.price)),
     q.prev ? el('p', {class: tone(q.price - q.prev)}, `${change(q.price - q.prev, q.price < 1)} (${percent(q.price - q.prev, q.prev)}) ${crypto ? 'in 24 hours' : 'since the previous close'}`) : null,
     el('dl', {class: 'facts'}, crypto ? null : fact('Open', q.open), fact(crypto ? '24-hour high' : 'High', q.high), fact(crypto ? '24-hour low' : 'Low', q.low),

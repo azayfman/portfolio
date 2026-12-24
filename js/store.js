@@ -1,9 +1,18 @@
 // Everything the app remembers, kept on this device.
 // Keys start with "pf:" because every GitHub Pages site under one account shares the same browser storage.
 const STATE = 'pf:state', QUOTES = 'pf:quotes', HISTORY = 'pf:history', COINS = 'pf:coins', NEWS = 'pf:news';
-export const VERSION = 1;
+export const VERSION = 2;
 
-const STARTERS = [['stock', 'SPY', 'S&P 500 ETF'], ['stock', 'QQQ', 'Nasdaq-100 ETF'], ['crypto', 'BTC', 'Bitcoin'], ['crypto', 'ETH', 'Ethereum']];
+// What a new install follows. A rule picks it, not a forecast: three broad funds, the ten largest US companies, the largest
+// company in each sector those miss, and the two largest coins. Sizes are from December 21, 2026.
+const STARTERS = [
+  ['stock', 'VTI', 'US stock market ETF'], ['stock', 'VXUS', 'International stocks ETF'], ['stock', 'BND', 'US bond market ETF'],
+  ['stock', 'AAPL', 'Apple'], ['stock', 'GOOGL', 'Alphabet'], ['stock', 'NVDA', 'Nvidia'], ['stock', 'MSFT', 'Microsoft'], ['stock', 'AMZN', 'Amazon'],
+  ['stock', 'SPCX', 'SpaceX'], ['stock', 'AVGO', 'Broadcom'], ['stock', 'META', 'Meta Platforms'], ['stock', 'TSLA', 'Tesla'], ['stock', 'BRK.B', 'Berkshire Hathaway'],
+  ['stock', 'LLY', 'Eli Lilly'], ['stock', 'WMT', 'Walmart'], ['stock', 'XOM', 'ExxonMobil'], ['stock', 'NEE', 'NextEra Energy'], ['stock', 'WELL', 'Welltower'], ['stock', 'SCCO', 'Southern Copper'],
+  ['crypto', 'BTC', 'Bitcoin'], ['crypto', 'ETH', 'Ethereum'],
+];
+const FIRST_STARTERS = 'stock:SPY stock:QQQ crypto:BTC crypto:ETH'; // the list that version 1 came with
 export const idOf = (type, symbol) => `${type}:${symbol}`;
 
 export function cleanSymbol(type, raw) {
@@ -23,13 +32,16 @@ export function cleanAmount(raw) {
 const makeItem = (type, symbol, name = null, shares = null, cost = null) => ({id: idOf(type, symbol), type, symbol, name, shares, cost});
 
 function defaults() {
-  return {v: VERSION, items: STARTERS.map(s => makeItem(...s)), key: '', chartKey: '', tab: 'watchlist', sort: 'added', range: '3M', horizon: 1, newsKind: 'all', hidden: false, syncedAt: null};
+  return {v: VERSION, items: STARTERS.map(s => makeItem(...s)), key: '', chartKey: '', tab: 'watchlist', sort: 'added', range: '1Y', horizon: 2, newsKind: 'all', outlets: {}, hidden: false, syncedAt: null};
 }
 
 // Older saves are upgraded here when the shape changes: add a step per version.
 function restore(raw) {
   const items = cleanItems(raw?.items);
-  return items && {...defaults(), ...raw, v: VERSION, items};
+  if (!items) return null;
+  // Version 1's own list, never touched, is swapped for the new one. A list someone has changed is left alone.
+  if (!(raw.v >= 2) && items.map(i => i.id).join(' ') === FIRST_STARTERS && !items.some(i => i.shares)) return {...defaults(), key: raw.key ?? '', chartKey: raw.chartKey ?? ''};
+  return {...defaults(), ...raw, v: VERSION, items};
 }
 
 function cleanItems(list) {
@@ -87,6 +99,8 @@ export function createStore(storage) {
       store.set({items: [...store.state.items, item]});
       return item;
     },
+    missingStarters: () => STARTERS.filter(([type, symbol]) => !store.find(idOf(type, symbol))).length,
+    addStarters() { store.set({items: [...store.state.items, ...STARTERS.map(s => makeItem(...s)).filter(i => !store.find(i.id))]}); },
     edit(id, patch) { store.set({items: store.state.items.map(i => i.id === id ? {...i, ...patch} : i)}); },
     remove(id) {
       store.replace(store.state.items.filter(i => i.id !== id));

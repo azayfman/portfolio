@@ -4,7 +4,7 @@ import {createStore, cleanSymbol, cleanAmount, makeBackup, readBackup} from '../
 import {createSync} from '../js/sync.js';
 import {readFileSync} from 'node:fs';
 import {estimate, outlook, verdict, trust} from '../js/outlook.js';
-import {feedURL, cleanNews, mentions, headlines, createNews} from '../js/news.js';
+import {feedURL, cleanNews, mentions, headlines, createNews, OUTLETS, outletOf, outletOn} from '../js/news.js';
 import {parseFeed, merge, SOURCES} from '../tools/publish_news.mjs';
 import {createBackfill} from '../js/backfill.js';
 import {getQuote, getHistory, matchCoins, QuoteError} from '../js/providers.js';
@@ -144,7 +144,7 @@ const D = 86_400_000;
 test('backups round trip without keys, and other files are refused', () => {
   const s = createStore(memory());
   s.set({key: 'SECRET', chartKey: 'SECRET'});
-  s.add('stock', 'AAPL', {shares: 2, cost: 100, name: 'Apple'});
+  s.add('stock', 'MCD', {shares: 2, cost: 100, name: 'McDonalds'});
   const text = makeBackup(s.state.items);
   assert.ok(!text.includes('SECRET'));
   assert.deepEqual(readBackup(text), s.state.items);
@@ -263,14 +263,17 @@ test('news address, cleaning and refresh', async t => {
   t.mock.method(globalThis, 'fetch', async u => {
     asked.push(String(u));
     if (down) throw new TypeError('offline');
-    return new Response(JSON.stringify(String(u).startsWith('news') ? {made: '2026-01-01T00:00:00Z', sources: ['a', 'b'], items: [{t: 'Hello', u: 'https://x/1', at: 5, k: 'news', s: 'a'}]}
+    return new Response(JSON.stringify(String(u).startsWith('news') ? {made: '2026-01-01T00:00:00Z', sources: ['a', 'b'], items: [{t: 'Hello', u: 'https://x/1', at: 5, k: 'news', s: 'BBC'}, {t: 'Gossip', u: 'https://x/9', at: 6, k: 'news', s: 'Some blog'}]}
       : [{headline: 'Hello!', url: 'https://x/2', source: 'b', datetime: 9}, {headline: 'About SPY', url: 'https://x/3', source: 'b', datetime: 1}]));
   });
   const store = createStore(memory()), news = createNews({store, url: 'news.json', onChange() {}, now: () => time});
-  store.set({key: 'k', items: store.state.items.filter(i => i.symbol === 'SPY')});
+  store.set({key: 'k', items: [{id: 'stock:SPY', type: 'stock', symbol: 'SPY', name: null, shares: null, cost: null}]});
   await news.run();
   assert.equal(asked.length, 2);
-  assert.deepEqual(headlines(store).map(n => n.t), ['Hello!', 'About SPY'], 'the same headline twice shows once');
+  assert.deepEqual(headlines(store).map(n => n.t), ['Hello!', 'About SPY'], 'the same headline twice shows once, and unchosen sources stay out');
+  store.set({outlets: {other: true}});
+  assert.ok(headlines(store).some(n => n.t === 'Gossip'));
+  store.set({outlets: {}});
   await news.run();
   assert.equal(asked.length, 2, 'not again so soon');
   time += 11 * 60_000;
@@ -295,4 +298,32 @@ test('feeds are read, tidied and merged', () => {
   batches[2] = null;
   const out = merge(batches, [{...a, t: 'Kept from before', from: 2}, {...a, t: 'Replaced', from: 0}], now);
   assert.deepEqual(out.map(n => n.t).sort(), ['Fed & markets rise', 'Kept from before']);
+});
+
+test('a new install comes ready, and an untouched older one catches up', () => {
+  const fresh = createStore(memory()).state;
+  assert.equal(fresh.items.length, 21);
+  assert.equal(new Set(fresh.items.map(i => i.id)).size, 21);
+  assert.ok(fresh.items.every(i => i.name && cleanSymbol(i.type, i.symbol) === i.symbol && !i.shares));
+  assert.deepEqual([fresh.key, fresh.chartKey], ['', ''], 'no key may ever ship with the app');
+  const old = ['stock:SPY', 'stock:QQQ', 'crypto:BTC', 'crypto:ETH'].map(id => ({type: id.split(':')[0], symbol: id.split(':')[1]}));
+  const from = state => createStore(memory({'pf:state': JSON.stringify({v: 1, key: 'mine', range: '1M', ...state})}));
+  assert.deepEqual([from({items: old}).state.items.length, from({items: old}).state.key], [21, 'mine']);
+  const owner = from({items: [{...old[0], shares: 3}, ...old.slice(1)]});
+  assert.deepEqual([owner.state.items.length, owner.state.range, owner.state.items[0].shares], [4, '1M', 3], 'a list in use is left alone');
+  owner.addStarters();
+  assert.equal(owner.state.items.length, 23);
+  assert.equal(owner.missingStarters(), 0);
+  assert.equal(createStore(memory({'pf:state': JSON.stringify({v: 2, items: old})})).state.items.length, 4);
+});
+
+test('outlets are recognised by the names feeds use', () => {
+  const names = {'Bloomberg.com': 'bloomberg', 'The Wall Street Journal': 'wsj', 'AP News': 'ap', 'Barron\u2019s': 'barrons', "Barron's": 'barrons', 'Yahoo! Finance Canada': 'yahoo', 'SEC': 'sec', 'Second Street News': 'other', 'Investing.com': 'investing', 'InvestorPlace': 'other', 'Reuters': 'reuters', 'New York Post': 'other', '': 'other'};
+  for (const [name, id] of Object.entries(names)) assert.equal(outletOf(name), id, name);
+  assert.ok(outletOn({}, 'reuters') && !outletOn({}, 'other') && !outletOn({reuters: false}, 'reuters'));
+  for (const [name] of SOURCES) if (name !== 'Google News') assert.notEqual(outletOf(name), 'other', name);
+  assert.equal(OUTLETS.filter(o => o.on).length, 15);
+  const item = (symbol, name) => mentions({symbol, name});
+  assert.ok(item('GOOGL', 'Alphabet')({t: 'Google wins appeal', tags: []}) && item('META', 'Meta Platforms')({t: 'Meta cuts jobs', tags: []}));
+  assert.ok(!item('WELL', 'Welltower')({t: 'Stocks end the year WELL up', tags: []}));
 });

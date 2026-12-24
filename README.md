@@ -22,6 +22,12 @@ Paste keys into the app's Settings. Never put one in this repository.
 
 Prices refresh when the app opens, when a connection returns, and every minute while it is on screen. iOS does not let a web app refresh while it is closed.
 
+## What it comes with
+
+A new install follows three broad funds, the ten largest US companies, the largest company in each sector those miss, and the two largest coins. Sizes are from December 21, 2026. It is a varied starting point chosen by size, not a forecast.
+
+News starts with 15 outlets switched on: the ones known for their own reporting, plus the Federal Reserve and the SEC. *Settings → News* has the rest.
+
 ## Outlook
 
 Each symbol gets an estimated chance of ending higher, chances of a 10% or 20% fall, and a likely range. It is worked out on the device, so it works offline.

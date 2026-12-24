@@ -50,6 +50,9 @@ await context.route('https://finnhub.io/**', r => { calls++; const u = new URL(r
   if (u.pathname.endsWith('/search')) return r.fulfill({headers: cors, json: {result: [{symbol: 'VOO', description: 'VANGUARD S&P 500 ETF'}]}});
   return u.searchParams.get('token') === 'good'
   ? r.fulfill({headers: cors, json: {c: 500, pc: 505, o: 504, h: 506, l: 499, t: 1700000000}}) : r.fulfill({status: 401, headers: cors, json: {error: 'Invalid API key.'}}); });
+// A small list of its own keeps these checks independent of the starter list.
+await context.addInitScript(() => { if (!localStorage['pf:state']) localStorage['pf:state'] = JSON.stringify({v: 2, range: '3M', horizon: 1,
+  items: [['stock', 'SPY', 'S&P 500 ETF'], ['stock', 'QQQ', 'Nasdaq-100 ETF'], ['crypto', 'BTC', 'Bitcoin'], ['crypto', 'ETH', 'Ethereum']].map(([type, symbol, name]) => ({type, symbol, name}))}); });
 let page = await context.newPage();
 const errors = [];
 const watch = p => { p.on('pageerror', e => errors.push(String(e))); p.on('console', m => { if (m.type() === 'error' && !/401|ERR_INTERNET_DISCONNECTED/.test(m.text())) errors.push(m.text()); }); };
@@ -60,7 +63,7 @@ const status = () => page.locator('#status-text').textContent();
 
 await page.goto(url);
 await see('$47,000.00');
-await see('Needs a Finnhub key');
+await see('Stock prices need a free Finnhub key');
 await shot('1-first-open');
 
 await page.getByRole('button', {name: 'Add the key'}).click();
@@ -127,14 +130,14 @@ await page.getByRole('button', {name: 'Show amounts'}).click();
 await page.getByRole('button', {name: 'Outlook', exact: true}).click();
 await page.getByRole('button', {name: '3 months'}).click();
 await page.getByRole('button', {name: /^VOO: \d+% chance of a rise/}).waitFor();
-await see('1 month only');
+await see('1-month estimate');
 await shot('5e-outlook');
 await page.getByRole('button', {name: /^VOO/}).click();
 await see('Usual for index funds');
 await shot('5f-stock');
 await page.getByRole('button', {name: 'Close'}).click();
 await page.getByRole('button', {name: 'News', exact: true}).click();
-await see('4 sources, gathered');
+await see('from the sources chosen in Settings');
 await shot('5g-news');
 await page.getByRole('button', {name: 'My list'}).click();
 await see('Bitcoin steadies');
@@ -209,6 +212,24 @@ await page.reload();
 assert.equal(await page.title(), 'Newer');
 await see('$30,000.00');
 assert.equal((await page.evaluate(() => caches.keys())).length, 1, 'the old version must be cleared away');
+
+// What someone installing it today sees.
+const clean = await browser.newContext({viewport: {width: 393, height: 852}, deviceScaleFactor: 2, colorScheme: process.env.SCHEME ?? 'light'});
+await clean.route(u => u.hostname !== 'localhost', r => r.abort());
+clean.setDefaultTimeout(4000);
+const first = await clean.newPage();
+first.on('pageerror', e => errors.push(String(e)));
+await first.goto(url);
+await first.getByRole('button', {name: /^SCCO/}).waitFor();
+if (process.env.SHOTS) await first.screenshot({path: `${process.env.SHOTS}/8-new.png`});
+await first.getByRole('button', {name: 'Settings'}).click();
+await first.getByText('Choose sources: 15 of 22 on').click();
+await first.getByRole('checkbox', {name: 'MarketWatch'}).check();
+await first.getByText('Choose sources: 16 of 22 on').scrollIntoViewIfNeeded();
+if (process.env.SHOTS) { await first.evaluate(() => document.querySelector('.switches').closest('section').scrollIntoView()); await first.screenshot({path: `${process.env.SHOTS}/9-sources.png`}); }
+await first.getByRole('button', {name: 'Use the recommended sources'}).click();
+await first.getByText('Choose sources: 15 of 22 on').waitFor();
+await clean.close();
 
 const wide = await page.evaluate(() => document.documentElement.scrollWidth > innerWidth);
 assert.equal(wide, false, 'nothing may overflow sideways');

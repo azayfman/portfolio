@@ -7,6 +7,8 @@ import {pathToFileURL} from 'node:url';
 
 const HOUR = 3_600_000, youtube = id => `https://www.youtube.com/feeds/videos.xml?channel_id=${id}`;
 const google = 'https://news.google.com/rss/';
+const best = (...sites) => encodeURIComponent(`(${sites.map(s => `site:${s}`).join(' OR ')}) (stocks OR markets OR economy OR earnings) when:2d`);
+// Add new sources at the end: saved headlines remember their source by its place in this list.
 export const SOURCES = [
   ['The Wall Street Journal', 'news', 'https://feeds.content.dowjones.io/public/rss/RSSMarketsMain'],
   ['MarketWatch', 'news', 'https://feeds.content.dowjones.io/public/rss/mw_topstories'],
@@ -26,6 +28,9 @@ export const SOURCES = [
   ['Stocktwits', 'community', 'https://api.stocktwits.com/api/2/trending/symbols.json'],
   ['Federal Reserve', 'official', 'https://www.federalreserve.gov/feeds/press_all.xml'],
   ['SEC', 'official', 'https://www.sec.gov/news/pressreleases.rss'],
+  // Strong outlets with no open feed of their own, through Google News.
+  ['Google News', 'news', `${google}search?q=${best('reuters.com', 'apnews.com', 'ft.com', 'theguardian.com/business')}&hl=en-US&gl=US&ceid=US:en`],
+  ['Google News', 'news', `${google}search?q=${best('bloomberg.com', 'cnbc.com', 'barrons.com', 'economist.com')}&hl=en-US&gl=US&ceid=US:en`],
 ];
 const KEEP = {news: 72 * HOUR, video: 72 * HOUR, community: 7 * 24 * HOUR, official: 30 * 24 * HOUR}, MOST = {news: 40, video: 15, community: 20, official: 15};
 
