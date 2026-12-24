@@ -8,6 +8,7 @@ import {feedURL, cleanNews, mentions, headlines, createNews, OUTLETS, outletOf, 
 import {parseFeed, merge, SOURCES} from '../tools/publish_news.mjs';
 import {createBackfill} from '../js/backfill.js';
 import {getQuote, getHistory, matchCoins, QuoteError} from '../js/providers.js';
+import {isOpen, lastClosed, closeOf, tradingDay} from '../js/market.js';
 import {totals, change, percent, price, series, holdingsSeries, sorted} from '../js/math.js';
 
 function memory(start = {}) {
@@ -41,7 +42,7 @@ test('state and prices survive a restart', () => {
   const b = createStore(disk);
   assert.deepEqual(b.find('stock:AAPL'), item);
   assert.equal(b.quotes['stock:AAPL'].price, 150);
-  b.remove(item.id);
+  b.takeOut(item.id);
   assert.equal(createStore(disk).quotes['stock:AAPL'], undefined);
 });
 
@@ -162,11 +163,11 @@ test('the latest price replaces today and extends the line', () => {
   assert.deepEqual(series({type: 'stock'}, {points: [[day - D, 1], [day, 2]]}, {price: 3, at: day + 25 * 3_600_000}).at(-1), [day, 3]);
 });
 
-test('past value carries closed days forward and starts when every holding has a price', () => {
+test('past value carries closed days forward and starts when most of the value has a price', () => {
   const items = [{id: 'a', type: 'stock', shares: 2}, {id: 'b', type: 'crypto', shares: 1}, {id: 'c', type: 'stock', shares: null}];
   const history = {a: {points: [[D, 10], [3 * D, 20]]}, b: {points: [[0, 1], [D, 1], [2 * D, 2], [3 * D, 3]]}};
-  assert.deepEqual(holdingsSeries(items, history, {}), [[D, 21], [2 * D, 22], [3 * D, 43]]);
-  assert.equal(holdingsSeries(items, {a: history.a}, {}), null);
+  assert.deepEqual([...holdingsSeries(items, history, {})], [[D, 21], [2 * D, 22], [3 * D, 43]]);
+  assert.equal(holdingsSeries(items, {}, {}), null);
 });
 
 test('sorting and coin search', () => {
@@ -339,4 +340,42 @@ test('only a refresh someone is waiting for shows progress', async () => {
   await sync.refresh();
   assert.ok(seen.length && seen.every(p => p === null));
   sync.offline();
+});
+
+test('amounts are read the way they were meant', () => {
+  const read = Object.entries({'1,5': 1.5, '99,50': 99.5, '1,500': 1500, '0,125': .125, '1.234,56': 1234.56, '1,234.56': 1234.56, '12,345,678': 12345678, '1.125': 1.125, '$2 000': 2000, '1,2345': 1.2345});
+  for (const [text, n] of read) assert.equal(cleanAmount(text, false), n, text);
+  assert.equal(cleanAmount('1,500', true), 1.5);
+  for (const bad of ['1,5,2', 'abc', '-1', '1.2.3', '12,34,567']) assert.equal(cleanAmount(bad, false), undefined, bad);
+});
+
+test('one new holding does not cut the portfolio chart short', () => {
+  const D = 86_400_000, start = Date.UTC(2026, 0, 5), run = (n, from, p) => ({points: Array.from({length: n}, (_, i) => [start + (from + i) * D, p])});
+  const items = ['OLD', 'NEW', 'BARE'].map(s => ({id: `stock:${s}`, type: 'stock', symbol: s, shares: 1})), quote = price => ({price, at: start + 200 * D});
+  const sum = holdingsSeries(items, {'stock:OLD': run(200, 0, 10), 'stock:NEW': run(12, 188, 5)}, {'stock:OLD': quote(10), 'stock:NEW': quote(5), 'stock:BARE': quote(1)});
+  assert.equal(sum[0][0], start);
+  assert.ok(sum.every(p => p[1] === 16));
+  assert.deepEqual(sum.flat, ['NEW', 'BARE']);
+});
+
+test('market hours, holidays and the last close', () => {
+  const at = s => Date.parse(s), day = s => at(s + 'T00:00:00Z');
+  assert.ok(isOpen(at('2026-12-23T14:30:00Z')) && !isOpen(at('2026-12-23T14:29:00Z')) && !isOpen(at('2026-12-23T21:00:00Z')));
+  assert.ok(isOpen(at('2026-07-06T13:30:00Z')), 'summer time');
+  const shut = ['2026-01-01', '2026-01-19', '2026-02-16', '2026-04-03', '2026-05-25', '2026-06-19', '2026-07-03', '2026-09-07', '2026-11-26', '2026-12-25', '2027-03-26', '2027-06-18', '2027-07-05', '2027-12-24'];
+  for (const d of shut) assert.equal(tradingDay(day(d)), false, d);
+  for (const d of ['2027-12-31', '2026-12-24', '2026-04-06']) assert.equal(tradingDay(day(d)), true, d);
+  assert.equal(lastClosed(at('2026-12-27T15:00:00Z')), day('2026-12-24'));
+  assert.equal(lastClosed(at('2026-12-23T21:30:00Z')), day('2026-12-23'));
+  assert.deepEqual([closeOf(day('2026-12-23')), closeOf(day('2026-07-06'))], [at('2026-12-23T21:00:00Z'), at('2026-07-06T20:00:00Z')]);
+});
+
+test('something removed by mistake comes back as it was', () => {
+  const store = createStore(memory()), id = store.state.items[3].id, order = store.state.items.map(i => i.id);
+  store.saveQuote(id, {price: 5});
+  store.saveHistory(id, [[1, 2], [3, 4]], 9);
+  const undo = store.takeOut(id);
+  assert.ok(!store.find(id) && !store.quotes[id]);
+  undo();
+  assert.deepEqual([store.state.items.map(i => i.id), store.quotes[id].price, store.history[id].points.length], [order, 5, 2]);
 });

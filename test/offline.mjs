@@ -35,7 +35,7 @@ const url = `http://localhost:${server.address().port}/portfolio/`;
 const browser = await chromium.launch();
 const context = await browser.newContext({viewport: {width: 393, height: 852}, deviceScaleFactor: 2, hasTouch: true, colorScheme: process.env.SCHEME ?? 'light'});
 context.setDefaultTimeout(4000);
-let btc = 47000, calls = 0;
+let vooPrice = 500, btc = 47000, calls = 0;
 const cors = {'access-control-allow-origin': '*'};
 const DAY = 86_400_000, days = n => Array.from({length: n}, (_, i) => Date.now() - i * DAY), wave = i => 1 + Math.sin(i / 19) / 12 - i / 1800;
 await context.route('https://api.exchange.coinbase.com/**', r => {
@@ -51,7 +51,7 @@ await context.route('https://api.twelvedata.com/**', r => { calls++; return r.fu
 await context.route('https://finnhub.io/**', r => { calls++; const u = new URL(r.request().url());
   if (u.pathname.endsWith('/search')) return r.fulfill({headers: cors, json: {result: [{symbol: 'VOO', description: 'VANGUARD S&P 500 ETF'}]}});
   return u.searchParams.get('token') === 'good'
-  ? r.fulfill({headers: cors, json: {c: 500, pc: 505, o: 504, h: 506, l: 499, t: 1700000000}}) : r.fulfill({status: 401, headers: cors, json: {error: 'Invalid API key.'}}); });
+  ? r.fulfill({headers: cors, json: {c: u.searchParams.get('symbol') === 'VOO' ? vooPrice : 500, pc: 505, o: 504, h: 506, l: 499, t: 1700000000}}) : r.fulfill({status: 401, headers: cors, json: {error: 'Invalid API key.'}}); });
 // A small list of its own keeps these checks independent of the starter list.
 await context.addInitScript(() => { if (!localStorage['pf:state']) localStorage['pf:state'] = JSON.stringify({v: 2, range: '3M', horizon: 1,
   items: [['stock', 'SPY', 'S&P 500 ETF'], ['stock', 'QQQ', 'Nasdaq-100 ETF'], ['crypto', 'BTC', 'Bitcoin'], ['crypto', 'ETH', 'Ethereum']].map(([type, symbol, name]) => ({type, symbol, name}))}); });
@@ -92,6 +92,9 @@ await page.getByRole('button', {name: 'BTC Bitcoin'}).click();
 await page.locator('#sheet .primary').click();
 await see('BTC is already on your list');
 await page.getByRole('radio', {name: 'Stock or ETF'}).check();
+await page.locator('#symbol').fill('APPLE'); // not a real symbol, so it must not get in
+await page.locator('#sheet .primary').click();
+await see('There is no US stock or ETF called APPLE');
 await page.locator('#symbol').fill('vanguard');
 await page.getByRole('button', {name: /^VOO/}).click();
 await page.getByLabel('Amount you own (optional)').fill('10');
@@ -137,6 +140,10 @@ await see('1-month estimate');
 await shot('5e-outlook');
 await page.getByRole('button', {name: /^VOO/}).click();
 await see('Usual for index funds');
+vooPrice = 510; // a price that changes while its page is open shows up there
+await page.evaluate(() => dispatchEvent(new Event('online')));
+await page.locator('#sheet .sum').getByText('$510.00').waitFor();
+vooPrice = 500;
 assert.equal(await page.evaluate(() => document.activeElement.id), 'sheet-title', 'opening a sheet must not outline its close button');
 await page.waitForTimeout(500);
 await shot('5f-stock');
@@ -162,6 +169,10 @@ const [download] = await Promise.all([page.waitForEvent('download'), page.getByR
 const backup = await download.path();
 page.on('dialog', d => d.accept());
 await page.getByRole('button', {name: 'Watchlist'}).click();
+await page.getByRole('button', {name: /^VOO/}).click();
+await page.getByRole('button', {name: 'Remove VOO'}).click();
+await page.getByRole('button', {name: /^VOO/}).waitFor({state: 'detached'});
+await page.getByRole('button', {name: 'Undo'}).click();
 await page.getByRole('button', {name: /^VOO/}).click();
 await page.getByRole('button', {name: 'Remove VOO'}).click();
 await page.getByRole('button', {name: /^VOO/}).waitFor({state: 'detached'});
@@ -208,7 +219,7 @@ await see('Bitcoin jumps while you were away');
 const took = Date.now() - start;
 await page.getByRole('button', {name: 'Portfolio', exact: true}).click();
 await see('$30,000.00');
-assert.match(await status(), /^Updated/);
+assert.match(await status(), /^(Updated|Market closed)/);
 await shot('7-reconnected');
 
 // A new version arrives in the background and is there the next time the app opens. Saved data stays.
@@ -223,7 +234,7 @@ await look();
 await page.locator('#load[data-on][aria-label^="Downloading"]').waitFor();
 await page.locator('#load:not([data-on])').waitFor({state: 'attached'});
 await page.waitForTimeout(1000);
-assert.equal(await page.locator('#ready').isVisible(), false);
+assert.equal(await page.locator('#note').isVisible(), false);
 broken = false;
 await writeFile(html, (await readFile(html, 'utf8')) + '\n');
 stamp();
@@ -232,7 +243,7 @@ await page.locator('#load[data-on][aria-label^="Downloading"]').waitFor();
 await page.waitForFunction(() => Number(document.querySelector('#load').ariaValueNow) >= 40);
 await shot('7b-updating');
 assert.ok(Number(await bar.getAttribute('aria-valuenow')) < 100);
-assert.match(await status(), /^Updated/, 'the age of the prices must stay on screen');
+assert.match(await status(), /^(Updated|Market closed)/, 'the age of the prices must stay on screen');
 await see('New version ready', 10_000);
 await page.waitForTimeout(500);
 await shot('7c-ready');

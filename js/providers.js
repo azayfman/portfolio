@@ -81,6 +81,13 @@ export async function searchStocks(text, {key, signal}) {
   return (r.result ?? []).map(x => ({symbol: x.symbol, name: x.description}));
 }
 
+// The same without a key, from Twelve Data. Ordered with US listings first and one entry per symbol.
+export async function searchOpen(text, {signal} = {}) {
+  const r = await getJSON(`https://api.twelvedata.com/symbol_search?symbol=${encodeURIComponent(text)}&outputsize=30`, signal);
+  const seen = new Set();
+  return (r.data ?? []).filter(x => x.country === 'United States' && !seen.has(x.symbol) && seen.add(x.symbol)).map(x => ({symbol: x.symbol, name: x.instrument_name}));
+}
+
 // Every coin Coinbase prices in dollars. Small enough to keep on the device, so finding a coin works offline.
 export async function listCoins(signal) {
   const [products, currencies] = await Promise.all(['products', 'currencies'].map(x => getJSON(`https://api.exchange.coinbase.com/${x}`, signal)));

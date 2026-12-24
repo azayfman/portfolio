@@ -60,17 +60,26 @@ export function series(item, history, quote) {
 }
 
 // What today's holdings would have been worth on each past day. A day with no trading uses the price before it.
+// Something newer than the rest is counted at its first known price before then, and something with no past at
+// today's price, so one new holding does not cut everything else short. "flat" lists those, for the page to say so.
 export function holdingsSeries(items, history, quotes) {
-  const held = items.filter(isHeld).map(i => ({shares: i.shares, points: series(i, history[i.id], quotes[i.id])}));
-  if (!held.length || held.some(h => !h.points)) return null;
-  const from = Math.max(...held.map(h => h.points[0][0]));
-  const days = [...new Set(held.flatMap(h => h.points.map(p => p[0])))].filter(d => d >= from).sort((a, b) => a - b);
+  const all = items.filter(isHeld).map(i => ({symbol: i.symbol, shares: i.shares, points: series(i, history[i.id], quotes[i.id]), quote: quotes[i.id]}));
+  const held = all.filter(h => h.points || h.quote).map(h => ({...h, points: h.points ?? [[0, h.quote.price]]}));
+  const dated = held.filter(h => h.points.length > 1);
+  if (!dated.length) return null;
+  // The line starts where at least half of today's value has a price of its own.
+  const worth = h => h.shares * h.points.at(-1)[1], half = held.reduce((sum, h) => sum + worth(h), 0) / 2, YEAR = 365 * DAY;
+  let known = 0, from = Infinity;
+  for (const h of [...dated].sort((a, b) => a.points[0][0] - b.points[0][0])) { from = h.points[0][0]; if ((known += worth(h)) >= half) break; }
+  const days = [...new Set(dated.flatMap(h => h.points.map(p => p[0])))].filter(d => d >= from).sort((a, b) => a - b);
   const at = held.map(() => 0);
   const sums = days.map(d => [d, held.reduce((sum, h, n) => {
     while (at[n] + 1 < h.points.length && h.points[at[n] + 1][0] <= d) at[n]++;
     return sum + h.shares * h.points[at[n]][1];
   }, 0)]);
-  return sums.length > 1 ? sums : null;
+  if (sums.length < 2) return null;
+  sums.flat = held.filter(h => h.points.length < 2 || h.points[0][0] > Math.max(from, days.at(-1) - YEAR) + 10 * DAY).map(h => h.symbol);
+  return sums;
 }
 
 export function sorted(items, quotes, how) {

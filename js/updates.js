@@ -63,20 +63,24 @@ export function followUpdates({onProgress, onReady}) {
   };
 }
 
-// A small note above the tabs. It leaves by itself, because the new version is used the next time the app opens anyway.
-export function createNote(node, stay = 12_000) {
-  let timer = null;
+// A small note above the tabs with one thing to tap. It leaves by itself.
+export function createNote(node, stay = 10_000) {
+  const [words, button] = node.children;
+  let timer = null, act = null;
   const hide = () => {
     clearTimeout(timer);
+    act = null;
     const move = play(node, [{opacity: 1, transform: 'none'}, {opacity: 0, transform: 'translateY(12px)'}], 220);
-    if (move) move.onfinish = () => { node.hidden = true; }; else node.hidden = true;
+    if (move) move.onfinish = () => { node.hidden = !act; }; else node.hidden = true;
   };
-  return () => {
+  button.addEventListener('click', () => { const run = act; hide(); run?.(); });
+  return (text, label, action) => {
     clearTimeout(timer);
-    if (node.hidden) {
-      node.hidden = false;
-      play(node, [{opacity: 0, transform: 'translateY(16px)'}, {opacity: 1, transform: 'none'}], 380);
-    }
+    act = action;
+    words.textContent = text;
+    button.textContent = label;
+    node.hidden = false;
+    play(node, [{opacity: 0, transform: 'translateY(16px)'}, {opacity: 1, transform: 'none'}], 380);
     timer = setTimeout(hide, stay);
   };
 }

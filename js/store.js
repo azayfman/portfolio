@@ -22,9 +22,16 @@ export function cleanSymbol(type, raw) {
 }
 
 // Blank is allowed and means "not given". Returns undefined for text that is not a usable number.
-export function cleanAmount(raw) {
-  const s = String(raw ?? '').replace(/[$,\s]/g, '');
+// Half the world writes 1,5 for one and a half, and its keyboards have no dot. A comma before exactly three digits is
+// a thousands mark, unless the device itself writes decimals with a comma.
+const commaDecimals = (1.5).toLocaleString().includes(',');
+export function cleanAmount(raw, comma = commaDecimals) {
+  let s = String(raw ?? '').replace(/[$\s']/g, '');
   if (!s) return null;
+  const dot = s.lastIndexOf('.'), mark = s.lastIndexOf(',');
+  if (mark > dot && dot >= 0) s = s.replaceAll('.', '').replace(',', '.'); // 1.234,56
+  else if (dot < 0 && s.split(',').length === 2 && (comma || !/^[1-9]\d{0,2},\d{3}$/.test(s))) s = s.replace(',', '.');
+  else if (/^\d{1,3}(,\d{3})*(\.\d*)?$/.test(s)) s = s.replaceAll(',', '');
   const n = Number(s);
   return Number.isFinite(n) && n >= 0 ? n : undefined;
 }
@@ -102,8 +109,16 @@ export function createStore(storage) {
     missingStarters: () => STARTERS.filter(([type, symbol]) => !store.find(idOf(type, symbol))).length,
     addStarters() { store.set({items: [...store.state.items, ...STARTERS.map(s => makeItem(...s)).filter(i => !store.find(i.id))]}); },
     edit(id, patch) { store.set({items: store.state.items.map(i => i.id === id ? {...i, ...patch} : i)}); },
-    remove(id) {
+    // Removes an item and returns a function that puts it back where it was, saved prices included.
+    takeOut(id) {
+      const at = store.state.items.findIndex(i => i.id === id), item = store.state.items[at], quote = store.quotes[id], past = store.history[id];
       store.replace(store.state.items.filter(i => i.id !== id));
+      return () => {
+        if (store.find(id)) return;
+        store.set({items: [...store.state.items.slice(0, at), item, ...store.state.items.slice(at)]});
+        if (quote) store.saveQuote(id, quote);
+        if (past) store.saveHistory(id, past.points, past.fetchedAt);
+      };
     },
     // Swaps the whole list and drops saved prices nothing uses any more.
     replace(items) {

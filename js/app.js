@@ -1,5 +1,6 @@
 import {createStore, cleanSymbol, cleanAmount, idOf, MARKET, makeBackup, readBackup} from './store.js';
-import {getQuote, getHistory, searchStocks, listCoins, matchCoins} from './providers.js';
+import {isOpen} from './market.js';
+import {getQuote, getHistory, searchStocks, searchOpen, listCoins, matchCoins} from './providers.js';
 import {createSync} from './sync.js';
 import {createBackfill} from './backfill.js';
 import {lineChart, sparkline, inRange, RANGES} from './chart.js';
@@ -67,7 +68,8 @@ function chartWithRanges(points, format, short, label, redraw) {
 
 // ---- status line ----
 let updating = null, updated = false; // how much of a new version has arrived, and whether one is waiting to be used
-const line = createLine($('load')), noteReady = createNote($('ready'));
+const line = createLine($('load')), toast = createNote($('note'));
+const noteReady = () => toast('New version ready', 'Reload', () => location.reload());
 function showProgress(worked = sync.status === 'live') {
   if (updating !== null) line(updating, 'Downloading a new version of the app');
   else line(sync.progress, 'Updating prices', worked);
@@ -79,6 +81,9 @@ function statusText() {
   if (sync.status === 'offline') return from ? `Offline. Prices from ${from}` : 'Offline. Prices load when you connect';
   if (sync.status === 'unreachable') return from ? `Retrying. Prices from ${from}` : "Can't reach prices, retrying";
   if (sync.status === 'updating') return from ? `Updating. Last update ${from}` : 'Updating';
+  // Outside trading hours a price checked a minute ago can still be days old, so say which one it is.
+  const stocks = store.state.items.filter(i => i.type === 'stock' && store.quotes[i.id]).map(i => store.quotes[i.id].at);
+  if (stocks.length && !isOpen()) return `Market closed. Stocks from ${when(Math.max(...stocks))}`;
   return from ? `Updated ${from}` : 'Connected';
 }
 
@@ -92,6 +97,7 @@ function keyNotice() {
     : nudge('Turn on stock prices', 'Add a free Finnhub key', 'prices');
 }
 
+const listed = words => words.length < 2 ? words.join('') : `${words.slice(0, -1).join(', ')} and ${words.at(-1)}`;
 const count = i => `${i.shares.toLocaleString('en-US', {maximumFractionDigits: 8})} ${i.type === 'crypto' ? i.symbol : i.shares === 1 ? 'share' : 'shares'}`;
 
 function rowNote(item, quote) {
@@ -143,6 +149,7 @@ function portfolioView() {
   const both = (amount, base) => store.state.hidden ? percent(amount, base) : `${change(amount)} (${percent(amount, base)})`;
   const worth = holdingsSeries(items, store.history, store.quotes), {hidden} = store.state;
   if (worth) notes.push("The chart shows today's amounts at past prices. It doesn't know when you bought or sold.");
+  if (worth?.flat.length) notes.push(`${listed(worth.flat)} ${worth.flat.length === 1 ? 'has' : 'have'} a shorter price history, so the chart holds the first known price before that.`);
   return [keyNotice(),
     el('section', {class: 'hero'},
       el('div', {class: 'line'}, el('p', {class: 'label'}, 'Total value'),
@@ -395,13 +402,14 @@ function field(id, label, props = {}, value = '') {
   return [el('label', {for: id}, label), input];
 }
 function openSheet(title, ...content) {
+  live = null;
   sheet.replaceChildren(el('div', {class: 'sheet-top'}, el('h2', {id: 'sheet-title', tabindex: -1}, title),
     el('button', {type: 'button', class: 'close', 'aria-label': 'Close', onclick: closeSheet})), ...content.filter(Boolean));
   raiseSheet();
   $('sheet-title').focus({preventScroll: true}); // otherwise the browser picks the close button and outlines it
 }
 sheet.addEventListener('input', () => sheet.querySelector('.error')?.replaceChildren());
-sheet.addEventListener('close', () => sheet.replaceChildren());
+sheet.addEventListener('close', () => { live = null; sheet.replaceChildren(); });
 
 function readAmounts(error) {
   const shares = cleanAmount($('shares').value), cost = cleanAmount($('cost').value);
@@ -414,7 +422,7 @@ const amountFields = item => [
 
 // Suggestions while typing. Coins come from a list saved on the device; stocks are looked up by Finnhub.
 async function suggest(type, text, signal) {
-  if (type === 'stock') return store.state.key && online() ? searchStocks(text, {key: store.state.key, signal}) : [];
+  if (type === 'stock') return !online() ? [] : store.state.key ? searchStocks(text, {key: store.state.key, signal}).catch(() => searchOpen(text, {signal})) : searchOpen(text, {signal});
   if (online() && Date.now() - (store.coins?.fetchedAt ?? 0) > 7 * 86_400_000) {
     try { store.saveCoins(await listCoins(signal), Date.now()); } catch (error) { if (!store.coins) throw error; }
   }
@@ -435,54 +443,82 @@ function openAdd() {
     timer = setTimeout(async () => {
       const results = await suggest(type, text, mine.signal).catch(() => []);
       if (looking !== mine || mine.signal.aborted) return;
-      matches = results.filter(m => cleanSymbol(type, m.symbol));
+      offer(results);
+    }, type === 'stock' ? 300 : 50);
+  }
+  function offer(results) {
+      matches = results.filter(m => cleanSymbol(form.elements.type.value, m.symbol));
       found.replaceChildren(...matches.slice(0, 5).map(m => el('li', {}, el('button', {type: 'button', onclick: () => {
         $('symbol').value = m.symbol;
         matches = [m];
         found.replaceChildren();
         $('shares').focus();
       }}, el('b', {}, m.symbol), el('small', {}, m.name)))));
-    }, type === 'stock' ? 300 : 50);
   }
-  const form = el('form', {onsubmit: event => {
+  let sure = null; // a symbol that could not be checked goes in on a second tap
+  const form = el('form', {onsubmit: async event => {
     event.preventDefault();
     const type = form.elements.type.value, symbol = cleanSymbol(type, $('symbol').value);
     if (!symbol) { error.textContent = 'Enter a ticker symbol, such as AAPL or BTC.'; return; }
     if (store.find(idOf(type, symbol))) { error.textContent = `${symbol} is already on your list. Tap it there to change it.`; return; }
     const amounts = readAmounts(error);
     if (!amounts) return;
-    const name = matches.find(m => m.symbol === symbol)?.name ?? (type === 'crypto' ? store.coins?.list.find(c => c.symbol === symbol)?.name : null);
+    let match = matches.find(m => m.symbol === symbol);
+    if (!match && sure !== symbol) {
+      error.textContent = 'Checking the symbol.';
+      const results = await suggest(type, symbol, new AbortController().signal).catch(() => null);
+      if (!sheet.open || $('symbol') === null || cleanSymbol(type, $('symbol').value) !== symbol) return;
+      match = results?.find(m => m.symbol === symbol);
+      if (!match) {
+        if (results?.length) {
+          error.textContent = `There is no ${type === 'crypto' ? 'coin' : 'US stock or ETF'} called ${symbol}. Pick one of the matches above.`;
+          offer(results);
+        } else if (results && online()) error.textContent = `${symbol} wasn't found. Check the spelling, or search by name.`;
+        else { error.textContent = `${symbol} can't be checked right now. Tap Add again to add it anyway.`; sure = symbol; }
+        return;
+      }
+    }
+    const name = match?.name ?? (type === 'crypto' ? store.coins?.list.find(c => c.symbol === symbol)?.name : null);
     store.add(type, symbol, {...amounts, name});
     closeSheet();
     render();
     sync.wake();
   }},
   el('fieldset', {class: 'choices'}, el('legend', {}, 'Type'), choice('stock', 'Stock or ETF', true), choice('crypto', 'Crypto')),
-  field('symbol', store.state.key ? 'Name or symbol' : 'Symbol', {autocapitalize: 'characters', autocorrect: 'off', spellcheck: 'false', placeholder: 'AAPL', oninput: search}),
+  field('symbol', 'Name or symbol', {autocapitalize: 'characters', autocorrect: 'off', spellcheck: 'false', placeholder: 'AAPL', oninput: search}),
   found, amountFields(), error, el('button', {class: 'primary'}, 'Add'));
   openSheet('Add', form);
 }
 
+let live = null; // redraws the prices of the stock page that is open
 function openItem(id) {
   drawCharts();
-  const about = headlines(store, 'all', store.find(id)).slice(0, 3);
-  const item = store.find(id), q = store.quotes[id], crypto = item.type === 'crypto';
-  const error = el('p', {class: 'error', role: 'alert'});
+  const item = store.find(id), crypto = item.type === 'crypto', about = headlines(store, 'all', item).slice(0, 3);
+  const error = el('p', {class: 'error', role: 'alert'}), top = el('div'), facts = el('div'), chart = el('div', {class: 'past'}), view = el('div');
   const fact = (name, value) => el('div', {}, el('dt', {}, name), el('dd', {}, value === null || value === undefined ? '\u2013' : price(value)));
-  const top = !q ? el('p', {}, rowNote(item, q) ?? 'The price needs a free Finnhub key, which you can add in Settings.') : el('div', {},
-    el('p', {class: 'sum small'}, price(q.price)),
-    q.prev ? el('p', {class: tone(q.price - q.prev)}, `${change(q.price - q.prev, q.price < 1)} (${percent(q.price - q.prev, q.prev)}) ${crypto ? 'in 24 hours' : 'since the previous close'}`) : null);
-  const facts = q && el('div', {},
-    el('dl', {class: 'facts'}, crypto ? null : fact('Open', q.open), fact(crypto ? '24-hour high' : 'High', q.high), fact(crypto ? '24-hour low' : 'Low', q.low),
-      fact(crypto ? '24 hours ago' : 'Previous close', q.prev)),
-    el('p', {class: 'fine'}, `Price as of ${when(q.at)}`));
-  const points = past(item), chart = el('div', {class: 'past'});
-  function draw() {
-    chart.replaceChildren(points ? chartWithRanges(points, price, rough, `Past price of ${item.symbol}`, draw)
+  let shown = null;
+  function drawChart() {
+    const points = past(item);
+    chart.replaceChildren(points ? chartWithRanges(points, price, rough, `Past price of ${item.symbol}`, drawChart)
       : el('p', {class: 'fine'}, sync.problems[id] === 'unknown' ? '' : chartGap([item])));
   }
+  function draw() {
+    const q = store.quotes[id], now = JSON.stringify([q, store.history[id]?.fetchedAt, sync.problems[id], backfill.problem, sync.status === 'offline']);
+    if (now === shown || chart.querySelector('[data-busy]')) return;
+    const first = shown === null;
+    shown = now;
+    top.replaceChildren(...(!q ? [el('p', {}, rowNote(item, q) ?? 'The price needs a free Finnhub key, which you can add in Settings.')] : [
+      glow(el('p', {class: 'sum small'}, price(q.price)), id, q.price),
+      q.prev ? el('p', {class: tone(q.price - q.prev)}, `${change(q.price - q.prev, q.price < 1)} (${percent(q.price - q.prev, q.prev)}) ${crypto ? 'in 24 hours' : 'since the previous close'}`) : '']));
+    facts.replaceChildren(...(!q ? [] : [
+      el('dl', {class: 'facts'}, crypto ? null : fact('Open', q.open), fact(crypto ? '24-hour high' : 'High', q.high), fact(crypto ? '24-hour low' : 'Low', q.low),
+        fact(crypto ? '24 hours ago' : 'Previous close', q.prev)),
+      el('p', {class: 'fine'}, `Price as of ${when(q.at)}`)]));
+    drawChart();
+    if (first || !view.querySelector('.range')) view.replaceChildren(outlookSection(item));
+  }
   draw();
-  openSheet(item.symbol, item.name ? el('p', {class: 'fine'}, item.name) : null, top, chart, facts, outlookSection(item),
+  openSheet(item.symbol, item.name ? el('p', {class: 'fine'}, item.name) : null, top, chart, facts, view,
     about.length ? el('section', {class: 'about'}, el('h3', {}, 'In the news'), el('ul', {}, about.map(story))) : null,
     el('details', {class: 'mine'}, el('summary', {}, isHeld(item) ? (store.state.hidden ? 'Change the amount you own' : `You own ${count(item)}. Change this`) : 'Add an amount you own'),
       el('form', {onsubmit: event => {
@@ -494,11 +530,12 @@ function openItem(id) {
         render();
       }}, amountFields(item), error, el('button', {class: 'primary'}, 'Save'))),
     el('button', {type: 'button', class: 'danger', onclick: () => {
-      if (isHeld(item) && !confirm(`Remove ${item.symbol} and the amount you own?`)) return;
-      store.remove(id);
+      const undo = store.takeOut(id);
       closeSheet();
       render();
+      toast(`${item.symbol} removed`, 'Undo', () => { undo(); render(); });
     }}, `Remove ${item.symbol}`));
+  live = draw;
 }
 
 // ---- page ----
@@ -508,6 +545,7 @@ function render() {
   showProgress();
   $('status').dataset.tone = store.saveFailed ? 'unreachable' : sync.status;
   if ($('status-text').textContent !== statusText()) $('status-text').textContent = statusText();
+  live?.();
   // Settings holds a text box, so a price arriving must not redraw it.
   if (tab === 'settings' && drawn === 'settings') return;
   if ($('view').querySelector('[data-busy]')) return; // a chart is being read; it asks for a redraw when done
@@ -563,4 +601,3 @@ const checkForUpdate = followUpdates({
   onProgress(part, worked) { updating = part; showProgress(worked); },
   onReady() { updated = true; noteReady(); },
 });
-$('ready').querySelector('button').addEventListener('click', () => location.reload());
