@@ -1,0 +1,36 @@
+// The files in the market-data branch: closing prices and facts for the most traded US stocks, prepared once a day by
+// .github/workflows/market.yml. They need no key, and are usually a day or two old.
+import {closeOf} from './market.js';
+import {getJSON} from './providers.js';
+
+const DAY = 86_400_000;
+export function dailyURL({hostname, pathname}) {
+  const owner = hostname.match(/^([a-z0-9-]+)\.github\.io$/i)?.[1];
+  return owner ? `https://raw.githubusercontent.com/${owner}/${pathname.split('/')[1] || hostname}/market-data/` : 'market/';
+}
+
+// Day numbers are stored as steps from the one before, which keeps them short.
+export const unpack = ({d, p}) => { let day = 0; return d.map((step, i) => [(day += step) * DAY, p[i]]); };
+export const pack = points => { let day = 0; return {d: points.map(([t]) => { const n = Math.round(t / DAY), step = n - day; day = n; return step; }), p: points.map(x => x[1])}; };
+
+export function readDaily(f) {
+  const points = unpack(f), last = points.at(-1), [open, high, low] = f.q ?? [];
+  const days = list => (list ?? []).map(([day, n]) => [day * DAY, n]);
+  return {
+    points,
+    quote: {price: last[1], prev: points.at(-2)?.[1] ?? null, open: open ?? null, high: high ?? null, low: low ?? null, at: closeOf(last[0]), closing: true},
+    facts: {name: f.n, sector: f.s ?? null, industry: f.i ?? null, country: f.c ?? null, about: f.a ?? null, splits: days(f.x), dividends: days(f.v), reports: (f.e ?? []).map(d => d * DAY), shares: f.m ?? null, earned: f.r ?? null},
+  };
+}
+
+export function createDaily(base) {
+  const get = (name, signal) => getJSON(base + name, signal);
+  return {
+    latest: async signal => String((await get('latest.json', signal)).revision),
+    symbols: async signal => (await get('index.json', signal)).symbols,
+    stock: async (symbol, signal) => readDaily(await get(`s/${encodeURIComponent(symbol)}.json`, signal)),
+  };
+}
+
+// Two runs of prices as one. Where they overlap, the second is used.
+export const join = (older, newer) => newer.length ? [...older.filter(p => p[0] < newer[0][0]), ...newer] : older;

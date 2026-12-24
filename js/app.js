@@ -1,5 +1,6 @@
 import {createStore, cleanSymbol, cleanAmount, idOf, MARKET, makeBackup, readBackup} from './store.js';
 import {isOpen} from './market.js';
+import {createDaily, dailyURL} from './daily.js';
 import {getQuote, getHistory, searchStocks, searchOpen, listCoins, matchCoins} from './providers.js';
 import {createSync} from './sync.js';
 import {createBackfill} from './backfill.js';
@@ -28,7 +29,7 @@ const store = createStore(localStorage);
 const online = () => navigator.onLine !== false;
 const visible = () => document.visibilityState === 'visible';
 const sync = createSync({store, getQuote, isOnline: online, isVisible: visible, onChange: soon, onLive: () => { backfill.run(); news.run(); }});
-const backfill = createBackfill({store, getHistory, onChange: soon});
+const backfill = createBackfill({store, getHistory, daily: createDaily(dailyURL(location)), onChange: soon});
 const news = createNews({store, url: feedURL(location), onChange: soon});
 function wake() { if (online()) news.run(true); return sync.wake(); }
 
@@ -75,16 +76,22 @@ function showProgress(worked = sync.status === 'live') {
   else line(sync.progress, 'Updating prices', worked);
 }
 
+// How old the prices on screen are. Closing prices and prices from outside trading hours name their day.
+const dayName = ms => new Date(ms).toLocaleDateString([], {month: 'short', day: 'numeric', timeZone: 'America/New_York'});
+function priceAge() {
+  const at = store.state.syncedAt, quotes = store.state.items.filter(i => store.quotes[i.id]).map(i => ({...store.quotes[i.id], type: i.type}));
+  const stocks = quotes.filter(q => q.type === 'stock'), newest = Math.max(...stocks.map(q => q.at));
+  if (stocks.length && stocks.find(q => q.at === newest).closing) return `${quotes.length > stocks.length && at ? `Crypto ${when(at)}, stocks` : 'Stocks'} at ${dayName(newest)} close`;
+  if (stocks.length && !isOpen() && at) return `Market closed. Stocks from ${when(newest)}`;
+  return at ? `Updated ${when(at)}` : null;
+}
 function statusText() {
-  const at = store.state.syncedAt, from = at ? when(at) : null;
+  const from = priceAge()?.replace(/^Updated/, 'Prices from').replace(/^Market closed\. /, '');
   if (store.saveFailed) return "This device's storage is full, so changes aren't being saved";
-  if (sync.status === 'offline') return from ? `Offline. Prices from ${from}` : 'Offline. Prices load when you connect';
-  if (sync.status === 'unreachable') return from ? `Retrying. Prices from ${from}` : "Can't reach prices, retrying";
-  if (sync.status === 'updating') return from ? `Updating. Last update ${from}` : 'Updating';
-  // Outside trading hours a price checked a minute ago can still be days old, so say which one it is.
-  const stocks = store.state.items.filter(i => i.type === 'stock' && store.quotes[i.id]).map(i => store.quotes[i.id].at);
-  if (stocks.length && !isOpen()) return `Market closed. Stocks from ${when(Math.max(...stocks))}`;
-  return from ? `Updated ${from}` : 'Connected';
+  if (sync.status === 'offline') return from ? `Offline. ${from}` : 'Offline. Prices load when you connect';
+  if (sync.status === 'unreachable') return from ? `Retrying. ${from}` : "Can't reach prices, retrying";
+  if (sync.status === 'updating') return from ? `Updating. ${from}` : 'Updating';
+  return priceAge() ?? 'Connected';
 }
 
 // ---- lists ----
@@ -92,9 +99,10 @@ function statusText() {
 const nudge = (title, text, place) => el('button', {type: 'button', class: 'nudge', onclick: () => go('settings', place)},
   el('span', {}, el('b', {}, title), el('small', {}, text)));
 function keyNotice() {
-  if (!store.state.items.some(i => i.type === 'stock' && sync.problems[i.id] === 'key')) return null;
-  return store.state.key ? nudge('Check your Finnhub key', 'Finnhub refused it, so stock prices are not updating', 'prices')
-    : nudge('Turn on stock prices', 'Add a free Finnhub key', 'prices');
+  const without = store.state.items.filter(i => i.type === 'stock' && sync.problems[i.id] === 'key');
+  if (store.state.key) return without.length ? nudge('Check your Finnhub key', 'Finnhub refused it, so live stock prices are off', 'prices') : null;
+  const bare = without.filter(i => !store.quotes[i.id] && store.facts[i.id]).map(i => i.symbol);
+  return bare.length ? nudge(`Turn on prices for ${bare.length > 3 ? `${bare.length} stocks` : listed(bare)}`, 'Not in the free daily prices. Add a free Finnhub key', 'prices') : null;
 }
 
 const listed = words => words.length < 2 ? words.join('') : `${words.slice(0, -1).join(', ')} and ${words.at(-1)}`;
@@ -103,7 +111,11 @@ const count = i => `${i.shares.toLocaleString('en-US', {maximumFractionDigits: 8
 function rowNote(item, quote) {
   const problem = sync.problems[item.id];
   if (problem === 'unknown') return 'Symbol not found';
-  if (!quote) return problem === 'key' ? null : 'No price yet'; // the notice above the list covers a missing key
+  if (!quote) return problem === 'key' && store.facts[item.id] ? null : 'No price yet'; // the notice above the list covers a missing key
+  if (quote.closing) { // the status line names the day for most of them
+    const newest = Math.max(...store.state.items.filter(i => i.type === 'stock').map(i => store.quotes[i.id]?.at ?? 0));
+    return newest - quote.at > 20 * 3_600_000 ? `Price from ${dayName(quote.at)}` : null;
+  }
   // The status line gives the time for the list. A row says so when its own price is older than that.
   if ((store.state.syncedAt ?? 0) - quote.fetchedAt > 120_000) return `Price from ${when(quote.fetchedAt)}`;
   return null;
@@ -113,8 +125,8 @@ function row(item, {held, total}) {
   const quote = store.quotes[item.id], p = held && position(item, quote), note = rowNote(item, quote);
   const move = quote?.prev ? quote.price - quote.prev : null;
   const share = held && p && total ? `${Math.round(p.value / total * 100)}% of total` : null;
-  const under = held ? [store.state.hidden ? null : count(item), share].filter(Boolean).join(', ') || item.name
-    : item.name ?? (item.type === 'crypto' ? 'Crypto' : 'Stock or ETF');
+  const under = held ? [store.state.hidden ? null : count(item), share].filter(Boolean).join(', ') || store.nameOf(item)
+    : store.nameOf(item) ?? (item.type === 'crypto' ? 'Crypto' : 'Stock or ETF');
   const points = held ? null : series(item, store.history[item.id], quote);
   return el('li', {}, el('button', {type: 'button', class: 'row', onclick: () => openItem(item.id)},
     el('span', {class: 'who'}, el('b', {}, item.symbol), el('small', {}, note ?? under)),
@@ -127,9 +139,10 @@ function row(item, {held, total}) {
 // Why a chart is missing, in the order worth fixing.
 function chartGap(items) {
   if (items.some(i => i.type === 'stock' && !store.history[i.id])) {
-    if (!store.state.chartKey) return 'Stock charts need a free Twelve Data key, which you can add in Settings.';
-    if (backfill.problem === 'key') return 'Twelve Data refused your key. Check it in Settings.';
-    if (backfill.problem === 'limit') return "Twelve Data's free limit was reached. The rest will load shortly.";
+    const uncovered = items.every(i => i.type !== 'stock' || store.history[i.id] || store.facts[i.id]);
+    if (uncovered && !store.state.chartKey) return "This isn't in the free daily prices, so its chart needs a free Twelve Data key, which you can add in Settings.";
+    if (uncovered && backfill.problem === 'key') return 'Twelve Data refused your key. Check it in Settings.';
+    if (uncovered && backfill.problem === 'limit') return "Twelve Data's free limit was reached. The rest will load shortly.";
   }
   return sync.status === 'offline' ? 'The chart will load when you connect.' : 'Collecting past prices.';
 }
@@ -189,16 +202,14 @@ function noOutlook(item) {
   if (isBondFund(item)) return 'Not made for bond funds';
   const points = past(item);
   if (points && past(MARKET[item.type])) return 'Too new to judge';
-  if (item.type === 'stock' && !store.state.chartKey) return 'Needs a key';
+  if (item.type === 'stock' && store.facts[item.id] && !points && !store.state.chartKey) return 'Needs a Twelve Data key';
   return sync.status === 'offline' ? 'Loads when you connect' : 'Collecting past prices';
 }
 
 function outlookView() {
   const {items, horizon} = store.state;
   if (!items.length) return watchlistView();
-  const needsKey = !store.state.chartKey && items.some(i => i.type === 'stock');
   return [
-    needsKey ? nudge('Turn on stock estimates', 'Add a free Twelve Data key', 'charts') : null,
     pickHorizon(render),
     el('ul', {class: 'list odds'},
       el('li', {class: 'head', 'aria-hidden': 'true'}, el('span', {}, ''), el('span', {}, 'Rise'), el('span', {}, 'Falls 10%')),
@@ -228,7 +239,7 @@ function outlookSection(item) {
   const box = el('section', {class: 'outlook'});
   function draw() {
     const o = outlookFor(item);
-    if (!o) { box.replaceChildren(el('h3', {}, 'Outlook'), el('p', {class: 'fine'}, item.type === 'stock' && !store.state.chartKey && !isBondFund(item) ? 'Needs a free Twelve Data key, which you can add in Settings.' : `${noOutlook(item)}.`)); return; }
+    if (!o) { box.replaceChildren(el('h3', {}, 'Outlook'), el('p', {class: 'fine'}, `${noOutlook(item)}.`)); return; }
     // Coins only have a one-month estimate.
     const h = o.horizons[store.state.horizon] ?? o.horizons[0], t = totals(store.state.items, store.quotes), mine = position(item, store.quotes[item.id]);
     const v = verdict(o, h, isHeld(item) && mine && t.value ? mine.value / t.value : 0), fact = (name, value) => el('div', {}, el('dt', {}, name), el('dd', {}, value));
@@ -276,7 +287,7 @@ function keyForm(id, label, value, save) {
     const result = await save(key);
     if (key && online()) said.textContent = result;
     const state = form.closest('.setting').querySelector('summary small');
-    state.textContent = !key ? 'Needs a key' : /refused/.test(result) ? 'Key refused' : 'Key added';
+    state.textContent = !key ? 'Off' : /refused/.test(result) ? 'Key refused' : 'Key added';
   }}, el('label', {for: id}, label), input, el('button', {class: 'primary'}, 'Save key'));
   return [form, said];
 }
@@ -370,12 +381,12 @@ function settingsView() {
   const missing = store.missingStarters(), group = (title, ...settings) => el('section', {}, el('h2', {class: 'over'}, title), el('div', {class: 'list'}, settings));
   const view = [
     group('Prices',
-      setting('prices', 'Stock prices', store.state.key ? 'Key added' : 'Needs a key',
-        el('p', {}, 'Finnhub supplies US stock and ETF prices with a free personal key. ', link('https://finnhub.io/register', 'Get a key from Finnhub'), ', then paste it here.'),
+      setting('prices', 'Live stock prices', store.state.key ? 'Key added' : 'Off',
+        el('p', {}, 'Without a key, most US stocks show their latest daily close, which is usually a day or two old. A free personal Finnhub key adds prices through the day, and covers more ETFs. ', link('https://finnhub.io/register', 'Get a key from Finnhub'), ', then paste it here.'),
         keyForm('key', 'Finnhub key', store.state.key, saveQuoteKey),
         el('p', {class: 'fine'}, 'Mutual funds and most non-US listings are not covered.')),
-      setting('charts', 'Stock charts and outlook', store.state.chartKey ? 'Key added' : 'Needs a key',
-        el('p', {}, 'Past prices come from Twelve Data, with its own free key. ', link('https://twelvedata.com/register', 'Get a key from Twelve Data'), '.'),
+      setting('charts', 'Up-to-date stock charts', store.state.chartKey ? 'Key added' : 'Off',
+        el('p', {}, 'Without a key, charts and estimates run up to the latest daily close. A free Twelve Data key keeps them current, and covers more ETFs. ', link('https://twelvedata.com/register', 'Get a key from Twelve Data'), '.'),
         keyForm('chart-key', 'Twelve Data key', store.state.chartKey, saveChartKey)),
       setting('coins', 'Crypto', 'On', el('p', {}, 'Coinbase supplies crypto prices and charts. No key needed.'))),
     group('Content',
@@ -389,7 +400,8 @@ function settingsView() {
           el('button', {type: 'button', class: 'secondary', onclick: () => saveBackup(said)}, 'Save a backup'),
           el('button', {type: 'button', class: 'secondary', onclick: () => picker.click()}, 'Restore a backup')),
         picker, said)),
-    el('p', {class: 'fine'}, 'Your symbols, amounts and keys stay on this device. Each key is only sent to the service it belongs to.')];
+    el('p', {class: 'fine'}, 'Your symbols, amounts and keys stay on this device. Each key is only sent to the service it belongs to.'),
+    el('p', {class: 'fine'}, 'Daily prices and company facts: ', link('https://huggingface.co/datasets/defeatbeta/yahoo-finance-data', 'defeatbeta/yahoo-finance-data'), ', under ODC-By 1.0.')];
   openSetting = null;
   return view;
 }
@@ -422,7 +434,12 @@ const amountFields = item => [
 
 // Suggestions while typing. Coins come from a list saved on the device; stocks are looked up by Finnhub.
 async function suggest(type, text, signal) {
-  if (type === 'stock') return !online() ? [] : store.state.key ? searchStocks(text, {key: store.state.key, signal}).catch(() => searchOpen(text, {signal})) : searchOpen(text, {signal});
+  if (type === 'stock') {
+    const near = matchCoins((store.index?.symbols ?? []).map(([symbol, name]) => ({symbol, name})), text);
+    if (near.length >= 5 || !online()) return near;
+    const more = await (store.state.key ? searchStocks(text, {key: store.state.key, signal}).catch(() => searchOpen(text, {signal})) : searchOpen(text, {signal}));
+    return [...near, ...more.filter(m => !near.some(n => n.symbol === m.symbol))];
+  }
   if (online() && Date.now() - (store.coins?.fetchedAt ?? 0) > 7 * 86_400_000) {
     try { store.saveCoins(await listCoins(signal), Date.now()); } catch (error) { if (!store.coins) throw error; }
   }
@@ -507,18 +524,18 @@ function openItem(id) {
     if (now === shown || chart.querySelector('[data-busy]')) return;
     const first = shown === null;
     shown = now;
-    top.replaceChildren(...(!q ? [el('p', {}, rowNote(item, q) ?? 'The price needs a free Finnhub key, which you can add in Settings.')] : [
+    top.replaceChildren(...(!q ? [el('p', {}, rowNote(item, q) ?? 'This one is not in the free daily prices. The price needs a free Finnhub key, which you can add in Settings.')] : [
       glow(el('p', {class: 'sum small'}, price(q.price)), id, q.price),
       q.prev ? el('p', {class: tone(q.price - q.prev)}, `${change(q.price - q.prev, q.price < 1)} (${percent(q.price - q.prev, q.prev)}) ${crypto ? 'in 24 hours' : 'since the previous close'}`) : '']));
     facts.replaceChildren(...(!q ? [] : [
       el('dl', {class: 'facts'}, crypto ? null : fact('Open', q.open), fact(crypto ? '24-hour high' : 'High', q.high), fact(crypto ? '24-hour low' : 'Low', q.low),
         fact(crypto ? '24 hours ago' : 'Previous close', q.prev)),
-      el('p', {class: 'fine'}, `Price as of ${when(q.at)}`)]));
+      el('p', {class: 'fine'}, q.closing ? `Closing price from ${dayName(q.at)}` : `Price as of ${when(q.at)}`)]));
     drawChart();
     if (first || !view.querySelector('.range')) view.replaceChildren(outlookSection(item));
   }
   draw();
-  openSheet(item.symbol, item.name ? el('p', {class: 'fine'}, item.name) : null, top, chart, facts, view,
+  openSheet(item.symbol, store.nameOf(item) ? el('p', {class: 'fine'}, store.nameOf(item)) : null, top, chart, facts, view,
     about.length ? el('section', {class: 'about'}, el('h3', {}, 'In the news'), el('ul', {}, about.map(story))) : null,
     el('details', {class: 'mine'}, el('summary', {}, isHeld(item) ? (store.state.hidden ? 'Change the amount you own' : `You own ${count(item)}. Change this`) : 'Add an amount you own'),
       el('form', {onsubmit: event => {

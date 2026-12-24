@@ -1,0 +1,49 @@
+name: Market data
+on:
+  schedule:
+    - cron: '23 6,9,13 * * *'
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: [.github/workflows/market.yml, tools/publish_market.py]
+permissions:
+  contents: write
+concurrency:
+  group: market
+jobs:
+  publish:
+    if: ${{ !github.event.repository.fork && github.ref == 'refs/heads/main' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+      - name: Look for newer data
+        id: check
+        run: |
+          revision=$(curl -fsS https://huggingface.co/api/datasets/defeatbeta/yahoo-finance-data | python3 -c 'import json,sys; print(json.load(sys.stdin)["sha"])')
+          [[ $revision =~ ^[0-9a-f]{40}$ ]]
+          had=$(git fetch -q --depth=1 origin market-data && git log -1 --format=%b FETCH_HEAD || true)
+          echo "revision=$revision" >> "$GITHUB_OUTPUT"
+          if [[ $GITHUB_EVENT_NAME == schedule && $had == *"$revision"* ]]; then echo 'Nothing new'; else echo 'new=yes' >> "$GITHUB_OUTPUT"; fi
+      - name: Prepare the files
+        if: steps.check.outputs.new
+        run: |
+          python3 -m pip install -q duckdb==2.0.1
+          mkdir "$RUNNER_TEMP/in"
+          cd "$RUNNER_TEMP/in"
+          for f in stock_prices.parquet stock_split_events.parquet stock_dividend_events.parquet stock_earning_calendar.parquet stock_tailing_eps.parquet stock_shares_outstanding.parquet stock_profile.parquet company_tickers.json; do
+            curl -fsSL --retry 3 -o "$f" "https://huggingface.co/datasets/defeatbeta/yahoo-finance-data/resolve/${{ steps.check.outputs.revision }}/data/US/$f"
+          done
+          python3 "$GITHUB_WORKSPACE/tools/publish_market.py" . "$RUNNER_TEMP/out" ${{ steps.check.outputs.revision }}
+      # The market-data branch is a single commit that is replaced each day, so the repository does not keep growing.
+      - name: Publish to the market-data branch
+        if: steps.check.outputs.new
+        run: |
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git switch --orphan market-data-new
+          cp -r "$RUNNER_TEMP/out/." .
+          echo 'Closing prices and company facts prepared from https://huggingface.co/datasets/defeatbeta/yahoo-finance-data (ODC-By 1.0).' > README.md
+          git add README.md index.json latest.json s
+          git commit -qm 'Latest closing prices' -m "Dataset revision ${{ steps.check.outputs.revision }}"
+          git push --force origin HEAD:market-data

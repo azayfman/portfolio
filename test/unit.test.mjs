@@ -6,6 +6,7 @@ import {readFileSync} from 'node:fs';
 import {estimate, outlook, verdict, trust} from '../js/outlook.js';
 import {feedURL, cleanNews, mentions, headlines, createNews, OUTLETS, outletOf, outletOn} from '../js/news.js';
 import {parseFeed, merge, SOURCES} from '../tools/publish_news.mjs';
+import {pack, unpack, readDaily, join, dailyURL} from '../js/daily.js';
 import {createBackfill} from '../js/backfill.js';
 import {getQuote, getHistory, matchCoins, QuoteError} from '../js/providers.js';
 import {isOpen, lastClosed, closeOf, tradingDay} from '../js/market.js';
@@ -313,9 +314,12 @@ test('a new install comes ready, and an untouched older one catches up', () => {
   const owner = from({items: [{...old[0], shares: 3}, ...old.slice(1)]});
   assert.deepEqual([owner.state.items.length, owner.state.range, owner.state.items[0].shares], [4, '1M', 3], 'a list in use is left alone');
   owner.addStarters();
-  assert.equal(owner.state.items.length, 23);
+  assert.equal(owner.state.items.length, 22);
   assert.equal(owner.missingStarters(), 0);
   assert.equal(createStore(memory({'pf:state': JSON.stringify({v: 2, items: old})})).state.items.length, 4);
+  const second = fresh.items.map(i => i.symbol === 'SPY' ? {type: 'stock', symbol: 'VTI'} : i);
+  const at2 = items => createStore(memory({'pf:state': JSON.stringify({v: 2, items})})).state.items[0].symbol;
+  assert.deepEqual([at2(second), at2([{...second[0], shares: 1}, ...second.slice(1)]), at2(second.slice(0, 5))], ['SPY', 'VTI', 'VTI']);
 });
 
 test('outlets are recognised by the names feeds use', () => {
@@ -378,4 +382,37 @@ test('something removed by mistake comes back as it was', () => {
   assert.ok(!store.find(id) && !store.quotes[id]);
   undo();
   assert.deepEqual([store.state.items.map(i => i.id), store.quotes[id].price, store.history[id].points.length], [order, 5, 2]);
+});
+
+test('daily files give prices, history and facts without a key', async () => {
+  const D = 86_400_000, day = Date.UTC(2026, 11, 21) / D, file = {n: 'Test Co', s: 'Energy', d: [day - 4, 1, 3], p: [10, 11, 12], q: [11, 13, 10], x: [[day - 3, 2]], v: [[day - 3, .5]], e: [day - 60], m: 1000, r: 2};
+  const got = readDaily(file);
+  assert.deepEqual(got.points, [[(day - 4) * D, 10], [(day - 3) * D, 11], [day * D, 12]]);
+  assert.deepEqual(unpack(pack(got.points)), got.points);
+  assert.deepEqual([got.quote.price, got.quote.prev, got.quote.at], [12, 11, Date.parse('2026-12-21T21:00:00Z')]);
+  assert.deepEqual(join([[1, 1], [2, 2]], [[2, 9], [3, 3]]), [[1, 1], [2, 9], [3, 3]]);
+  assert.match(dailyURL({hostname: 'me.github.io', pathname: '/portfolio/'}), /^https:\/\/raw\.githubusercontent\.com\/me\/portfolio\/market-data\/$/);
+
+  const disk = memory(), store = createStore(disk), now = Date.parse('2026-12-23T12:00:00Z'), calls = [];
+  store.replace([]);
+  store.add('stock', 'TST', {});
+  store.add('stock', 'NONE', {});
+  let fail = false, revision = 'a';
+  const daily = {latest: async () => { if (fail) throw new QuoteError('network'); return revision; }, symbols: async () => [['TST', 'Test Co']], stock: async s => { calls.push(s); if (s === 'NONE') throw new QuoteError('unknown'); return readDaily(file); }};
+  let time = now;
+  const fill = createBackfill({store, daily, onChange() {}, now: () => time, getHistory: async () => { throw new QuoteError('unknown'); }});
+  await fill.run();
+  assert.equal(store.quotes['stock:TST'].price, 12);
+  assert.equal(store.nameOf(store.find('stock:TST')), 'Test Co');
+  assert.ok(store.facts['stock:NONE'] && !store.quotes['stock:NONE']);
+  assert.deepEqual(createStore(disk).history['stock:TST'].points, got.points, 'packed prices read back the same');
+  await fill.run();
+  assert.equal(calls.length, 3, 'nothing is fetched twice for the same revision'); // SPY is asked for as the market
+  store.saveQuote('stock:TST', {price: 99, at: now});
+  [time, revision] = [now + 4 * 3_600_000, 'b'];
+  await fill.run();
+  assert.equal(store.quotes['stock:TST'].price, 99, 'a newer live price is kept');
+  [time, fail] = [time + 4 * 3_600_000, true];
+  await fill.run();
+  assert.ok(fill.unreachable && store.history['stock:TST'].points.length === 3 && store.quotes['stock:TST'].price === 99);
 });

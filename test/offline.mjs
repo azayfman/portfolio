@@ -19,12 +19,17 @@ const HOUR = 3_600_000, edition = () => ({made: new Date().toISOString(), source
   {t: 'Stocks edge higher as traders weigh the latest inflation figures', u: 'https://example.com/2', s: 'BBC', k: 'news', at: Date.now() - 2 * HOUR, tags: []},
   {t: 'What the bond market is telling investors about next year', u: 'https://example.com/3', s: 'CNBC', k: 'video', at: Date.now() - 5 * HOUR, tags: []},
   {t: 'SEC proposes simpler fund disclosures', u: 'https://example.com/4', s: 'SEC', k: 'official', at: Date.now() - 30 * HOUR, tags: []}]});
+// The free daily files hold SPY but not QQQ or VOO.
+const today = Math.floor(Date.now() / 86_400_000), dailyDays = Array.from({length: 1200}, (_, i) => today - 1201 + i);
+const dailyFile = {n: 'S&P 500 ETF', d: dailyDays.map((d, i) => i ? 1 : d), p: dailyDays.map((d, i) => +(480 * (1 + Math.sin(i / 40) / 12)).toFixed(2)), q: [479, 482, 470], v: [[today - 40, 1.9]]};
+const dailyFiles = {'market/latest.json': {revision: 'r1'}, 'market/index.json': {symbols: [['SPY', 'S&P 500 ETF'], ['AAPL', 'Apple Inc.'], ['MSFT', 'Microsoft Corp']]}, 'market/s/SPY.json': dailyFile};
 // Served from a subfolder, as GitHub Pages does.
 const server = createServer(async (req, res) => {
   served++;
   const path = new URL(req.url, 'http://x').pathname.replace('/portfolio/', '') || 'index.html';
   if (broken && path === 'js/math.js') return res.writeHead(500).end();
   if (lag && req.url.includes('?v=')) await new Promise(r => setTimeout(r, Math.random() * lag));
+  if (dailyFiles[path]) return res.writeHead(200, {'content-type': 'application/json'}).end(JSON.stringify(dailyFiles[path]));
   if (path === 'news.json') return res.writeHead(200, {'content-type': 'application/json'}).end(JSON.stringify(edition()));
   try { const body = await readFile(new URL(path, root)); res.writeHead(200, {'content-type': types[path.split('.').pop()] ?? 'text/plain'}).end(body); }
   catch { res.writeHead(404).end(); }
@@ -51,13 +56,13 @@ await context.route('https://api.twelvedata.com/**', r => { calls++; return r.fu
 await context.route('https://finnhub.io/**', r => { calls++; const u = new URL(r.request().url());
   if (u.pathname.endsWith('/search')) return r.fulfill({headers: cors, json: {result: [{symbol: 'VOO', description: 'VANGUARD S&P 500 ETF'}]}});
   return u.searchParams.get('token') === 'good'
-  ? r.fulfill({headers: cors, json: {c: u.searchParams.get('symbol') === 'VOO' ? vooPrice : 500, pc: 505, o: 504, h: 506, l: 499, t: 1700000000}}) : r.fulfill({status: 401, headers: cors, json: {error: 'Invalid API key.'}}); });
+  ? r.fulfill({headers: cors, json: {c: u.searchParams.get('symbol') === 'VOO' ? vooPrice : 500, pc: 505, o: 504, h: 506, l: 499, t: Math.floor(Date.now() / 1000) - 60}}) : r.fulfill({status: 401, headers: cors, json: {error: 'Invalid API key.'}}); });
 // A small list of its own keeps these checks independent of the starter list.
-await context.addInitScript(() => { if (!localStorage['pf:state']) localStorage['pf:state'] = JSON.stringify({v: 2, range: '3M', horizon: 1,
+await context.addInitScript(() => { if (!localStorage['pf:state']) localStorage['pf:state'] = JSON.stringify({v: 3, range: '3M', horizon: 1,
   items: [['stock', 'SPY', 'S&P 500 ETF'], ['stock', 'QQQ', 'Nasdaq-100 ETF'], ['crypto', 'BTC', 'Bitcoin'], ['crypto', 'ETH', 'Ethereum']].map(([type, symbol, name]) => ({type, symbol, name}))}); });
 let page = await context.newPage();
 const errors = [];
-const watch = p => { p.on('pageerror', e => errors.push(String(e))); p.on('console', m => { if (m.type() === 'error' && !/401|status of 500|ERR_INTERNET_DISCONNECTED/.test(m.text())) errors.push(m.text()); }); };
+const watch = p => { p.on('pageerror', e => errors.push(String(e))); p.on('console', m => { if (m.type() === 'error' && !/401|status of 500|status of 404|ERR_INTERNET_DISCONNECTED/.test(m.text())) errors.push(m.text()); }); };
 watch(page);
 const shot = name => process.env.SHOTS && page.screenshot({path: `${process.env.SHOTS}/${name}.png`});
 const see = (text, timeout = 3000) => page.getByText(text).first().waitFor({timeout});
@@ -65,17 +70,19 @@ const status = () => page.locator('#status-text').textContent();
 
 await page.goto(url);
 await see('$47,000.00');
-await see('Turn on stock prices');
+await see('Turn on prices for QQQ'); // SPY shows its latest close without a key
+await page.getByRole('button', {name: /^SPY/}).getByText(`$${dailyFile.p.at(-1).toFixed(2)}`).waitFor();
+assert.match(await status(), /stocks at \w+ \d+ close/);
 await shot('1-first-open');
 
-await page.getByRole('button', {name: /Turn on stock prices/}).click();
+await page.getByRole('button', {name: /Turn on prices for QQQ/}).click();
 await page.getByLabel('Finnhub key').fill('bad');
 await page.locator('#set-prices').getByRole('button', {name: 'Save key'}).click();
 await see('Finnhub refused this key');
 await page.getByLabel('Finnhub key').fill('good');
 await page.locator('#set-prices').getByRole('button', {name: 'Save key'}).click();
 await see('Saved. Stock prices are working.');
-await page.getByText('Stock charts and outlook').click();
+await page.getByText('Up-to-date stock charts').click();
 await page.getByLabel('Twelve Data key').fill('wrong');
 await page.locator('#set-charts').getByRole('button', {name: 'Save key'}).click();
 await see('Twelve Data refused this key');
@@ -192,14 +199,14 @@ await page.locator('#view .plot svg').waitFor();
 // Lose the connection, close the app, and open it again from nothing.
 await page.evaluate(() => navigator.serviceWorker.ready);
 await context.setOffline(true);
-await see(/^Offline\. Prices from/);
+await see(/^Offline\. (Prices|Stocks) from/);
 await page.close();
 const before = [served, calls];
 page = await context.newPage();
 watch(page);
 await page.goto(url);
 await see('$28,500.00');
-await see(/^Offline\. Prices from/);
+await see(/^Offline\. (Prices|Stocks) from/);
 await page.locator('#view .plot svg').waitFor();
 await shot('6-reopened-offline');
 await page.getByRole('button', {name: 'Outlook', exact: true}).click();

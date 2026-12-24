@@ -1,12 +1,14 @@
+import {pack, unpack, join} from './daily.js';
+
 // Everything the app remembers, kept on this device.
 // Keys start with "pf:" because every GitHub Pages site under one account shares the same browser storage.
-const STATE = 'pf:state', QUOTES = 'pf:quotes', HISTORY = 'pf:history', COINS = 'pf:coins', NEWS = 'pf:news';
-export const VERSION = 2;
+const STATE = 'pf:state', QUOTES = 'pf:quotes', HISTORY = 'pf:history', COINS = 'pf:coins', NEWS = 'pf:news', FACTS = 'pf:facts', INDEX = 'pf:index';
+export const VERSION = 3;
 
 // What a new install follows. A rule picks it, not a forecast: three broad funds, the ten largest US companies, the largest
 // company in each sector those miss, and the two largest coins. Sizes are from December 21, 2026.
 const STARTERS = [
-  ['stock', 'VTI', 'US stock market ETF'], ['stock', 'VXUS', 'International stocks ETF'], ['stock', 'BND', 'US bond market ETF'],
+  ['stock', 'SPY', 'S&P 500 ETF'], ['stock', 'VXUS', 'International stocks ETF'], ['stock', 'BND', 'US bond market ETF'],
   ['stock', 'AAPL', 'Apple'], ['stock', 'GOOGL', 'Alphabet'], ['stock', 'NVDA', 'Nvidia'], ['stock', 'MSFT', 'Microsoft'], ['stock', 'AMZN', 'Amazon'],
   ['stock', 'SPCX', 'SpaceX'], ['stock', 'AVGO', 'Broadcom'], ['stock', 'META', 'Meta Platforms'], ['stock', 'TSLA', 'Tesla'], ['stock', 'BRK.B', 'Berkshire Hathaway'],
   ['stock', 'LLY', 'Eli Lilly'], ['stock', 'WMT', 'Walmart'], ['stock', 'XOM', 'ExxonMobil'], ['stock', 'NEE', 'NextEra Energy'], ['stock', 'WELL', 'Welltower'], ['stock', 'SCCO', 'Southern Copper'],
@@ -48,6 +50,8 @@ function restore(raw) {
   if (!items) return null;
   // Version 1's own list, never touched, is swapped for the new one. A list someone has changed is left alone.
   if (!(raw.v >= 2) && items.map(i => i.id).join(' ') === FIRST_STARTERS && !items.some(i => i.shares)) return {...defaults(), key: raw.key ?? '', chartKey: raw.chartKey ?? ''};
+  // Version 2 started with VTI, which has no free daily prices. SPY does. Again only for a list nobody has touched.
+  if (raw.v === 2 && !items.some(i => i.shares) && items.map(i => i.id).join(' ') === defaults().items.map(i => i.id).join(' ').replace('SPY', 'VTI')) items[0] = defaults().items[0];
   return {...defaults(), ...raw, v: VERSION, items};
 }
 
@@ -91,10 +95,19 @@ export function createStore(storage) {
     try { storage.setItem(key, JSON.stringify(value)); store.saveFailed = false; }
     catch { store.saveFailed = true; }
   }
+  // Prices are kept packed, because the space on the device is shared and small.
+  function readHistory() {
+    const out = {};
+    for (const [id, h] of Object.entries(read(HISTORY) ?? {})) out[id] = h.points ? h : {points: unpack(h), fetchedAt: h.fetchedAt};
+    return out;
+  }
+  const writeHistory = () => write(HISTORY, Object.fromEntries(Object.entries(store.history).map(([id, h]) => [id, {...pack(h.points), fetchedAt: h.fetchedAt}])));
   const store = {
     state: restore(read(STATE)) ?? defaults(),
     quotes: read(QUOTES) ?? {},
-    history: read(HISTORY) ?? {}, // id -> {points, fetchedAt}
+    history: readHistory(), // id -> {points, fetchedAt}
+    facts: read(FACTS) ?? {}, // id -> {name, sector, splits, dividends, ..., revision}, or only a revision when there are none
+    index: read(INDEX), // {symbols: [[symbol, name], ...], fetchedAt}
     coins: read(COINS), // {list, fetchedAt}
     news: read(NEWS), // {items, own, fetchedAt}
     saveFailed: false,
@@ -111,12 +124,13 @@ export function createStore(storage) {
     edit(id, patch) { store.set({items: store.state.items.map(i => i.id === id ? {...i, ...patch} : i)}); },
     // Removes an item and returns a function that puts it back where it was, saved prices included.
     takeOut(id) {
-      const at = store.state.items.findIndex(i => i.id === id), item = store.state.items[at], quote = store.quotes[id], past = store.history[id];
+      const at = store.state.items.findIndex(i => i.id === id), item = store.state.items[at], quote = store.quotes[id], past = store.history[id], facts = store.facts[id];
       store.replace(store.state.items.filter(i => i.id !== id));
       return () => {
         if (store.find(id)) return;
         store.set({items: [...store.state.items.slice(0, at), item, ...store.state.items.slice(at)]});
         if (quote) store.saveQuote(id, quote);
+        if (facts) store.facts[id] = facts;
         if (past) store.saveHistory(id, past.points, past.fetchedAt);
       };
     },
@@ -124,9 +138,10 @@ export function createStore(storage) {
     replace(items) {
       store.set({items});
       for (const id of Object.keys(store.quotes)) if (!store.find(id)) delete store.quotes[id];
-      for (const id of Object.keys(store.history)) if (!store.needsHistory(id)) delete store.history[id];
+      for (const kept of [store.history, store.facts]) for (const id of Object.keys(kept)) if (!store.needsHistory(id)) delete kept[id];
       write(QUOTES, store.quotes);
-      write(HISTORY, store.history);
+      write(FACTS, store.facts);
+      writeHistory();
     },
     saveQuote(id, quote) {
       if (!store.find(id)) return; // removed while its price was loading
@@ -136,8 +151,21 @@ export function createStore(storage) {
     saveHistory(id, points, fetchedAt) {
       if (!store.needsHistory(id)) return;
       store.history[id] = {points, fetchedAt};
-      write(HISTORY, store.history);
+      writeHistory();
     },
+    // One daily file. A live price that is newer than its close is kept.
+    saveDaily(id, got, revision, now) {
+      if (!store.needsHistory(id)) return;
+      store.facts[id] = {...got?.facts, revision};
+      write(FACTS, store.facts);
+      if (!got) return;
+      const old = store.history[id], last = got.points.at(-1)[0];
+      store.history[id] = {points: join(got.points, (old?.points ?? []).filter(p => p[0] > last)), fetchedAt: old?.fetchedAt ?? 0};
+      writeHistory();
+      if (!((store.quotes[id]?.at ?? 0) >= got.quote.at) || store.quotes[id].closing) store.saveQuote(id, {...got.quote, fetchedAt: now});
+    },
+    saveIndex(symbols, fetchedAt) { if (Array.isArray(symbols) && symbols.length) { store.index = {symbols, fetchedAt}; write(INDEX, store.index); } },
+    nameOf: item => item.name && item.name !== item.name.toUpperCase() ? item.name : store.facts[item.id]?.name ?? store.index?.symbols.find(([s]) => item.type === 'stock' && s === item.symbol)?.[1] ?? item.name,
     saveNews(news) { store.news = news; write(NEWS, news); },
     saveCoins(list, fetchedAt) { store.coins = {list, fetchedAt}; write(COINS, store.coins); },
   };
