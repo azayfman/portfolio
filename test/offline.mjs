@@ -137,6 +137,7 @@ await see('1-month estimate');
 await shot('5e-outlook');
 await page.getByRole('button', {name: /^VOO/}).click();
 await see('Usual for index funds');
+assert.equal(await page.evaluate(() => document.activeElement.id), 'sheet-title', 'opening a sheet must not outline its close button');
 await page.waitForTimeout(500);
 await shot('5f-stock');
 // The sheet stays for a tap or a small drag on its top, and goes when pulled down.

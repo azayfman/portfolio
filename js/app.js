@@ -395,9 +395,10 @@ function field(id, label, props = {}, value = '') {
   return [el('label', {for: id}, label), input];
 }
 function openSheet(title, ...content) {
-  sheet.replaceChildren(el('div', {class: 'sheet-top'}, el('h2', {id: 'sheet-title'}, title),
-    el('button', {type: 'button', onclick: closeSheet}, 'Close')), ...content.filter(Boolean));
+  sheet.replaceChildren(el('div', {class: 'sheet-top'}, el('h2', {id: 'sheet-title', tabindex: -1}, title),
+    el('button', {type: 'button', class: 'close', 'aria-label': 'Close', onclick: closeSheet})), ...content.filter(Boolean));
   raiseSheet();
+  $('sheet-title').focus({preventScroll: true}); // otherwise the browser picks the close button and outlines it
 }
 sheet.addEventListener('input', () => sheet.querySelector('.error')?.replaceChildren());
 sheet.addEventListener('close', () => sheet.replaceChildren());
