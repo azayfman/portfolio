@@ -497,3 +497,9 @@ test('the same story from several outlets becomes one, led by a free one', () =>
   assert.equal(isPaid(n('x', 'Bloomberg', 1)), true);
   assert.equal(isPaid({...n('x', 'Bloomberg', 1), k: 'video'}), false);
 });
+
+test('holdings from before trades existed carry over', () => {
+  const s = createStore(memory({'pf:state': JSON.stringify({v: 3, key: 'k', sort: 'move', items: [{type: 'stock', symbol: 'MCD', shares: 3, cost: 100}, {type: 'crypto', symbol: 'BTC'}]})}));
+  assert.deepEqual(s.state.items.map(i => [i.symbol, i.shares, i.cost, i.trades.length]), [['MCD', 3, 100, 1], ['BTC', null, null, 0]]);
+  assert.deepEqual([s.state.key, s.state.sort], ['k', 'up']);
+});

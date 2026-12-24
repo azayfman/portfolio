@@ -60,7 +60,7 @@ function restore(raw) {
   if (!(raw.v >= 2) && items.map(i => i.id).join(' ') === FIRST_STARTERS && !items.some(i => i.shares)) return {...defaults(), key: raw.key ?? '', chartKey: raw.chartKey ?? ''};
   // Version 2 started with VTI, which has no free daily prices. SPY does. Again only for a list nobody has touched.
   if (raw.v === 2 && !items.some(i => i.shares) && items.map(i => i.id).join(' ') === defaults().items.map(i => i.id).join(' ').replace('SPY', 'VTI')) items[0] = defaults().items[0];
-  return {...defaults(), ...raw, v: VERSION, items};
+  return {...defaults(), ...raw, v: VERSION, items, sort: raw.sort === 'move' ? 'up' : raw.sort ?? 'added'}; // "move" was the only order by change once
 }
 
 const words = (v, most) => typeof v === 'string' ? v.slice(0, most) : '';
