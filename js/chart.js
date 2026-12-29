@@ -250,7 +250,7 @@ function drawColumns(points, {type, label, hours, short = price, format, onIdle}
 // other = {name, points} draws a second line. level = {name, value} draws a flat one, such as an average cost.
 function drawPlot(points, options) {
   if (options.type !== 'line') return drawColumns(points, options);
-  const {format, short = format, label, onIdle, other, level, hours = false, cumulative = false} = options;
+  const {format, short = format, formatPercent = percent, label, onIdle, other, level, hours = false, cumulative = false} = options;
   const root = html('div', 'chart'), read = html('p', 'readout'), area = html('div', 'plot'), scale = html('div', 'scale'), ends = html('div', 'ends');
   const first = points[0], last = points.at(-1), values = points.map(p => p[1]), low = points[values.indexOf(Math.min(...values))], high = points[values.indexOf(Math.max(...values))];
   const beside = other ? alongside(points, other.points) : null, room = (high[1] - low[1]) * .6;
@@ -280,7 +280,7 @@ function drawPlot(points, options) {
 
   const versus = move => { const n = html('span', 'versus', `${other.name} `); n.append(move); return n; };
   function show(at, active) {
-    const p = points[at], gain = v => { const moved = v - first[1]; return html('span', tone(moved), percent(moved, first[1])); };
+    const p = points[at], gain = v => { const moved = v - first[1]; return html('span', tone(moved), formatPercent(moved, first[1])); };
     hair.style.left = `${x(p) / W * 100}%`;
     place(dot, p);
     hair.hidden = !active;

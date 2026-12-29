@@ -7,7 +7,7 @@ import {openActivity} from './activity.js';
 import {sameMoney, spending} from './trades.js';
 import MODEL from './outlook-model.js';
 import {isBondFund} from './outlook.js';
-import {change, gainSeries, gainText, holdingsSeries, isHeld, money, moved, percent, position, price, rough, slices, sortHeld, tone, totals, when} from './math.js';
+import {change, gainSeries, gainText, holdingsSeries, isHeld, maskedPercent, money, moved, percent, position, price, rough, slices, sortHeld, tone, totals, when} from './math.js';
 
 export function removeSymbol(item) {
   if (item.trades.length && !confirm(`Remove ${item.symbol} and all its activity from your portfolio and watchlist? To keep your history, record a sale instead.`)) return null;
@@ -34,12 +34,13 @@ export function rowNote(item, quote) {
 // held is null on the watchlist, or {total, show} where show picks the change to print: today's or the gain so far.
 export function row(item, held = null) {
   const quote = store.quotes[item.id], p = held && position(item, quote), note = rowNote(item, quote), move = moved(quote);
-  const share = p && held.total ? `${Math.round(p.value / held.total * 100)}% of total` : null;
-  const under = held ? [store.state.hidden ? null : count(item.shares, item), share].filter(Boolean).join(', ') || store.nameOf(item)
+  const {hidden} = store.state;
+  const share = hidden !== 'all' && p && held.total ? `${Math.round(p.value / held.total * 100)}% of total` : null;
+  const under = held ? [hidden === 'all' ? null : count(item.shares, item), share].filter(Boolean).join(', ') || store.nameOf(item)
     : store.nameOf(item) ?? (item.type === 'crypto' ? 'Crypto' : 'Stock or ETF');
   const points = held ? null : past(item), gain = held?.show === 'gain';
   const [amount, base] = gain ? [p?.gain, p?.paid] : held ? [p?.day, p && p.value - p.day] : [move, 1];
-  const said = amount === null || amount === undefined ? (gain && p ? 'No cost given' : null) : held ? gainText(amount, base, store.state.hidden) : percent(amount, base);
+  const said = amount === null || amount === undefined ? (gain && p ? 'No cost given' : null) : held ? gainText(amount, base, hidden) : percent(amount, base);
   return el('li', {'data-id': item.id}, el('button', {type: 'button', class: held ? 'row position' : 'row quote', onclick: () => app.openItem(item.id)},
     el('span', {class: 'who'}, el('b', {}, item.symbol, item.pinned && !held ? el('i', {class: 'pin', role: 'img', 'aria-label': 'Pinned'}, icon(ICONS.pin)) : null), el('small', {}, note ?? under)),
     points ? sparkline(inRange(points, '1M')) : null,
@@ -93,7 +94,8 @@ function portfolioChart(items, active, worth, sp, complete) {
   return el('div', {class: 'stack portfolio-plot'},
     gains && worth ? chips('Portfolio chart', [['mix', 'Current mix'], ['gain', 'Gain history']], chartMode, mode => { chartMode = mode; app.render(); }) : null,
     el('p', {class: 'fine'}, showGain ? 'Cumulative gain from trades and recorded or estimated dividends.' : 'Current holdings at past prices, excluding cash.'),
-    rangedChart([], range => priceLine(showGain ? gains : worth, range, {...options, portfolio: true, short: v => own(rough(v))}), app.render),
+    rangedChart([], range => priceLine(showGain ? gains : worth, range, {...options, portfolio: true,
+      short: v => own(rough(v)), formatPercent: store.state.hidden === 'all' ? () => maskedPercent : percent}), app.render),
     !showGain && sp ? el('label', {class: 'toggle compare'}, 'Compare with S&P 500',
       el('input', {type: 'checkbox', checked: compareMarket, onchange: e => { compareMarket = e.target.checked; app.render(); }})) : null);
 }
@@ -108,15 +110,23 @@ export function purchaseFacts(items, portfolio = false) {
   const title = portfolio ? 'Total spent on stocks & ETFs' : 'Total spent';
   const sales = items.some(i => i.sum.sales);
   const noun = items[0].type === 'crypto' ? 'units' : 'shares';
+  const hideCounts = store.state.hidden === 'all';
   const splitCount = items.reduce((n, i) => n + i.sum.splits.length, 0);
+  const splitText = hideCounts ? 'Splits' : `${splitCount} split${splitCount === 1 ? '' : 's'}`;
   return el('section', {class: 'purchases'},
     el('dl', {class: 'facts'},
       field(missing ? 'Known purchases' + (portfolio ? ' · Stocks & ETFs' : '') : title, buys === missing ? null : gross),
       sales ? [field('After sales', net), field('Remaining cost basis', basis)] : null),
-    missing ? el('p', {class: 'fine'}, `${missing} purchase${missing === 1 ? ' needs a price' : 's need prices'} for an exact total.`) : null,
+    missing ? el('p', {class: 'fine'}, hideCounts ? 'Add missing purchase prices for an exact total.' : `${missing} purchase${missing === 1 ? ' needs a price' : 's need prices'} for an exact total.`) : null,
     sales || splitCount ? el('p', {class: 'fine'},
       sales ? `Total includes ${noun} sold. After sales deducts proceeds and excludes dividends. ` : '',
-      splitCount ? `${splitCount} split${splitCount === 1 ? '' : 's'} applied. Spending is unchanged by splits.` : '') : null);
+      splitCount ? `${splitText} applied. Spending is unchanged by splits.` : '') : null);
+}
+
+function privacyButton(hidden) {
+  const [label, next] = !hidden ? ['Hide amounts', 'all']
+    : hidden === 'all' ? ['Show % & shares', 'dollars'] : ['Show amounts', false];
+  return button(label, () => { store.set({hidden: next}); app.render(); }, 'quiet');
 }
 
 export function portfolioView() {
@@ -130,7 +140,7 @@ export function portfolioView() {
   const t = totals(store.state.items, store.quotes, cash), priced = t.held - t.unpriced, notes = [];
   const hasCost = priced > t.uncosted;
   const missing = items.filter(i => !store.quotes[i.id]).map(i => i.symbol);
-  const unpriced = missing.length > 3 ? `${missing.length} holdings` : listed(missing);
+  const unpriced = hidden === 'all' ? 'unpriced holdings' : missing.length > 3 ? `${missing.length} holdings` : listed(missing);
   if (hasCost && t.uncosted) notes.push('Unrealized gain only includes holdings with a cost.');
   if (t.missingSales) notes.push('Enter missing trade prices or check sale quantities to see realized gain.');
   if (t.crypto && items.some(i => i.type === 'stock')) notes.push('Daily change uses 24 hours for crypto and the previous close for stocks.');
@@ -149,7 +159,7 @@ export function portfolioView() {
   return [
     el('section', {class: 'hero'},
       el('div', {class: 'line'}, el('p', {class: 'label'}, t.unpriced ? 'Partial value' : 'Total value'),
-        button(hidden ? 'Show amounts' : 'Hide amounts', () => { store.set({hidden: !hidden}); app.render(); }, 'quiet')),
+        privacyButton(hidden)),
       el('p', {class: 'sum', id: 'sum'}, !items.length || priced || cash ? roll('sum', t.value, v => own(money(v))) : '\u2013'),
       t.dayBase ? el('p', {}, el('b', {class: tone(t.day)}, gainText(t.day, t.dayBase, hidden)), el('span', {class: 'label'}, t.crypto && !items.some(i => i.type === 'stock') ? ' past 24 hours' : ' past day')) : null),
     t.unpriced ? el('p', {class: 'notice'}, `Totals and weights exclude ${unpriced} until prices are available.`) : null,
@@ -175,6 +185,6 @@ export function portfolioView() {
     el('div', {class: 'stack positions'}, el('h2', {}, 'Holdings'), ways,
       el('ul', {class: 'list'}, list.map(i => row(i, {total: t.value, show: holdSort})),
         el('li', {}, el('button', {type: 'button', class: 'row', onclick: () => app.openCash()}, el('span', {class: 'who'}, el('b', {}, cash ? 'Cash' : 'Add cash')), el('span', {class: 'figures'}, el('b', {}, cash ? own(money(cash)) : '')))))),
-    scored.length > 1 ? el('dl', {class: 'pair'}, one(`Best ${span}`, best), one(`Worst ${span}`, worst)) : null,
-    breakdown(items), backupNudge()];
+    hidden !== 'all' && scored.length > 1 ? el('dl', {class: 'pair'}, one(`Best ${span}`, best), one(`Worst ${span}`, worst)) : null,
+    hidden === 'all' ? null : breakdown(items), backupNudge()];
 }

@@ -376,11 +376,22 @@ assert.match(await page.locator('.readout').textContent(), /\d{4}: \$[\d,.]+ /);
 await shot('5b-reading');
 await page.mouse.move(5, 5);
 await page.getByRole('button', {name: 'Hide amounts'}).click();
-assert.ok(!/\$\d/.test(await page.locator('#view').innerText()), 'hidden amounts must not leak');
+assert.doesNotMatch(await page.locator('#view').innerText(), /\$\d|\d%|0\.5 BTC|\d shares/);
+assert.match(await page.locator('#view .readout').innerText(), /••••%/);
 assert.equal(await page.locator('#sum').innerText(), '$••••');
 assert.equal(await page.locator('.position .figures b').first().innerText(), '$••••');
 await shot('5c-hidden');
+await page.getByRole('button', {name: 'Show % & shares'}).click();
+assert.equal(await page.locator('#sum').innerText(), '$••••');
+assert.doesNotMatch(await page.locator('#view').innerText(), /\$\d/);
+for (const part of ['.hero', '.position', '.slices', '.readout', '.returns']) {
+  assert.match(await page.locator('#view ' + part).first().innerText(), /\d%/, part);
+}
+await see('0.5 BTC, 82% of total');
+await shot('5d-dollars-hidden');
 await page.getByRole('button', {name: 'Show amounts'}).click();
+await see('$28,500.00');
+await see('+$1,000.00 (+25.00%)');
 
 await page.getByRole('button', {name: 'Outlook', exact: true}).click();
 await page.getByRole('button', {name: '3 months'}).click();

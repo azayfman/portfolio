@@ -9,7 +9,7 @@ import {drawCharts, glow} from './motion.js';
 import {withHistory} from './bars.js';
 import {loadRanges} from './history.js';
 import {lineChart} from './chart.js';
-import {change, gainText, isHeld, large, money, percent, position, price, rough, tone, totals, when} from './math.js';
+import {change, gainText, isHeld, large, maskedPercent, money, percent, position, price, rough, tone, totals, when} from './math.js';
 import {headlines} from './news.js';
 import {outlookSection} from './forecast.js';
 import {timeline} from './stories.js';
@@ -155,8 +155,8 @@ function ownSection(item, redraw) {
   const p = held ? position(item, q) : null, t = totals(store.state.items, store.quotes, store.state.cash);
   const colored = (n, text) => { const node = el('span', {class: tone(n)}, text); return node; };
   box.append(el('dl', {class: 'facts'},
-    p && fact('Worth now', own(money(p.value))), p && t.value ? fact('Share of portfolio', `${Math.round(p.value / t.value * 100)}%`) : null,
-    held ? fact('You have', hidden ? '••••' : count(item.shares, item)) : null, held ? fact('Average cost', item.cost === null ? 'Not given' : own(price(item.cost))) : null,
+    p && fact('Worth now', own(money(p.value))), p && t.value ? fact('Share of portfolio', hidden === 'all' ? maskedPercent : `${Math.round(p.value / t.value * 100)}%`) : null,
+    held ? fact('You have', hidden === 'all' ? '••••' : count(item.shares, item)) : null, held ? fact('Average cost', item.cost === null ? 'Not given' : own(price(item.cost))) : null,
     p && p.gain !== null ? fact('Gain so far', colored(p.gain, gainText(p.gain, p.paid, hidden))) : null,
     s.sales ? fact('Realized gain', s.missingSales ? 'Incomplete' : colored(s.realized, own(change(s.realized)))) : null,
     s.dividends ? fact(item.trades.some(t => t.k === 'dividend') ? 'Dividends' : 'Dividends, before tax', own(money(s.dividends))) : null));

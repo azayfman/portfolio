@@ -24,8 +24,9 @@ function entry(t) {
     el('span', {}, el('b', {}, splitLabel(t.ratio)), el('small', {}, 'Cost unchanged')),
   ], () => app.openItem(t.id), 'trade split-entry'));
   const title = t.open ? 'Opening balance' : t.automatic ? 'Est. dividend' : KINDS[t.k];
-  const detail = t.k !== 'dividend' && !store.state.hidden
-    ? el('small', {}, count(t.n, t), t.p === null ? '' : ` at ${price(t.p)}`) : null;
+  const {hidden} = store.state;
+  const detail = t.k !== 'dividend' && hidden !== 'all'
+    ? el('small', {}, count(t.n, t), hidden || t.p === null ? '' : ` at ${price(t.p)}`) : null;
   return el('li', {}, button([
     el('span', {}, el('b', {}, `${t.symbol} · ${title}`), el('small', {}, t.open ? 'No purchase date' : dateName(t.d)), detail),
     el('span', {}, el('b', {}, t.amount === null ? 'No price' : own(money(t.amount))),
@@ -62,7 +63,7 @@ export function openActivity() {
       chips('Activity type', [['', 'All'], ['buy', 'Buys'], ['sell', 'Sales'], ['dividend', 'Dividends'], ['split', 'Splits']], kind, v => { kind = v; reset(); }),
       ...(!selected.length ? [el('p', {class: 'fine'}, 'No activity matches these filters.')] : [
         summary(selected),
-        el('div', {class: 'line'}, el('b', {}, `${selected.length} ${selected.length === 1 ? 'entry' : 'entries'}`),
+        el('div', {class: 'line'}, el('b', {}, store.state.hidden === 'all' ? 'Entries' : `${selected.length} ${selected.length === 1 ? 'entry' : 'entries'}`),
           store.state.hidden ? button('Show amounts', () => { store.set({hidden: false}); draw(); app.render(); }, 'quiet')
             : button('Export CSV', () => download(selected), 'quiet')),
         el('ul', {}, selected.slice(0, limit).map(entry)),

@@ -26,6 +26,7 @@ const meaning = () => el('details', {}, el('summary', {}, 'What these numbers me
     'None of them know about news, earnings or whether a price is fair.'].map(t => el('li', {}, t))));
 
 function yourMix() {
+  if (store.state.hidden === 'all') return null;
   const held = store.state.items.filter(isHeld);
   if (!held.length) return null;
   const b = bumps(holdingsSeries(held, store.history, store.quotes), market('stock'));
@@ -91,7 +92,7 @@ export function outlookSection(item) {
     if (!o) { box.replaceChildren(el('h3', {}, 'Outlook'), el('p', {class: 'fine'}, `${noOutlook(item)}.`)); return; }
     // Coins only have a one-month estimate.
     const h = o.horizons[store.state.horizon] ?? o.horizons[0], t = totals(store.state.items, store.quotes, store.state.cash), mine = position(item, store.quotes[item.id]);
-    const v = verdict(o, h, isHeld(item) && mine && t.value ? mine.value / t.value : 0), fact = (name, value) => el('div', {}, el('dt', {}, name), el('dd', {}, value));
+    const v = verdict(o, h, store.state.hidden !== 'all' && isHeld(item) && mine && t.value ? mine.value / t.value : 0), fact = (name, value) => el('div', {}, el('dt', {}, name), el('dd', {}, value));
     const kinds = {stock: 'stocks', fund: 'index funds', crypto: 'coins'}[o.kind];
     box.replaceChildren(el('h3', {}, `Outlook for ${horizonName(h.days)}`),
       ...(o.horizons.length > 1 ? [pickHorizon(draw)] : []),

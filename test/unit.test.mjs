@@ -40,6 +40,20 @@ test('symbols and amounts are cleaned', () => {
   assert.equal(cleanAmount('-3'), undefined);
 });
 
+test('privacy keeps existing saves masked and remembers each visibility choice', () => {
+  const disk = memory({'pf:state': JSON.stringify({v: 3, items: [], hidden: true})});
+  const store = createStore(disk);
+  assert.equal(store.state.hidden, 'all');
+  for (const hidden of ['dollars', false, 'all']) {
+    store.set({hidden});
+    assert.equal(createStore(disk).state.hidden, hidden);
+  }
+  assert.equal(gainText(15, 100, 'all'), '$••••');
+  assert.equal(gainText(15, 100, 'dollars'), '+15.00%');
+  assert.equal(gainText(15, 0, 'dollars'), '$••••');
+  assert.equal(gainText(15, 100, false), '+$15.00 (+15.00%)');
+});
+
 test('state and prices survive a restart', () => {
   const disk = memory(), a = createStore(disk);
   const item = a.add('stock', 'AAPL', {shares: 2, cost: 100, name: 'Apple'});

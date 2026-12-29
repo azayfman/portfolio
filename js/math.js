@@ -51,8 +51,9 @@ const signed = (n, text) => (n > 0 ? '+' : n < 0 ? '\u2212' : '') + text;
 const settle = (n, digits) => +n.toFixed(digits) || 0;
 export const change = (n, small = false) => { const d = small ? 6 : 2, r = settle(n, d); return signed(r, usd(Math.abs(r), d)); };
 export const percent = (part, base) => { if (!base) return ''; const r = settle(part / base * 100, 2); return signed(r, Math.abs(r).toFixed(2) + '%'); };
-export const maskedMoney = '$••••';
+export const maskedMoney = '$••••', maskedPercent = '••••%';
 export const gainText = (amount, base, hidden) => {
+  if (hidden && hidden !== 'dollars') return maskedMoney;
   const rate = percent(amount, base);
   if (hidden) return rate || maskedMoney;
   return rate ? `${change(amount)} (${rate})` : change(amount);

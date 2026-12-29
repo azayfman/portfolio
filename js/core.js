@@ -59,7 +59,7 @@ export function soon() {
 }
 
 // ---- wording ----
-// With amounts hidden, anything that reveals how much is owned shows as dots. Prices and percentages stay.
+// Both privacy modes mask personal dollar values. Public market prices stay visible.
 export const own = text => store.state.hidden ? maskedMoney : text;
 export const listed = words => words.length < 2 ? words.join('') : `${words.slice(0, -1).join(', ')} and ${words.at(-1)}`;
 export const count = (n, item) => `${n.toLocaleString('en-US', {maximumFractionDigits: 8})} ${item.type === 'crypto' ? item.symbol : n === 1 ? 'share' : 'shares'}`;
