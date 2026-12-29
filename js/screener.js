@@ -1,0 +1,229 @@
+// One daily file for the entire market. The cache is separate from portfolios
+// and the versioned app shell, so upgrading the app keeps the last good scan.
+import {app, button, dateName, el, online, searchBox, soon, store, wake} from './core.js';
+import {dailyURL} from './daily.js';
+import {closeOf, lastClosed} from './market.js';
+import {getJSON} from './providers.js';
+import {idOf} from './store.js';
+import {DAY, matches, readScan} from './signals.js';
+import {percent, price, rough, tone} from './math.js';
+import {lineChart, sparkline} from './chart.js';
+import {openSheet} from './sheet.js';
+
+const url = dailyURL(location) + 's/_screen.json';
+let scan, loading = false, failed = false, cache, checkedCache = false, nextCheck = 0;
+export async function refreshScan(force = false) {
+  if (loading || (checkedCache && (!online() || (!force && Date.now() < nextCheck)))) return;
+  loading = true;
+  soon();
+  try {
+    if (!checkedCache) {
+      checkedCache = true;
+      try {
+        cache = await caches.open('pf-screener-v1');
+        const saved = await cache.match(url);
+        if (saved) { scan = readScan(await saved.json()); soon(); }
+      } catch {} // private browsing or an unreadable cache
+    }
+    if (!online()) return;
+    const raw = await getJSON(url), fresh = readScan(raw);
+    if (fresh.at > lastClosed() || (scan && fresh.at < scan.at)) throw new Error('Unexpected close');
+    scan = fresh;
+    failed = false;
+    nextCheck = Date.now() + 3_600_000;
+    try { await cache?.put(url, new Response(JSON.stringify(raw))); } catch {}
+  } catch {
+    failed = true;
+    nextCheck = Date.now() + 60_000;
+  } finally {
+    loading = false;
+    soon();
+  }
+}
+addEventListener('online', () => { nextCheck = 0; });
+
+export function scanStatus() {
+  const state = !online() ? 'Offline' : loading ? 'Updating' : failed ? 'Refresh failed' : '';
+  const text = scan ? `${dateName(scan.at)} close · ${scan.stocks.length.toLocaleString()} stocks` : 'Daily stock data';
+  return {text: state ? `${state} · ${text}` : text, tone: !online() ? 'offline' : loading ? 'updating' : failed ? 'unreachable' : 'live'};
+}
+
+const pct = n => percent(n, 1);
+const multiple = r => r.volume.toFixed(2) + '×';
+const swing = r => r.swing >= 3 ? 'High' : r.swing >= 1.5 ? 'Moderate' : 'Lower';
+const points = (data, prices) => prices.map((p, i) => [data.days[i], p]);
+const metric = (name, value) => el('div', {}, el('dt', {}, name), el('dd', {}, value));
+const gain = n => el('span', {class: tone(n)}, pct(n));
+
+function explainScan() {
+  const section = (title, text) => el('div', {}, el('h3', {}, title), el('p', {}, text));
+  openSheet('How it works', el('div', {class: 'stack method'},
+    section('Daily closes', 'US-listed stocks with sector data and 200 complete sessions aligned with SPY. The scan updates with the daily feed, which can lag by a trading day or more. Live keys only affect individual quotes.'),
+    section('Compare a shortlist', 'Enter multiple tickers separated by commas. Choose My watchlist under All sectors to limit the results to stocks you follow.'),
+    section('Five checks', 'Each match counts once. Ties favor higher average dollars traded over 20 sessions. The count describes past price action. It gives no probability of future gains.'),
+    el('ul', {}, [
+      'Breakout — close above the highest intraday price of the previous 20 sessions.',
+      'Volume — a positive day on at least 1.5 times average volume over the previous 20 sessions.',
+      'Trend — price above the 20-day average, which is above the 50-day, then the 200-day.',
+      'Relative strength — a positive 21-session price return ahead of SPY, excluding dividends.',
+      'Momentum — 14-day Wilder RSI between 50 and 70, inclusive.',
+    ].map(s => el('li', {}, s))),
+    section('Other filters', 'High volume includes down days. Near highs means within 2% below the prior high. A possible rebound needs RSI below 30 during the previous five sessions, now at least 30, with positive one-day and five-day returns.'),
+    section('Earnings', 'EPS growth compares trailing 12-month earnings per share with a year earlier. It is separate from the score. Missing or dated reports, a nonpositive base, currency differences and splits can prevent a comparison.'),
+    section('Risk', 'Daily volatility is the standard deviation of the last 21 daily price changes in percent. Below 1.5% is lower, 1.5% to under 3% is moderate and 3% or more is high. Even a low reading can precede a loss.')));
+}
+
+function check(passed, name, detail) {
+  return el('li', {}, el('b', {}, name), el('b', {class: passed ? 'up' : 'flat'}, passed ? 'Met' : 'Missed'), el('p', {class: 'fine'}, detail));
+}
+
+function openResult(data, list, index, side = 0) {
+  const r = list[index], c = r.checks, id = idOf('stock', r.symbol);
+  const actions = el('div', {class: 'stack'});
+  function drawActions() {
+    actions.replaceChildren(store.find(id)
+      ? button('Open stock on watchlist', () => app.openItem(id), 'secondary')
+      : button('Add to watchlist', () => {
+        if (!store.find(id)) {
+          store.add('stock', r.symbol, {name: r.name});
+          store.saveQuote(id, {price: r.close, prev: r.closes.at(-2), at: closeOf(data.at), fetchedAt: Date.now(), closing: true});
+          app.render();
+          wake();
+        }
+        drawActions();
+      }, 'primary'));
+  }
+  drawActions();
+  const warnings = [
+    r.swing >= 3 && 'Large daily swings can quickly erase gains.',
+    r.rsi > 70 && 'RSI is above 70. Momentum may be stretched.',
+    r.reversal && 'A rebound after a sell-off can stall before a trend changes.',
+    c.breakout && !c.volume && 'The breakout lacks strong volume confirmation.',
+    r.volume >= 1.5 && r.day < 0 && 'Heavy trading accompanied a down day.',
+    r.close < r.averages[2] && 'The close is below the 200-day average.',
+  ].filter(Boolean);
+  const step = list.length > 1 ? by => openResult(data, list, (index + by + list.length) % list.length, by) : null;
+  openSheet(r.symbol, el('div', {class: 'stack scan-detail'},
+    el('div', {}, el('b', {}, r.name), el('p', {class: 'fine'}, `${r.sector} · ${dateName(data.at)} close`)),
+    el('div', {class: 'line'}, el('b', {class: 'sum small'}, price(r.close)), el('span', {}, gain(r.day), ' day')),
+    lineChart(points(data, r.closes), {label: r.symbol + ' over 21 sessions', format: price, short: rough,
+      other: {name: 'SPY', points: points(data, data.spy)}, level: {name: 'Prior high', value: r.high}}),
+    actions,
+    el('div', {class: warnings.length ? 'notice' : 'answer'},
+      el('b', {}, `${swing(r)} volatility · ${r.swing.toFixed(2)}% daily`),
+      el('p', {}, warnings.join(' ') || 'Past price stability can change. A strong score still carries downside risk.')),
+    el('h3', {}, `${r.score} of 5 checks met`),
+    el('ul', {class: 'checks'},
+      check(c.breakout, 'Breakout', `Prior 20-session high ${price(r.high)}. Including the latest session, the 20-session high is ${price(r.level)}.`),
+      check(c.volume, 'Up on high volume', `${multiple(r)} the previous 20-session average. Needs a gain on at least 1.5× volume.`),
+      check(c.trend, 'Uptrend', `20 days ${price(r.averages[0])} · 50 days ${price(r.averages[1])} · 200 days ${price(r.averages[2])}. Each needs to sit below the preceding value, starting with the close.`),
+      check(c.leading, 'Positive and ahead of SPY', `${pct(r.month)} vs ${pct(data.benchmark)} over 21 sessions.`),
+      check(c.momentum, 'RSI between 50 and 70', `14-day RSI ${r.rsi.toFixed(1)}. Lowest in the prior five sessions ${r.lowRsi.toFixed(1)}.`)),
+    el('h3', {}, 'Beyond the score'),
+    el('dl', {class: 'facts'}, metric('EPS growth, year over year', r.eps ? gain(r.growth / 100) : 'Unavailable'),
+      metric('Possible rebound', r.reversal ? 'Yes' : 'No')),
+    el('p', {class: 'fine'}, r.eps ? `Trailing earnings per share through ${dateName(r.eps[0] * DAY)}. ` : '', 'The checks describe historical data and cannot predict returns.')),
+  {step, side});
+}
+
+const filters = [
+  ['', 'All signals'], ['breakout', 'Breakouts'], ['near', 'Near highs'], ['unusual', 'High volume'],
+  ['volume', 'Up on volume'], ['reversal', 'Rebounds'], ['trend', 'Uptrends'],
+  ['leading', 'Ahead of SPY'], ['momentum', 'RSI 50–70'], ['growth', 'EPS up 10%+'],
+];
+const sorts = [['score', 'Most checks'], ['month', '21-day gain'], ['day', 'Day gain'], ['volume', 'Volume ratio'], ['growth', 'EPS growth'], ['swing', 'Lowest volatility']];
+const option = ([value, name]) => el('option', {value}, name);
+const select = (label, options) => el('select', {'aria-label': label, onchange: resetPage}, options.map(option));
+const query = searchBox('Search names or tickers, e.g. V, DIS', resetPage);
+const signal = select('Signal', filters), group = select('Sector or watchlist', []), order = select('Rank by', sorts);
+const filtersBox = el('div', {class: 'scan-filters'}, signal, group);
+const pageSize = 25;
+export function readScanLink() {
+  const link = location.hash.match(/^#screener(?:=([a-z.,]{1,200}))?$/i);
+  if (!link) return false;
+  query.firstChild.value = link[1]?.toUpperCase() ?? '';
+  return true;
+}
+let limit = pageSize, lastData, view, previous;
+
+function resetPage() { limit = pageSize; app.render(); }
+function clear() {
+  query.firstChild.value = signal.value = group.value = '';
+  order.value = 'score';
+  resetPage();
+}
+
+function row(data, list, index, watched) {
+  const r = list[index];
+  const label = r.reversal ? 'Possible rebound' : r.checks.breakout ? 'Breakout' : r.volume >= 1.5 ? 'High volume'
+    : r.checks.trend ? 'Uptrend' : r.checks.leading ? 'Ahead of SPY' : r.rsi > 70 ? 'RSI above 70' : 'RSI ' + r.rsi.toFixed(1);
+  const note = order.value === 'growth' || signal.value === 'growth' ? (r.eps ? 'EPS ' + pct(r.growth / 100) : 'No EPS data')
+    : order.value === 'volume' || signal.value === 'unusual' ? multiple(r) + ' volume'
+    : order.value === 'swing' ? r.swing.toFixed(2) + '% volatility' : label;
+  const move = order.value === 'day' ? r.day : r.month;
+  return el('li', {}, button([
+    el('span', {class: 'who'}, el('b', {}, r.symbol, watched ? el('span', {class: 'watch-mark', role: 'img', 'aria-label': 'On watchlist'}, ' ✓') : null), el('small', {}, r.name)),
+    sparkline(points(data, r.closes)),
+    el('span', {class: 'figures'}, el('b', {}, price(r.close)), el('small', {class: tone(move)}, pct(move))),
+    el('span', {class: 'scan-foot'},
+      el('span', {class: 'score'}, el('span', {'aria-hidden': 'true'}, Array.from({length: 5}, (_, i) => el('i', {class: i < r.score ? 'met' : null}))), `${r.score}/5`),
+      el('span', {}, note), r.swing >= 3 ? el('b', {class: 'caution'}, 'High volatility') : null),
+  ], () => openResult(data, list, index), 'scan-row'));
+}
+
+function summary(data) {
+  const shortcut = (id, label, test) => button([
+    el('b', {}, data.stocks.filter(test).length.toLocaleString()), el('small', {}, label),
+  ], () => { signal.value = signal.value === id ? '' : id; resetPage(); }, 'shortcut', {'aria-pressed': String(signal.value === id)});
+  return el('section', {class: 'card scan-summary'},
+    el('div', {class: 'line'}, el('span', {class: 'label'}, 'SPY · 21 sessions ', gain(data.benchmark)), button('How it works', explainScan, 'quiet')),
+    el('div', {class: 'scan-stats'},
+      shortcut('breakout', 'Breakouts', r => r.checks.breakout),
+      shortcut('unusual', 'High volume', r => r.volume >= 1.5),
+      shortcut('reversal', 'Rebounds', r => r.reversal)));
+}
+
+function missingSymbols(text, stocks) {
+  const symbols = new Set(stocks.map(r => r.symbol));
+  const missing = text.toUpperCase().split(',').map(s => s.trim().replace(/^\$/, '')).filter(s => s && !symbols.has(s));
+  return missing.length ? el('p', {class: 'fine'}, `Outside this scan — ${missing.join(', ')}`) : null;
+}
+
+export function screenerView() {
+  app.order = [];
+  refreshScan();
+  if (!scan) return [el('section', {class: 'empty'},
+    el('h2', {}, loading ? 'Loading the daily scan…' : online() ? 'Scan unavailable' : 'No saved scan yet'),
+    el('p', {}, loading ? 'Checking the latest market close.' : online() ? 'The daily market file could not be loaded.' : 'Open Screener online once to save the results for offline use.'),
+    online() && !loading ? button('Try again', () => refreshScan(true)) : null)];
+  // Keep filters, keyboard focus and results stable as unrelated watchlist quotes arrive.
+  if (scan !== lastData) {
+    const before = group.value;
+    const sectors = [...new Set(scan.stocks.map(r => r.sector))].sort();
+    group.replaceChildren(...[['', 'All sectors'], ['mine', 'My watchlist'], ...sectors.map(s => [s, s])].map(option));
+    group.value = before === 'mine' || sectors.includes(before) ? before : '';
+    previous = null;
+    lastData = scan;
+  }
+  const watched = new Set(store.state.items.filter(i => i.type === 'stock').map(i => i.symbol));
+  const mine = group.value === 'mine';
+  const options = {query: query.firstChild.value, signal: signal.value, sector: mine ? '' : group.value, sort: order.value, watched: mine ? watched : null};
+  const state = JSON.stringify([options, mine, [...watched], limit, failed]);
+  if (previous === state) return view;
+  previous = state;
+  const list = matches(scan.stocks, options);
+  const active = options.query || options.signal || group.value || order.value !== 'score';
+  view = [summary(scan),
+    failed ? el('p', {class: 'notice'}, 'Refresh failed. Showing the last saved scan.') : null,
+    query, filtersBox,
+    el('div', {class: 'line scan-order'}, el('span', {class: 'fine', role: 'status'}, `${list.length.toLocaleString()} ${list.length === 1 ? 'stock' : 'stocks'}`),
+      active ? button('Reset', clear, 'quiet') : null, order),
+    options.query.includes(',') ? missingSymbols(options.query, scan.stocks) : null,
+    list.length ? el('ul', {class: 'list scan-list'},
+      el('li', {class: 'scan-head'}, el('span', {}, 'Stock · checks met'), el('span', {}, order.value === 'day' ? 'Close · 1 day' : 'Close · 21 days')),
+      list.slice(0, limit).map((r, i) => row(scan, list, i, watched.has(r.symbol))))
+      : el('p', {class: 'fine'}, mine ? 'No watched stocks match. The scan needs 200 trading sessions and excludes ETFs and crypto.' : 'No matching stocks. Try another symbol or reset the filters.'),
+    list.length > limit ? button('Show more', () => { limit += pageSize; app.render(); }) : null,
+    el('p', {class: 'fine'}, 'Daily prices may be delayed. Matches describe past market activity. They do not predict a rise.')];
+  return view;
+}

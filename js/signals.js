@@ -1,0 +1,62 @@
+// The same five price and volume tests for every stock. EPS coverage varies by
+// company, so earnings and possible reversals are separate filters.
+export const DAY = 86_400_000;
+const positive = x => Number.isFinite(x) && x > 0;
+const series = (a, size) => Array.isArray(a) && a.length === size && a.every(positive);
+const validStock = r => r && typeof r.symbol === 'string' && /^[A-Z]{1,5}(\.[A-Z])?$/.test(r.symbol) &&
+  typeof r.name === 'string' && typeof r.sector === 'string' &&
+  series(r.closes, 22) && series(r.averages, 3) && positive(r.high) && positive(r.level) &&
+  [r.volume, r.swing, r.turnover, r.rsi, r.lowRsi].every(n => Number.isFinite(n) && n >= 0) &&
+  r.rsi <= 100 && r.lowRsi <= 100 &&
+  (r.eps === null || (Array.isArray(r.eps) && r.eps.length === 2 && Number.isInteger(r.eps[0]) && Number.isFinite(r.eps[1])));
+
+export function signals(r, benchmark) {
+  const p = r.closes, close = p.at(-1), [fast, mid, slow] = r.averages;
+  const month = close / p[0] - 1, day = close / p.at(-2) - 1;
+  const checks = {
+    breakout: close > r.high,
+    volume: r.volume >= 1.5 && day > 0,
+    trend: close > fast && fast > mid && mid > slow,
+    leading: month > 0 && month > benchmark,
+    momentum: r.rsi >= 50 && r.rsi <= 70,
+  };
+  const score = Object.values(checks).filter(Boolean).length;
+  const reversal = r.lowRsi < 30 && r.rsi >= 30 && day > 0 && close > p.at(-6);
+  const growth = r.eps?.[1] ?? null;
+  return {...r, close, month, day, checks, score, reversal, growth};
+}
+
+export function readScan(data) {
+  if (data?.version !== 1 || !series(data.days, 22) || !series(data.spy, 22) ||
+      !data.days.every((d, i, a) => Number.isInteger(d) && (!i || d > a[i - 1])) ||
+      !Array.isArray(data.stocks) || !data.stocks.length || !data.stocks.every(validStock)) throw new Error('Invalid screen');
+  const benchmark = data.spy.at(-1) / data.spy[0] - 1;
+  const days = data.days.map(day => day * DAY);
+  return {days, at: days.at(-1), spy: data.spy, benchmark, stocks: data.stocks.map(r => signals(r, benchmark))};
+}
+
+export function matches(stocks, {query = '', signal = '', sector = '', sort = 'score', watched = null} = {}) {
+  const q = query.trim().toLowerCase().replace(/^\$/, '');
+  const symbols = q.includes(',') ? new Set(q.split(',').map(s => s.trim().replace(/^\$/, ''))) : null;
+  const selected = stocks.filter(r => {
+    if (watched && !watched.has(r.symbol)) return false;
+    if (sector && r.sector !== sector) return false;
+    if (symbols) {
+      if (!symbols.has(r.symbol.toLowerCase())) return false;
+    } else if (q && !r.symbol.toLowerCase().includes(q) && !r.name.toLowerCase().includes(q)) return false;
+    if (signal === 'reversal') return r.reversal;
+    if (signal === 'growth') return r.growth >= 10;
+    if (signal === 'unusual') return r.volume >= 1.5;
+    if (signal === 'near') return !r.checks.breakout && r.close >= .98 * r.high;
+    return !signal || r.checks[signal];
+  });
+  // Dollar turnover breaks ties, keeping more liquid companies near the top.
+  return selected.sort((a, b) => {
+    if (q) {
+      const exact = Number(b.symbol.toLowerCase() === q) - Number(a.symbol.toLowerCase() === q);
+      if (exact) return exact;
+    }
+    const diff = sort === 'swing' ? a.swing - b.swing : (b[sort] ?? -Infinity) - (a[sort] ?? -Infinity);
+    return diff || b.score - a.score || b.turnover - a.turnover || a.symbol.localeCompare(b.symbol);
+  });
+}

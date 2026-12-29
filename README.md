@@ -25,6 +25,16 @@ Paste keys into the app's Settings. Never put one in this repository.
 
 Prices refresh when the app opens, when a connection returns, and every minute while it is on screen. Stocks rest while the market is closed. iOS does not let a web app refresh while it is closed, so price targets are only checked when it is open.
 
+## Stock screener
+
+Open **Screener** to compare US-listed stocks using a common daily close. The date and number of stocks appear at the top. The file updates with the market data workflow and can lag by a trading day or more, even with a live quote key. The first visit saves a copy for offline use when browser storage is available.
+
+- Tap a market count to filter breakouts, unusual volume or possible rebounds. The counts always describe the whole scan.
+- Search by company name, ticker, or several tickers separated by commas. Select a sector or *My watchlist* under *All sectors*. Tap a result to compare it with SPY, review risks or add it to your watchlist.
+- Five historical checks each count once. A close above the previous 20 sessions' intraday highs, a gain on at least 1.5× prior 20-session average volume, a close above the 20-, 50- and 200-session averages in descending order, a positive 21-session return outperforming SPY, and 14-day Wilder RSI from 50 through 70. Ties favor higher average dollar volume.
+- Rebounds and trailing EPS growth have separate filters. A rebound requires RSI below 30 during the previous five sessions, a recovery to at least 30, and positive one- and five-session returns. EPS growth needs comparable fiscal periods a year apart, a positive base and sufficiently recent US dollar earnings. Missing growth stays unavailable.
+- The scan requires sector information, 200 closes aligned with SPY and recent high and volume data. It omits new listings and symbols without adequate history. Volatility describes the last 21 sessions. Scores are descriptive and have no tested probability of future gains.
+
 ## Holdings
 
 Use **+** to record a purchase, including for symbols already on your watchlist. To sell, open the holding and choose *Buys and sales → Add another → Sold*. Removing a symbol deletes its activity. A sale keeps the history, even after you sell the last share. Cash is a separate manual balance.
@@ -70,7 +80,8 @@ There is no build step or dependency. Serve the folder with any web server.
 | File | Job |
 |---|---|
 | `js/app.js` | Start-up and moving between screens |
-| `js/portfolio.js`, `js/watchlist.js`, `js/forecast.js`, `js/stories.js`, `js/settings.js` | The five screens |
+| `js/portfolio.js`, `js/watchlist.js`, `js/forecast.js`, `js/stories.js`, `js/settings.js` | The main screens |
+| `js/screener.js`, `js/signals.js` | Daily scan, filters and ranking from `market-data/s/_screen.json` |
 | `js/stock.js`, `js/sheet.js` | The page for one stock, the Add page, and the panel they slide up in |
 | `js/core.js` | What the screens share |
 | `js/trades.js`, `js/activity.js` | Trade accounting, activity filters and CSV export |
@@ -87,3 +98,5 @@ There is no build step or dependency. Serve the folder with any web server.
 | `sw.js` | Keeps the app on the device |
 
 After changing an app file, run `node tools/stamp.mjs`. Without it, installed copies keep the old version. `npm test` checks this and runs the unit tests. `npm run test:offline` runs the app in a browser through losing and regaining its connection (needs Playwright).
+
+With DuckDB installed, run `python -m unittest discover -s test` to check the indicator calculations used by the market publisher.

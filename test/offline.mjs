@@ -146,6 +146,62 @@ async function checkActivity() {
   await capture('sales');
   await ctx.close();
 }
+// Stocks outside the watchlist are available without a key, including offline.
+async function checkScreener() {
+  const ctx = await browser.newContext({viewport: {width: 390, height: 844}, reducedMotion: 'reduce'});
+  ctx.setDefaultTimeout(5000);
+  await ctx.addInitScript(() => {
+    if (!localStorage['pf:state']) localStorage['pf:state'] = JSON.stringify({v: 3, items: []});
+  });
+  const file = 'market/s/_screen.json', row = {
+    symbol: 'ABC', name: 'Alpha', sector: 'Technology', closes: [...Array(21).fill(100), 110],
+    averages: [104, 103, 102], high: 109, level: 111, volume: 1.5, swing: 2, turnover: 8e6, rsi: 60, lowRsi: 50, eps: [today - 110, 25],
+  };
+  const data = {version: 1, days: dailyDays.slice(-30, -8), spy: [...Array(21).fill(100), 101],
+    stocks: [row, {...row, symbol: 'DEF', name: 'Delta', sector: 'Energy', high: 111, volume: .5, eps: null}]};
+  dailyFiles[file] = data;
+  const p = await ctx.newPage();
+  watch(p);
+  await p.goto(url + '#screener=ABC,DEF');
+  const click = name => p.getByRole('button', {name, exact: true}).click();
+  const results = p.locator('.scan-row');
+  await results.first().waitFor();
+  assert.equal(await results.count(), 2);
+  assert.match(await results.first().innerText(), /5\/5/);
+  await p.locator('.shortcut').first().click();
+  assert.equal(await results.count(), 1);
+  await click('Reset');
+  await p.getByLabel('Sector or watchlist').selectOption('Energy');
+  assert.match(await results.first().innerText(), /DEF/);
+  await click('Reset');
+  await p.getByRole('searchbox').fill('Alpha');
+  await results.first().click();
+  await p.locator('#sheet .beside').waitFor({state: 'attached'});
+  await p.getByText('5 of 5 checks met').waitFor();
+  await click('Add to watchlist');
+  await click('Close');
+  await p.getByLabel('Sector or watchlist').selectOption('mine');
+  await p.getByRole('searchbox').fill('');
+  assert.equal(await results.count(), 1);
+  await click('Watchlist');
+  await p.getByText('$110.00').first().waitFor();
+  await click('Screener');
+  dailyFiles[file] = {...data, stocks: []};
+  await p.locator('#status').click();
+  await p.getByText('Refresh failed. Showing').waitFor();
+  assert.equal(await results.count(), 1);
+  await p.evaluate(() => navigator.serviceWorker.ready);
+  await ctx.setOffline(true);
+  await p.reload();
+  await results.first().waitFor();
+  assert.equal(await results.count(), 2);
+  assert.match(await p.locator('#status-text').innerText(), /Offline/);
+  assert.deepEqual(await p.evaluate(() => JSON.parse(localStorage['pf:state']).items.map(i => i.symbol)), ['ABC']);
+  await ctx.close();
+  delete dailyFiles[file];
+}
+await checkScreener();
+
 await checkActivity();
 
 await page.goto(url);

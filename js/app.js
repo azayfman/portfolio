@@ -6,15 +6,16 @@ import {refreshSheet} from './sheet.js';
 import {openAdd} from './stock.js';
 import {portfolioView} from './portfolio.js';
 import {checkTargets, watchlistView} from './watchlist.js';
+import {readScanLink, refreshScan, scanStatus, screenerView} from './screener.js';
 import {outlookFor, outlookView} from './forecast.js';
 import {noteEstimate} from './outlook.js';
 import {newsView} from './stories.js';
 import {applyTheme, settingsView, unfold} from './settings.js';
 
-const TITLES = {portfolio: 'Portfolio', watchlist: 'Watchlist', outlook: 'Outlook', news: 'News', settings: 'Settings'};
-const VIEWS = {portfolio: portfolioView, watchlist: watchlistView, outlook: outlookView, news: newsView, settings: settingsView};
+const TITLES = {portfolio: 'Portfolio', watchlist: 'Watchlist', screener: 'Screener', outlook: 'Outlook', news: 'News', settings: 'Settings'};
+const VIEWS = {portfolio: portfolioView, watchlist: watchlistView, screener: screenerView, outlook: outlookView, news: newsView, settings: settingsView};
 const bar = $('tabs').firstElementChild, tabButton = name => bar.querySelector(`[data-tab=${name}]`), places = new Map(); // how far down each screen was
-let tab = TITLES[store.state.tab] ? store.state.tab : 'watchlist', drawn = null;
+let tab = readScanLink() ? 'screener' : TITLES[store.state.tab] ? store.state.tab : 'watchlist', drawn = null;
 
 // ---- progress and updates ----
 let updating = null, updated = false; // how much of a new version has arrived, and whether one is waiting to be used
@@ -34,8 +35,10 @@ function place(root, nodes) {
 
 app.render = function render() {
   showProgress();
-  $('status').dataset.tone = store.saveFailed ? 'unreachable' : sync.status;
-  if ($('status-text').textContent !== statusText()) $('status-text').textContent = statusText();
+  const status = tab === 'screener' && !store.saveFailed ? scanStatus()
+    : {tone: store.saveFailed ? 'unreachable' : sync.status, text: statusText()};
+  $('status').dataset.tone = status.tone;
+  if ($('status-text').textContent !== status.text) $('status-text').textContent = status.text;
   checkTargets();
   refreshSheet();
   // Settings holds a text box, so a price arriving must not redraw it.
@@ -45,7 +48,7 @@ app.render = function render() {
   const focus = same ? [...view.querySelectorAll('button, a')].indexOf(document.activeElement) : -1;
   const slid = new Map([...view.querySelectorAll('.chips')].map(g => [g.getAttribute('aria-label'), g.scrollLeft])), unfolded = same ? [...view.querySelectorAll('details[id][open]')].map(d => d.id) : [];
   $('title').textContent = TITLES[tab];
-  $('add').hidden = tab === 'settings' || tab === 'news';
+  $('add').hidden = tab === 'settings' || tab === 'news' || tab === 'screener';
   for (const b of bar.children) b.toggleAttribute('aria-current', b.dataset.tab === tab);
   place(view, VIEWS[tab]().filter(Boolean));
   for (const id of unfolded) { const d = document.getElementById(id); if (d) d.open = true; }
@@ -59,6 +62,7 @@ app.go = function go(next, setting = null) {
   if (next === tab) { scrollTo({top: 0, behavior: 'smooth'}); return; }
   const order = Object.keys(TITLES), side = Math.sign(order.indexOf(next) - order.indexOf(tab)), from = spot(tabButton(tab));
   places.set(tab, scrollY);
+  if (tab === 'screener' && location.hash.startsWith('#screener')) history.replaceState(null, '', location.pathname + location.search);
   tab = next;
   unfold(setting);
   store.set({tab});
@@ -72,11 +76,12 @@ app.go = function go(next, setting = null) {
 };
 
 $('add').addEventListener('click', openAdd);
-$('status').addEventListener('click', wake);
+const refresh = () => tab === 'screener' ? refreshScan(true) : wake();
+$('status').addEventListener('click', refresh);
 $('tabs').addEventListener('click', e => { const b = e.target.closest('button'); if (b) app.go(b.dataset.tab); });
 // The header only takes on an edge once something is under it.
 addEventListener('scroll', () => $('bar').toggleAttribute('data-over', scrollY > 6), {passive: true});
-pullToRefresh($('pull'), wake);
+pullToRefresh($('pull'), refresh);
 
 addEventListener('online', wake);
 addEventListener('offline', () => { backfill.stop(); news.stop(); sync.offline(); });

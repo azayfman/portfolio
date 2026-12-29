@@ -1,4 +1,5 @@
 import test from 'node:test';
+import {matches, readScan} from '../js/signals.js';
 import assert from 'node:assert/strict';
 import {settle, looksSplit, sameMoney, activity, activityTotals, activityCSV} from '../js/trades.js';
 import {createStore, cleanSymbol, cleanAmount, makeBackup, readBackup} from '../js/store.js';
@@ -581,4 +582,44 @@ test('zero basis, closed losses and incomplete gains are distinct', () => {
   sale(null);
   assert.equal(totals(store.state.items, {}).totalGain, null);
   assert.equal(sameMoney([[{k: 'buy', n: 1, p: 10, d: 3 * D}]], [[D, 10], [2 * D, 11]]), null);
+});
+
+const snapshot = () => ({
+  version: 1, days: Array.from({length: 22}, (_, i) => 20000 + i), spy: [...Array(21).fill(100), 101],
+  stocks: [
+    {symbol: 'ABC', name: 'Sample Motors', sector: 'Industrials', closes: [...Array(21).fill(100), 110], volume: 1.5,
+      high: 109, level: 111, averages: [104, 103, 102], rsi: 70, lowRsi: 60, turnover: 8e6, swing: 2, eps: [19999, 11]},
+    {symbol: 'DEF', name: 'Sample Energy', sector: 'Energy', closes: [...Array(21).fill(100), 99], volume: 2,
+      high: 100, level: 100, averages: [101, 102, 103], rsi: 29, lowRsi: 19, turnover: 10e6, swing: 3, eps: null},
+  ],
+});
+
+test('a breakout must clear the prior high and volume only scores on an up day', () => {
+  const {stocks, benchmark} = readScan(snapshot());
+  assert.equal(benchmark.toFixed(3), '0.010');
+  assert.deepEqual(stocks.map(r => r.score), [5, 0]);
+  assert.deepEqual(matches(stocks, {signal: 'unusual'}).map(r => r.symbol), ['ABC', 'DEF']);
+  for (const signal of ['growth', 'leading', 'trend', 'breakout', 'volume', 'momentum']) {
+    assert.deepEqual(matches(stocks, {signal}).map(r => r.symbol), ['ABC']);
+  }
+  assert.deepEqual(matches(stocks, {signal: 'near'}).map(r => r.symbol), ['DEF']);
+  const raw = snapshot();
+  Object.assign(raw.stocks[0], {high: 110, rsi: 71, lowRsi: 27, eps: null});
+  const [first] = readScan(raw).stocks;
+  assert.equal(first.reversal, true);
+  assert.equal(first.checks.momentum, false);
+  assert.equal(first.checks.breakout, false);
+  assert.equal(first.score, 3);
+});
+
+test('screener filters combine, missing EPS sorts last, and bad feeds are rejected', () => {
+  const {stocks} = readScan(snapshot());
+  assert.deepEqual(matches(stocks, {query: 'SAMPLE', sector: 'Energy', watched: new Set(['ABC'])}), []);
+  assert.equal(matches(stocks, {query: 'def, $ABC', sort: 'volume'})[0].symbol, 'DEF');
+  assert.equal(matches(stocks, {query: 'Energy', watched: new Set(['DEF'])}).length, 1);
+  assert.equal(matches(stocks, {sort: 'growth'}).at(-1).growth, null);
+  const raw = snapshot();
+  for (const bad of [{version: 2}, {days: [1, 2]}, {stocks: []}, {spy: []}, {stocks: [{...raw.stocks[0], high: null}]}]) {
+    assert.throws(() => readScan({...raw, ...bad}));
+  }
 });
