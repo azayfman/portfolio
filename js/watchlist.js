@@ -1,5 +1,6 @@
 // The Watchlist screen: search, groups, order, and notes about targets that were reached.
 import {ICONS, el, app, button, chips, icon, searchBox, store, toast} from './core.js';
+import {breadth} from './pulse.js';
 import {price, sorted} from './math.js';
 import {keyNotice, removeSymbol, row} from './portfolio.js';
 import {play} from './motion.js';
@@ -86,10 +87,12 @@ export function watchlistView() {
   const found = items.filter(i => (!group || i.group === group) && (!q || i.symbol.toLowerCase().includes(q) || (store.nameOf(i) ?? '').toLowerCase().includes(q)));
   const list = sorted(found, store.quotes, sort), shown = [...list.filter(i => i.pinned), ...list.filter(i => !i.pinned)];
   app.order = shown.map(i => i.id);
-  return [...reached(), keyNotice(),
+  return [...reached(), keyNotice(), breadth(items),
     items.length > LONG ? search : null,
     groups.length ? chips('Group', [['', 'All'], ...groups.map(g => [g, g])], group, g => { store.set({group: g}); app.render(); }) : null,
     items.length > 2 ? chips('Order', [['added', 'My order'], ['up', 'Gainers'], ['down', 'Losers'], ['name', 'A to Z']], sort, how => { store.set({sort: how}); app.render(); }) : null,
-    shown.length ? el('ul', {class: 'list'}, shown.map(i => row(i))) : el('p', {class: 'fine'}, 'Nothing on your list matches.'),
+    shown.length ? el('ul', {class: 'list watch-prices'},
+      el('li', {class: 'price-head'}, el('span', {}, 'Symbol'), el('span', {}, '1 month'), el('span', {}, 'Price · day')),
+      shown.map(i => row(i))) : el('p', {class: 'fine'}, 'Nothing on your list matches.'),
     items.length > 1 && !q && !group ? button('Reorder or remove', () => { editing = true; app.render(); }, 'quiet wide') : null];
 }

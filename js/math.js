@@ -1,3 +1,4 @@
+import {candle} from './bars.js';
 import {settle as settleTrades} from './trades.js';
 
 // Sums and wording for numbers. No page access, so it can be tested on its own.
@@ -72,7 +73,13 @@ export function series(item, history, quote) {
   let points = history?.points ?? [];
   if (points.length && quote) {
     const today = dayOf(item.type, quote.at);
-    if (today >= points.at(-1)[0]) points = [...points.filter(p => p[0] < today), [today, quote.price]];
+    const last = points.at(-1);
+    if (today >= last[0]) {
+      // A rolling 24 h crypto quote is not a UTC candle.
+      const point = item.type === 'stock' ? candle(today, quote.price, quote.open, quote.high, quote.low)
+        : today === last[0] && last.length >= 5 ? candle(today, quote.price, last[2], Math.max(last[3], quote.price), Math.min(last[4], quote.price)) : [today, quote.price];
+      if (today !== last[0] || last[1] !== quote.price || point.length > last.length) points = [...points.filter(p => p[0] < today), point];
+    }
   }
   return points.length > 1 ? points : null;
 }

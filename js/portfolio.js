@@ -4,7 +4,7 @@ import {glow, roll} from './motion.js';
 import {MARKET} from './store.js';
 import {sparkline, inRange} from './chart.js';
 import {openActivity} from './activity.js';
-import {sameMoney} from './trades.js';
+import {sameMoney, spending} from './trades.js';
 import MODEL from './outlook-model.js';
 import {isBondFund} from './outlook.js';
 import {change, gainSeries, gainText, holdingsSeries, isHeld, money, moved, percent, position, price, rough, slices, sortHeld, tone, totals, when} from './math.js';
@@ -40,7 +40,7 @@ export function row(item, held = null) {
   const points = held ? null : past(item), gain = held?.show === 'gain';
   const [amount, base] = gain ? [p?.gain, p?.paid] : held ? [p?.day, p && p.value - p.day] : [move, 1];
   const said = amount === null || amount === undefined ? (gain && p ? 'No cost given' : null) : held ? gainText(amount, base, store.state.hidden) : percent(amount, base);
-  return el('li', {'data-id': item.id}, el('button', {type: 'button', class: 'row', onclick: () => app.openItem(item.id)},
+  return el('li', {'data-id': item.id}, el('button', {type: 'button', class: held ? 'row position' : 'row quote', onclick: () => app.openItem(item.id)},
     el('span', {class: 'who'}, el('b', {}, item.symbol, item.pinned && !held ? el('i', {class: 'pin', role: 'img', 'aria-label': 'Pinned'}, icon(ICONS.pin)) : null), el('small', {}, note ?? under)),
     points ? sparkline(inRange(points, '1M')) : null,
     el('span', {class: 'figures'},
@@ -82,18 +82,41 @@ function backupNudge() {
   return nudge(last ? 'Time for a new backup' : 'Back up your portfolio', last ? `Your last one was ${dayName(last)}` : 'It is only stored on this device', 'backup');
 }
 
-let chartMode = 'mix';
+let chartMode = 'mix', compareMarket = false;
 function portfolioChart(items, active, worth, sp, complete) {
   const gains = complete && gainSeries(active, store.history, store.quotes, store.facts);
   if (!worth && !gains) return items.length ? el('p', {class: 'fine'}, chartGap(items)) : null;
   const showGain = gains && (!worth || chartMode === 'gain');
   const options = showGain
     ? {format: v => own(change(v)), label: 'Cumulative gain including dividends', cumulative: true, level: {name: 'Break even', value: 0}}
-    : {format: v => own(money(v)), label: 'Past value of your current holdings', other: sp && {name: 'S&P 500', points: sp}};
-  return el('div', {class: 'stack'},
+    : {format: v => own(money(v)), label: 'Past value of your current holdings', other: compareMarket && sp && {name: 'S&P 500', points: sp}};
+  return el('div', {class: 'stack portfolio-plot'},
     gains && worth ? chips('Portfolio chart', [['mix', 'Current mix'], ['gain', 'Gain history']], chartMode, mode => { chartMode = mode; app.render(); }) : null,
     el('p', {class: 'fine'}, showGain ? 'Cumulative gain from trades and recorded or estimated dividends.' : 'Current holdings at past prices, excluding cash.'),
-    rangedChart([], range => priceLine(showGain ? gains : worth, range, {...options, short: v => own(rough(v))}), app.render));
+    rangedChart([], range => priceLine(showGain ? gains : worth, range, {...options, portfolio: true, short: v => own(rough(v))}), app.render),
+    !showGain && sp ? el('label', {class: 'toggle compare'}, 'Compare with S&P 500',
+      el('input', {type: 'checkbox', checked: compareMarket, onchange: e => { compareMarket = e.target.checked; app.render(); }})) : null);
+}
+
+// Gross purchases include closed positions. The cash balance, crypto
+// purchases and dividends are kept out of the stock and ETF total.
+export function purchaseFacts(items, portfolio = false) {
+  const {buys, gross, missing, net, basis} = spending(items);
+  if (!buys) return null;
+  const field = (label, value) => el('div', {}, el('dt', {}, label),
+    el('dd', {}, value === null ? 'Incomplete' : own(money(value))));
+  const title = portfolio ? 'Total spent on stocks & ETFs' : 'Total spent';
+  const sales = items.some(i => i.sum.sales);
+  const noun = items[0].type === 'crypto' ? 'units' : 'shares';
+  const splitCount = items.reduce((n, i) => n + i.sum.splits.length, 0);
+  return el('section', {class: 'purchases'},
+    el('dl', {class: 'facts'},
+      field(missing ? 'Known purchases' + (portfolio ? ' · Stocks & ETFs' : '') : title, buys === missing ? null : gross),
+      sales ? [field('After sales', net), field('Remaining cost basis', basis)] : null),
+    missing ? el('p', {class: 'fine'}, `${missing} purchase${missing === 1 ? ' needs a price' : 's need prices'} for an exact total.`) : null,
+    sales || splitCount ? el('p', {class: 'fine'},
+      sales ? `Total includes ${noun} sold. After sales deducts proceeds and excludes dividends. ` : '',
+      splitCount ? `${splitCount} split${splitCount === 1 ? '' : 's'} applied. Spending is unchanged by splits.` : '') : null);
 }
 
 export function portfolioView() {
@@ -131,6 +154,7 @@ export function portfolioView() {
       t.dayBase ? el('p', {}, el('b', {class: tone(t.day)}, gainText(t.day, t.dayBase, hidden)), el('span', {class: 'label'}, t.crypto && !items.some(i => i.type === 'stock') ? ' past 24 hours' : ' past day')) : null),
     t.unpriced ? el('p', {class: 'notice'}, `Totals and weights exclude ${unpriced} until prices are available.`) : null,
     keyNotice(items),
+    purchaseFacts(active.filter(i => i.type === 'stock'), true),
     portfolioChart(items, active, worth, sp, t.totalGain !== null),
     active.length ? el('section', {class: 'card returns'},
       el('div', {class: 'line'}, el('h2', {}, 'Gains & income'), button('Activity', openActivity, 'quiet')),
@@ -148,7 +172,7 @@ export function portfolioView() {
       el('dl', {class: 'facts'}, el('div', {}, el('dt', {}, 'Your gain'), el('dd', {class: tone(gained)}, own(change(gained)))), el('div', {}, el('dt', {}, 'Same money in the index'), el('dd', {class: tone(same.gain)}, own(change(same.gain))))),
       el('p', {class: 'fine'}, 'Same money in SPY using the closest available prior prices. Dividends are excluded from both.'))
       : t.paid && sp && store.state.items.some(i => i.trades.some(x => x.open)) ? el('p', {class: 'fine'}, 'Add purchase dates to your holdings to see whether they beat the S&P 500.') : null,
-    el('div', {class: 'stack'}, ways,
+    el('div', {class: 'stack positions'}, el('h2', {}, 'Holdings'), ways,
       el('ul', {class: 'list'}, list.map(i => row(i, {total: t.value, show: holdSort})),
         el('li', {}, el('button', {type: 'button', class: 'row', onclick: () => app.openCash()}, el('span', {class: 'who'}, el('b', {}, cash ? 'Cash' : 'Add cash')), el('span', {class: 'figures'}, el('b', {}, cash ? own(money(cash)) : '')))))),
     scored.length > 1 ? el('dl', {class: 'pair'}, one(`Best ${span}`, best), one(`Worst ${span}`, worst)) : null,

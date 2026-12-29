@@ -9,9 +9,12 @@ import {checkTargets, watchlistView} from './watchlist.js';
 import {readScanLink, refreshScan, scanStatus, screenerView} from './screener.js';
 import {outlookFor, outlookView} from './forecast.js';
 import {noteEstimate} from './outlook.js';
+import {pulse} from './pulse.js';
 import {newsView} from './stories.js';
 import {applyTheme, settingsView, unfold} from './settings.js';
 
+const wide = matchMedia('(min-width: 1000px)');
+wide.addEventListener('change', () => app.render());
 const TITLES = {portfolio: 'Portfolio', watchlist: 'Watchlist', screener: 'Screener', outlook: 'Outlook', news: 'News', settings: 'Settings'};
 const VIEWS = {portfolio: portfolioView, watchlist: watchlistView, screener: screenerView, outlook: outlookView, news: newsView, settings: settingsView};
 const bar = $('tabs').firstElementChild, tabButton = name => bar.querySelector(`[data-tab=${name}]`), places = new Map(); // how far down each screen was
@@ -40,7 +43,9 @@ app.render = function render() {
   $('status').dataset.tone = status.tone;
   if ($('status-text').textContent !== status.text) $('status-text').textContent = status.text;
   checkTargets();
-  refreshSheet();
+  if (wide.matches) place($('pulse'), pulse(tab));
+  else if ($('pulse').childNodes.length) $('pulse').replaceChildren();
+  if (tab !== 'screener') refreshSheet();
   // Settings holds a text box, so a price arriving must not redraw it.
   if (tab === 'settings' && drawn === 'settings') return;
   const view = $('view'), same = drawn === tab;
@@ -50,7 +55,9 @@ app.render = function render() {
   $('title').textContent = TITLES[tab];
   $('add').hidden = tab === 'settings' || tab === 'news' || tab === 'screener';
   for (const b of bar.children) b.toggleAttribute('aria-current', b.dataset.tab === tab);
+  view.dataset.screen = tab;
   place(view, VIEWS[tab]().filter(Boolean));
+  if (tab === 'screener') refreshSheet();
   for (const id of unfolded) { const d = document.getElementById(id); if (d) d.open = true; }
   if (focus >= 0) view.querySelectorAll('button, a')[focus]?.focus({preventScroll: true});
   if (same) for (const g of view.querySelectorAll('.chips')) g.scrollLeft = slid.get(g.getAttribute('aria-label')) ?? 0;
@@ -76,7 +83,11 @@ app.go = function go(next, setting = null) {
 };
 
 $('add').addEventListener('click', openAdd);
-const refresh = () => tab === 'screener' ? refreshScan(true) : wake();
+function refresh() {
+  if (tab !== 'screener') return wake();
+  if (online()) news.run(true);
+  return refreshScan(true);
+}
 $('status').addEventListener('click', refresh);
 $('tabs').addEventListener('click', e => { const b = e.target.closest('button'); if (b) app.go(b.dataset.tab); });
 // The header only takes on an edge once something is under it.

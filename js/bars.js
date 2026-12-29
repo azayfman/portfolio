@@ -1,0 +1,51 @@
+// Price tuples always start [time, close]. Historical records can also have
+// [open, high, low, period start]. Older installations have only closes.
+const DAY = 86_400_000;
+export const validBar = ([t, c, o, h, l]) => [t, c, o, h, l].every(Number.isFinite) &&
+  l > 0 && l <= Math.min(o, c) && h >= Math.max(o, c);
+export const candle = (t, c, o, h, l) => validBar([t, c, o, h, l]) ? [t, c, o, h, l] : [t, c];
+
+export function readBars(rows) {
+  if (!Array.isArray(rows) || rows.length < 2) throw new Error('Missing bars');
+  let last = 0;
+  return rows.map(row => {
+    if (!Array.isArray(row) || !validBar(row)) throw new Error('Invalid range');
+    const [end, c, o, h, l, start = end] = row;
+    if (![start, end].every(Number.isSafeInteger) || start > end || start <= last) throw new Error('Invalid dates');
+    last = end;
+    return [end * DAY, c, o, h, l, start * DAY];
+  });
+}
+
+// Avoid hundreds of overlapping candles. Each aggregate starts at the
+// first open and ends at the final close, preserving both extrema.
+export function aggregate(points, max = 55) {
+  const bars = [], chunk = Math.ceil(points.length / max);
+  for (let i = 0; i < points.length; i += chunk) {
+    const group = points.slice(i, i + chunk), first = group[0], last = group.at(-1);
+    bars.push([last[0], last[1], first[2], Math.max(...group.map(p => p[3])),
+      Math.min(...group.map(p => p[4])), first[5] ?? first[0]]);
+  }
+  return bars;
+}
+
+// Closing prices that have already been saved take priority if feeds
+// disagree (e.g. a recent split). Never attach a range to a different price.
+export function withHistory(points, bars) {
+  if (!bars?.length || !points?.length) return points;
+  const last = points.at(-1)[0], daily = bars.filter(p => p[0] <= last);
+  const edge = daily.at(-1);
+  if (!edge) return points;
+  const overlap = points.findLast(p => p[0] <= edge[0]);
+  const match = overlap && daily.findLast(p => p[0] === overlap[0]);
+  if (!match) return points;
+  if (Math.abs(match[1] / overlap[1] - 1) > .00001) {
+    // Today's live quote may differ from a published close. Retain it,
+    // but only join earlier ranges when the previous session agrees.
+    const prior = points.at(-2), earlier = daily.at(-2);
+    if (edge[0] !== last || !prior || !earlier || prior[0] !== earlier[0] ||
+        Math.abs(prior[1] / earlier[1] - 1) > .00001 || points.at(-1).length < 5) return points;
+    return [...daily.slice(0, -1), points.at(-1)];
+  }
+  return [...daily, ...points.filter(p => p[0] > edge[0])];
+}

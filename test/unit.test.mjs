@@ -1,7 +1,9 @@
+import {aggregate, readBars, withHistory} from '../js/bars.js';
+import {companyIndex, coverage, phase, WEEK} from '../js/events.js';
 import test from 'node:test';
 import {matches, readScan} from '../js/signals.js';
 import assert from 'node:assert/strict';
-import {settle, looksSplit, sameMoney, activity, activityTotals, activityCSV} from '../js/trades.js';
+import {settle, spending, looksSplit, sameMoney, activity, activityTotals, activityCSV} from '../js/trades.js';
 import {createStore, cleanSymbol, cleanAmount, makeBackup, readBackup} from '../js/store.js';
 import {createSync} from '../js/sync.js';
 import {readFileSync} from 'node:fs';
@@ -622,4 +624,71 @@ test('screener filters combine, missing EPS sorts last, and bad feeds are reject
   for (const bad of [{version: 2}, {days: [1, 2]}, {stocks: []}, {spy: []}, {stocks: [{...raw.stocks[0], high: null}]}]) {
     assert.throws(() => readScan({...raw, ...bad}));
   }
+});
+
+test('headline wording separates rumors, denials and announcements from ordinary coverage', () => {
+  for (const [t, expected] of [
+    ['Alpha reportedly agrees to buy Beta', 'rumor'], ['Alpha in early talks to acquire Beta', 'rumor'],
+    ['Alpha denies rumors of a merger with Beta', 'denial'], ['Alpha is not in talks with Beta', 'denial'],
+    ['Alpha confirms takeover talks with Beta', 'talks'], ['Alpha declines to comment on buyout rumor', 'comment'],
+    ['Alpha calls off merger talks with Beta', 'ended'], ['Alpha agrees to acquire Beta', 'announcement'],
+    ['Could Alpha announce a buyout?', 'news'], ['NFL transfer rumors in focus', 'news'],
+  ]) assert.equal(phase(t), expected, t);
+  const titles = ['Alpha reportedly in merger talks with Beta', 'Alpha denies merger talks with Beta'];
+  const list = titles.map((t, i) => ({t, at: 222 + i, k: 'news', s: ['Reuters', 'CNBC'][i]}));
+  assert.equal(bundle(list).length, 2);
+  const store = {state: {outlets: {cnbc: false}}, news: {items: list}};
+  assert.equal(headlines(store, 'rumors').length, 1);
+  assert.equal(headlines(store, 'updates').length, 0);
+});
+
+test('ticker matching avoids common words and indexes each report once during the last week', () => {
+  const index = companyIndex([{symbol: 'BILL', name: 'Bill Holdings, Inc.'}, {symbol: 'AAPL', name: 'Apple Inc.'}, {symbol: 'TM', name: 'Toyota Motor Corp.'}]);
+  assert.equal(index({t: 'Trade bill reportedly moves ahead'}).size, 0);
+  assert.deepEqual([...index({t: 'Shares of $BILL and Toyota rise'})], ['BILL', 'TM']);
+  const now = 1000000000;
+  const map = coverage(index, [
+    {t: 'Apple denies merger rumors', at: now - 1}, {t: 'Apple (AAPL) reportedly in talks', tags: ['AAPL'], at: now - 2},
+    {t: 'Apple takeover chatter', at: now - WEEK}, {t: 'Apple update', at: now + 10},
+  ], now);
+  assert.deepEqual([map.get('AAPL').all.length, map.get('AAPL').rumors.length, map.get('AAPL').updates.length], [2, 1, 1]);
+});
+
+test('an initial rumor survives a refreshed RSS feed and expires after seven days', () => {
+  const now = 1e10, batches = SOURCES.map(() => []);
+  const n = {u: 'https://example.com/a', t: 'Alpha reportedly explores sale', s: 'Reuters', from: 0, at: now - WEEK + 10};
+  assert.equal(merge(batches, [n], now).length, 1);
+  assert.equal(merge(batches, [n], now + 20).length, 0);
+});
+
+test('total spent counts original prices after splits, sales, and reopening a position', () => {
+  const facts = {splits: [[2, 2], [4, 5], [6, .5]]};
+  const trades = [{k: 'buy', d: 1, n: 5, p: 20}, {k: 'sell', d: 3, n: 10, p: 12},
+    {k: 'buy', d: 5, n: 8, p: 10}, {k: 'dividend', d: 7, n: 9, p: null}];
+  const {shares, cost, splits} = settle(trades, facts);
+  assert.deepEqual([shares, cost, splits], [4, 20, [[2, 2], [6, .5]]]);
+  const item = {id: 'a', symbol: 'ABC', type: 'stock', trades, shares, cost};
+  assert.deepEqual(spending([item]), {buys: 2, missing: 0, gross: 180, net: 60, basis: 80});
+  const rows = activity([item], {a: facts});
+  assert.equal(rows.filter(t => t.k === 'split').length, 2);
+  assert.match(activityCSV(rows), /1-for-2 split,,,,,Market data/);
+  const {profit, ...amounts} = activityTotals(rows);
+  assert.ok(Math.abs(profit - 20) < 1e-10);
+  assert.deepEqual(amounts, {buy: 180, sell: 120, dividend: 9});
+  trades[0].p = null;
+  assert.deepEqual(spending([item]), {buys: 2, missing: 1, gross: 80, net: null, basis: 80});
+});
+
+test('bar data preserves extremes, rejects broken dates and stays compatible with close-only files', () => {
+  const d = 86400000;
+  const rows = [[4, 11, 9, 12, 8, 2], [5, 15, 11, 16, 10], [6, 10, 15, 15, 7]];
+  const bars = readBars(rows);
+  assert.deepEqual(aggregate(bars, 1), [[6*d, 10, 9, 16, 7, 2*d]]);
+  assert.throws(() => readBars([...rows, [7, 10, 10, 9, 7]]));
+  assert.throws(() => readBars(rows.toReversed()));
+  const saved = [[5*d, 15], [6*d, 5]];
+  assert.deepEqual(withHistory(saved, bars), saved);
+  assert.deepEqual(withHistory([[6*d, 10], [7*d, 11]], bars), [...bars, [7*d, 11]]);
+  assert.deepEqual(unpack(pack([bars[0].slice(0, 5), saved[1]])), [bars[0].slice(0, 5), saved[1]]);
+  assert.deepEqual(unpack({d: [1, 1], p: [8, 9]}), [[d, 8], [2*d, 9]]);
 });

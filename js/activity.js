@@ -1,7 +1,7 @@
 // One view of activity across holdings, including positions sold in full.
 import {app, button, chips, count, dateName, el, own, store} from './core.js';
 import {change, money, price, tone} from './math.js';
-import {activity, activityCSV, activityTotals, KINDS} from './trades.js';
+import {activity, activityCSV, activityTotals, KINDS, splitLabel} from './trades.js';
 import {openSheet} from './sheet.js';
 
 const yearOf = t => t.open ? 'undated' : String(new Date(t.d).getUTCFullYear());
@@ -19,6 +19,10 @@ function summary(rows) {
 }
 
 function entry(t) {
+  if (t.k === 'split') return el('li', {}, button([
+    el('span', {}, el('b', {}, t.symbol + ' · Stock split'), el('small', {}, dateName(t.d))),
+    el('span', {}, el('b', {}, splitLabel(t.ratio)), el('small', {}, 'Cost unchanged')),
+  ], () => app.openItem(t.id), 'trade split-entry'));
   const title = t.open ? 'Opening balance' : t.automatic ? 'Est. dividend' : KINDS[t.k];
   const detail = t.k !== 'dividend' && !store.state.hidden
     ? el('small', {}, count(t.n, t), t.p === null ? '' : ` at ${price(t.p)}`) : null;
@@ -55,7 +59,7 @@ export function openActivity() {
       el('div', {class: 'filters'},
         pick('Activity year', [['', 'All years'], ...yearsList], year, v => year = v),
         pick('Activity symbol', [['', 'All symbols'], ...items.map(i => [i.id, i.type === 'crypto' ? i.symbol + ' · Crypto' : i.symbol])], id, v => id = v)),
-      chips('Activity type', [['', 'All'], ['buy', 'Buys'], ['sell', 'Sales'], ['dividend', 'Dividends']], kind, v => { kind = v; reset(); }),
+      chips('Activity type', [['', 'All'], ['buy', 'Buys'], ['sell', 'Sales'], ['dividend', 'Dividends'], ['split', 'Splits']], kind, v => { kind = v; reset(); }),
       ...(!selected.length ? [el('p', {class: 'fine'}, 'No activity matches these filters.')] : [
         summary(selected),
         el('div', {class: 'line'}, el('b', {}, `${selected.length} ${selected.length === 1 ? 'entry' : 'entries'}`),

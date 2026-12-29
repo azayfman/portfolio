@@ -1,9 +1,10 @@
 // Headlines. Most news sites do not let another web page read their feeds, so tools/publish_news.mjs gathers them on
 // GitHub every half hour. With a Finnhub key, the phone also asks for news about the stocks on the list. That request goes
 // straight from the phone, so the list itself is never published.
+import {aliases, phase} from './events.js';
 import {getJSON, companyNews} from './providers.js';
 
-export const KINDS = [['all', 'All'], ['mine', 'My list'], ['news', 'News'], ['video', 'Video'], ['community', 'Community'], ['official', 'Official'], ['saved', 'Saved']];
+export const KINDS = [['all', 'All'], ['rumors', 'Rumors'], ['updates', 'Updates'], ['mine', 'My list'], ['news', 'News'], ['video', 'Video'], ['community', 'Community'], ['official', 'Official'], ['saved', 'Saved']];
 const EVERY = 10 * 60_000, OWN_EVERY = 60 * 60_000, OWN_AT_ONCE = 5;
 
 // https://name.github.io/repo/ -> that repository's news-data branch. Anywhere else, a news.json beside the page.
@@ -64,9 +65,6 @@ export const outletOn = (chosen, id) => chosen?.[id] ?? OUTLETS.find(o => o.id =
 const PAID = new Set(['bloomberg', 'wsj', 'ft', 'nyt', 'barrons', 'economist']);
 export const isPaid = n => n.k !== 'video' && PAID.has(outletOf(n.s));
 
-// Names a company is better known by in headlines.
-const ALSO = {GOOGL: 'Google', GOOG: 'Google', XOM: 'Exxon', NEE: 'NextEra', 'BRK.B': 'Berkshire', LLY: 'Lilly', ETH: 'Ether'};
-
 const FILLER = /\b(incorporated|inc|corporation|corp|company|co|limited|ltd|plc|class [a-c]|cl [a-c]|holdings?|group|platforms|technolog(y|ies)|the|etf|trust|fund|index|common stock|com|nv|sa|ag|adr)\b\.?/gi;
 const escape = s => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 // Symbols that are also everyday words in a headline. They still match as $NOW or (NOW).
@@ -77,7 +75,7 @@ export function mentions(item) {
   const tests = [new RegExp(`(\\$|\\()${s}\\b`)];
   if (symbol.length > 2 && !WORDS.has(symbol)) tests.push(new RegExp(`(^|[^\\w$])${s}(?!\\w)`));
   if (name.length > 3) tests.push(new RegExp(`(^|[^\\w])${escape(name).replace(/[ -]/g, '[ -]')}(?!\\w)`, 'i'));
-  if (Object.hasOwn(ALSO, symbol)) tests.push(new RegExp(`(^|[^\\w])${ALSO[symbol]}(?!\\w)`));
+  if (Object.hasOwn(aliases, symbol)) tests.push(new RegExp(`(^|[^\\w])${aliases[symbol]}(?!\\w)`));
   return n => n.tags.includes(symbol) || tests.some(t => t.test(n.t));
 }
 
@@ -87,9 +85,11 @@ export function headlines(store, kind = 'all', only = null, {query = '', free = 
   const own = Object.values(store.news?.own ?? {}).flatMap(o => o.items), seen = new Set(), chosen = store.state.outlets, mine = only || kind === 'mine';
   // News about someone's own stocks is harder to come by, so there every known outlet counts unless it was switched off.
   const wanted = (store.news?.items ?? []).filter(n => { const id = outletOf(n.s); return mine && id !== 'other' && id !== 'stocktwits' ? chosen?.[id] !== false : outletOn(chosen, id); });
-  let list = [...own, ...wanted].filter(n => { const k = plain(n.t); return !seen.has(k) && seen.add(k); });
+  let list = [...own.filter(n => chosen?.[outletOf(n.s)] !== false), ...wanted].filter(n => { const k = plain(n.t); return !seen.has(k) && seen.add(k); });
   if (only) { const about = mentions(only); list = list.filter(about); }
   else if (kind === 'mine') { const tests = store.state.items.map(i => mentions({...i, name: store.nameOf(i)})); list = list.filter(n => tests.some(t => t(n))); }
+  else if (kind === 'rumors') list = list.filter(n => phase(n.t) === 'rumor');
+  else if (kind === 'updates') list = list.filter(n => !['news', 'rumor'].includes(phase(n.t)));
   else if (kind !== 'all') list = list.filter(n => n.k === kind);
   if (free) list = list.filter(n => !isPaid(n));
   if (query) list = list.filter(n => query.split(/\s+/).every(w => `${n.t} ${n.s}`.toLowerCase().includes(w)));
@@ -102,11 +102,11 @@ const gist = t => new Set((t.toLowerCase().replace(/\bu\.s\./g, 'us').match(/[a-
 export function bundle(list) {
   const out = [];
   for (const n of list) {
-    const words = gist(n.t), same = n.k === 'community' ? null : out.find(g => g.k !== 'community' && Math.abs(g.at - n.at) < 36 * 3_600_000 && !g.all.some(x => x.s === n.s) && (() => {
+    const words = gist(n.t), type = phase(n.t), same = n.k === 'community' ? null : out.find(g => g.type === type && g.k !== 'community' && Math.abs(g.at - n.at) < 36 * 3_600_000 && !g.all.some(x => x.s === n.s) && (() => {
       const shared = [...words].filter(w => g.words.has(w)).length;
       return shared >= 4 && shared / Math.min(words.size, g.words.size) >= .6;
     })());
-    if (same) same.all.push(n); else out.push({words, k: n.k, at: n.at, all: [n]});
+    if (same) same.all.push(n); else out.push({words, type, k: n.k, at: n.at, all: [n]});
   }
   return out.map(({all}) => { const lead = all.find(n => !isPaid(n)) ?? all[0]; return {...lead, more: all.filter(n => n !== lead)}; });
 }

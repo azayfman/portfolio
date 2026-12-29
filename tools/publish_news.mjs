@@ -4,6 +4,7 @@
 // A source that fails keeps its earlier headlines, so one outage never empties the list.
 import {readFileSync, writeFileSync} from 'node:fs';
 import {pathToFileURL} from 'node:url';
+import {phase, WEEK} from '../js/events.js';
 import {outletOf} from '../js/news.js';
 
 const HOUR = 3_600_000;
@@ -41,6 +42,22 @@ export const SOURCES = [
   ['Google News', 'news', about('SpaceX', 'Broadcom', 'Berkshire', 'Walmart')],
   ['Google News', 'news', about('Eli Lilly', 'Exxon', 'NextEra', 'Welltower', 'Southern Copper')],
 ];
+// Separate searches for early reports and later developments. All are
+// public, market-wide searches. No personal watchlist enters the workflow.
+const EVENTS = SOURCES.length;
+const press = '(site:reuters.com OR site:bloomberg.com OR site:wsj.com OR site:ft.com OR site:cnbc.com)';
+const finance = '(site:finance.yahoo.com OR site:seekingalpha.com OR site:marketwatch.com OR site:investing.com OR site:barrons.com)';
+for (const query of [
+  `${press} ("in talks" OR "sources say" OR "is said to" OR "weighs" OR "considers" OR "nears") (deal OR shares OR takeover OR investment OR merger OR sale)`,
+  `${press} (intitle:talks OR intitle:weighs OR intitle:explores OR intitle:considers OR intitle:nears OR intitle:reportedly OR intitle:sources)`,
+  `${press} ("reportedly" OR "people familiar" OR "in talks" OR "said to" OR "report says") (AI OR chip OR partnership OR contract OR launch OR licensing OR investment)`,
+  `${finance} ("reportedly" OR "rumors" OR "in talks" OR "speculation" OR "rumored" OR "takeover chatter") (shares OR deal OR acquisition OR merger OR buyout)`,
+  '("in talks" OR "weighs sale" OR "explores sale" OR "considering bid" OR "takeover interest" OR "approached") (company OR takeover OR acquisition OR stock OR merger)',
+  '(intitle:rumor OR intitle:rumors OR intitle:rumored OR intitle:reportedly OR intitle:leaked) (Apple OR Nvidia OR Tesla OR Microsoft OR Google OR Amazon OR Meta) -sports',
+  '("denies" OR "calls off" OR "talks collapse" OR "ends talks" OR "not in talks") (deal OR talks OR merger OR takeover OR rumors)',
+  '("agrees to buy" OR "signs definitive agreement" OR "to acquire" OR "confirms talks" OR "announces merger") (shares OR buyout OR acquisition OR deal)',
+  `${press} ("denies" OR "talks end" OR "no plans" OR "announces" OR "agrees to buy" OR "to acquire" OR "confirms") (company OR shares OR acquisition OR merger OR investment OR takeover)`,
+]) SOURCES.push(['Google News', 'news', search(query + ' when:7d')]);
 const COMPANY = 20; // from here on, only outlets the app knows by name are kept
 const KEEP = {news: 72 * HOUR, video: 72 * HOUR, community: 7 * 24 * HOUR, official: 30 * 24 * HOUR}, MOST = {news: 40, video: 15, community: 20, official: 15};
 
@@ -90,14 +107,19 @@ function parseStocktwits(json, now) {
 export function merge(batches, previous, now = Date.now()) {
   const seen = new Set(), out = [];
   batches.forEach((batch, from) => {
-    const [, kind] = SOURCES[from], list = (batch ?? previous.filter(p => p.from === from))
-      .filter(n => n.t && n.t.length <= 300 && n.u && n.at > now - KEEP[kind] && n.at < now + HOUR).sort((a, b) => b.at - a.at);
-    let kept = 0;
+    const [, kind] = SOURCES[from], prior = previous.filter(p => p.from === from);
+    // Keep the initial report even if it rolls out of an RSS feed after an
+    // update. Bound the extra history independently from ordinary stories.
+    const event = n => kind === 'news' && phase(n.t) !== 'news';
+    const list = (batch ? [...batch, ...prior.filter(event)] : prior)
+      .filter(n => n.t && n.t.length <= 300 && n.u && n.at > now - (event(n) ? WEEK : KEEP[kind]) && n.at < now + HOUR).sort((a, b) => b.at - a.at);
+    let kept = 0, reports = 0;
     for (const n of list) {
       const key = n.t.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '');
-      if (kept >= MOST[kind] || seen.has(key)) continue;
+      if (seen.has(key)) continue;
+      if (event(n)) { if (reports++ >= 40) continue; }
+      else if (kept++ >= MOST[kind]) continue;
       seen.add(key);
-      kept++;
       out.push({...n, at: Math.min(n.at, now), from});
     }
   });
@@ -120,6 +142,7 @@ async function load([source, kind, url], place) {
   else list = parseFeed(await get(url), source, kind);
   if (GENERAL.has(source) || kind === 'video') list = list.filter(n => MATTERS.test(n.t));
   if (place >= COMPANY) list = list.filter(n => outletOf(n.s) !== 'other');
+  if (place >= EVENTS) list = list.filter(n => phase(n.t) !== 'news' && (MATTERS.test(n.t) || /\b(stake|buy|bid|offer|partnership|contract|licensing|product|IPO|cooperation)\b/i.test(n.t)));
   if (!list.length) throw new Error('no headlines');
   return list;
 }

@@ -97,7 +97,7 @@ function outletPicker() {
 export function applyTheme() {
   const {theme} = store.state, root = document.documentElement;
   if (theme === 'auto') delete root.dataset.theme; else root.dataset.theme = theme;
-  for (const m of document.querySelectorAll('meta[name=theme-color]')) m.content = (theme === 'auto' ? m.media.includes('dark') : theme === 'dark') ? '#0b0f14' : '#f4f5f7';
+  for (const m of document.querySelectorAll('meta[name=theme-color]')) m.content = (theme === 'auto' ? m.media.includes('dark') : theme === 'dark') ? '#080a09' : '#ffffff';
 }
 
 const outletsOn = () => `${OUTLETS.filter(o => outletOn(store.state.outlets, o.id)).length} of ${OUTLETS.length} on`;

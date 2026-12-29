@@ -35,12 +35,25 @@ Open **Screener** to compare US-listed stocks using a common daily close. The da
 - Rebounds and trailing EPS growth have separate filters. A rebound requires RSI below 30 during the previous five sessions, a recovery to at least 30, and positive one- and five-session returns. EPS growth needs comparable fiscal periods a year apart, a positive base and sufficiently recent US dollar earnings. Missing growth stays unavailable.
 - The scan requires sector information, 200 closes aligned with SPY and recent high and volume data. It omits new listings and symbols without adequate history. Volatility describes the last 21 sessions. Scores are descriptive and have no tested probability of future gains.
 
+### Rumors and news
+
+Open [Rumors](https://azayfman.github.io/portfolio/#screener-rumors) for stocks mentioned in unverified reports over the past week. Rank by publication time, distinct outlets or the usual market metrics. Related headlines appear in publication order, newest first. The timeline compares the last available close before the earliest rumor in the feed with the latest close in the scan. It cannot attribute a price change to a story. Read linked sources before relying on a headline. Repeated coverage can come from one original report.
+
+The **News** screen also covers companies outside the daily stock universe. **Updates** highlights announcements, denials and abandoned deals. Matching uses headline wording, names and tickers. Reports can be delayed, missed, misclassified or unrelated. These categories have no effect on the five price checks or Outlook.
+
+### Charts
+
+Choose a time range, then pinch or use **+** and **−** to zoom. Slide the time window with the bar underneath and use **Fit** to reset. Drag across the graph or use arrow keys to inspect prices. Comparisons on line charts are opt-in. Opening a different stock clears the comparison.
+
+Where open, high, low and close data are available, choose **Bars** or **Candles**. A stock's detailed history loads on demand and uses daily ranges for at least five years where available, then monthly ranges for older dates. Wider views group intervals and retain their highs and lows. Portfolio **Changes** bars show differences between sampled account values. Stock charts for **1D** use a Twelve Data key. Split markers show reported corporate actions on split-adjusted prices.
+
 ## Holdings
 
 Use **+** to record a purchase, including for symbols already on your watchlist. To sell, open the holding and choose *Buys and sales → Add another → Sold*. Removing a symbol deletes its activity. A sale keeps the history, even after you sell the last share. Cash is a separate manual balance.
 
+- **Total spent on stocks & ETFs** counts every recorded purchase, including opening balances and closed positions. It excludes cash, crypto and dividends. Each symbol has a separate purchase total. After a sale, **After sales** subtracts sale proceeds and **Remaining cost basis** gives the cost of what you still own. Missing prices are flagged. A split changes units and average price while preserving total spend.
 - **Gains & income** separates unrealized gains on investments you hold from realized gains on sales. Both use average cost. Total gain includes recorded or estimated dividends. Missing prices and costs limit which totals are shown.
-- **Activity** lists purchases, sales and dividends across symbols. Filter by year, symbol or type and export the matching entries as CSV. Purchases without a date appear under *Undated*. The export contains private transaction details. Use the JSON backup in Settings to restore the app.
+- **Activity** lists purchases, sales, dividends and reported splits while you held shares. Filter by year, symbol or type and export the matching entries as CSV. Purchases without a date appear under *Undated*. The export contains private transaction details. Use the JSON backup in Settings to restore the app.
 - **Current mix** shows today's quantities at past prices, excluding cash. **Gain history** shows cumulative dollar gains using actual trade dates, split-adjusted quantities, available prices and dividends. It needs dated, priced trades and enough history. Chart ranges change the time shown. The cumulative gain still counts from the first trade.
 - **Against the S&P 500** uses the same purchases and sale proceeds in SPY at available historical prices. It excludes dividends on both sides. The comparison requires complete prices and dates, sufficient index history and enough hypothetical shares to cover sales.
 

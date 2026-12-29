@@ -3,15 +3,15 @@
 <head>
 <meta charset="utf-8">
 <!-- Scripts come from this site only, and the page can only talk to the price services and this app's published headlines. -->
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; manifest-src 'self'; worker-src 'self'; connect-src 'self' https://finnhub.io https://api.exchange.coinbase.com https://api.twelvedata.com https://raw.githubusercontent.com; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self'; manifest-src 'self'; worker-src 'self'; connect-src 'self' https://finnhub.io https://api.exchange.coinbase.com https://api.twelvedata.com https://raw.githubusercontent.com; base-uri 'none'; form-action 'none'">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="referrer" content="no-referrer">
 <meta name="format-detection" content="telephone=no">
 <title>Portfolio</title>
 <meta name="description" content="A personal stock and crypto tracker that keeps working offline.">
 <meta name="color-scheme" content="light dark">
-<meta name="theme-color" content="#f4f5f7" media="(prefers-color-scheme: light)">
-<meta name="theme-color" content="#0b0f14" media="(prefers-color-scheme: dark)">
+<meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#080a09" media="(prefers-color-scheme: dark)">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
@@ -42,10 +42,12 @@
 <link rel="apple-touch-startup-image" href="icons/launch/440x956@3-light.png" media="(device-width: 440px) and (device-height: 956px) and (-webkit-device-pixel-ratio: 3) and (orientation: portrait) and (prefers-color-scheme: light)">
 <link rel="apple-touch-startup-image" href="icons/launch/440x956@3-dark.png" media="(device-width: 440px) and (device-height: 956px) and (-webkit-device-pixel-ratio: 3) and (orientation: portrait) and (prefers-color-scheme: dark)">
 <script src="js/theme.js"></script>
+<link rel="preload" href="fonts/dm-sans.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="css/app.css">
 <script type="module" src="js/app.js"></script>
 </head>
 <body>
+<div class="workspace"><div class="primary-pane">
 <header id="bar">
  <h1 id="title">Portfolio</h1>
  <button id="add" type="button" aria-label="Add"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></button>
@@ -54,13 +56,14 @@
 </header>
 <p id="pull" aria-hidden="true" hidden></p>
 <main id="view"></main>
+</div><aside id="pulse" aria-label="Market overview"></aside></div>
 <nav id="tabs" aria-label="Sections"><div>
- <button type="button" data-tab="portfolio"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8h16v11H4zM9 8V5h6v3M4 13h16"/></svg><span>Portfolio</span></button>
- <button type="button" data-tab="watchlist"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 17l6-6 4 4 8-9M16 6h5v5"/></svg><span>Watchlist</span></button>
+ <button type="button" data-tab="portfolio"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 9l9-6 9 6v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2zM9 21v-7h6v7"/></svg><span>Portfolio</span></button>
+ <button type="button" data-tab="watchlist"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20V10m5 10V4m5 16v-7m5 7V7"/></svg><span>Watchlist</span></button>
  <button type="button" data-tab="screener"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="7.5"/><path d="M16 16l5 5M6.5 12.5l3-3 2 2 3-4"/></svg><span>Screener</span></button>
  <button type="button" data-tab="outlook"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 18a8 8 0 0 1 16 0M12 18l4-6M12 5V3M4.5 9 3 8M19.5 9 21 8"/></svg><span>Outlook</span></button>
- <button type="button" data-tab="news"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h13v14H6a2 2 0 0 1-2-2zM17 9h3v8a2 2 0 0 1-2 2M8 9h5M8 13h5"/></svg><span>News</span></button>
- <button type="button" data-tab="settings"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h9M19 7h1M4 17h1M11 17h9M16 4v6M8 14v6"/></svg><span>Settings</span></button>
+ <button type="button" data-tab="news"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 4h14v14a2 2 0 0 0 4 0V8h-4M3 4v14a2 2 0 0 0 2 2h14M7 8h6M7 12h6M7 16h3"/></svg><span>News</span></button>
+ <button type="button" data-tab="settings"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7h9m5 0h4M3 17h4m5 0h9M12 7a2.5 2.5 0 1 0 5 0 2.5 2.5 0 1 0-5 0M7 17a2.5 2.5 0 1 0 5 0 2.5 2.5 0 1 0-5 0"/></svg><span>Settings</span></button>
 </div><i id="tab-thumb" class="thumb"></i></nav>
 <div id="note" role="status" hidden><span></span><button type="button"></button></div>
 <dialog id="sheet" aria-labelledby="sheet-title"></dialog>

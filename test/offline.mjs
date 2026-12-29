@@ -12,9 +12,11 @@ const {chromium} = createRequire(import.meta.url)('playwright');
 
 const root = pathToFileURL(await mkdtemp(join(tmpdir(), 'portfolio-')) + '/'); // a copy, so the update check can change it
 await cp(new URL('../', import.meta.url), root, {recursive: true, filter: path => !/\.git$|node_modules/.test(path)});
-const types = {html: 'text/html', js: 'text/javascript', css: 'text/css', png: 'image/png', webmanifest: 'application/manifest+json'};
+const types = {woff2: 'font/woff2', html: 'text/html', js: 'text/javascript', css: 'text/css', png: 'image/png', webmanifest: 'application/manifest+json'};
 let served = 0, broken = false, lag = 0, lead = 'Bitcoin steadies after a busy week';
+let extraHeadlines = [];
 const HOUR = 3_600_000, edition = () => ({made: new Date().toISOString(), sources: ['Reuters', 'BBC', 'CNBC', 'SEC'], items: [
+  ...extraHeadlines,
   {t: lead, u: 'https://example.com/1', s: 'Reuters', k: 'news', at: Date.now() - HOUR / 4, tags: []},
   {t: 'Stocks edge higher as traders weigh the latest inflation figures', u: 'https://example.com/2', s: 'BBC', k: 'news', at: Date.now() - 2 * HOUR, tags: []},
   {t: 'What the bond market is telling investors about next year', u: 'https://example.com/3', s: 'CNBC', k: 'video', at: Date.now() - 5 * HOUR, tags: []},
@@ -99,6 +101,11 @@ async function checkActivity() {
   await p.getByLabel('Price you paid').fill('400');
   await p.getByLabel('Date you bought').fill(date(100));
   await dialog.locator('.primary').click();
+  assert.match(await p.locator('#view .purchases').innerText(), /\$810.00/);
+  assert.equal(await p.locator('#view .beside').count(), 0);
+  await click('Changes');
+  assert.ok(await p.locator('.columns rect').count());
+  await click('Line');
   await click('Gain history');
   await click('YTD');
   await p.getByText(/^Gain on/).waitFor();
@@ -160,6 +167,12 @@ async function checkScreener() {
   const data = {version: 1, days: dailyDays.slice(-30, -8), spy: [...Array(21).fill(100), 101],
     stocks: [row, {...row, symbol: 'DEF', name: 'Delta', sector: 'Energy', high: 111, volume: .5, eps: null}]};
   dailyFiles[file] = data;
+  const barsFile = 'market/s/ABC.bars.json';
+  dailyFiles[barsFile] = data.days.map((day, i) => [day, row.closes[i], 99, 112, 98]);
+  extraHeadlines = [
+    {t: 'Alpha reportedly in talks to buy a supplier', u: 'https://example.com/a', s: 'Reuters', k: 'news', at: Date.now() - HOUR * 3},
+    {t: 'Alpha denies takeover talks', u: 'https://example.com/b', s: 'BBC', k: 'news', at: Date.now() - HOUR},
+  ];
   const p = await ctx.newPage();
   watch(p);
   await p.goto(url + '#screener=ABC,DEF');
@@ -168,6 +181,10 @@ async function checkScreener() {
   await results.first().waitFor();
   assert.equal(await results.count(), 2);
   assert.match(await results.first().innerText(), /5\/5/);
+  await click('Rumors 1');
+  assert.equal(await results.count(), 1);
+  assert.match(await results.first().innerText(), /Alpha denies/);
+  await click('All stocks');
   await p.locator('.shortcut').first().click();
   assert.equal(await results.count(), 1);
   await click('Reset');
@@ -176,7 +193,24 @@ async function checkScreener() {
   await click('Reset');
   await p.getByRole('searchbox').fill('Alpha');
   await results.first().click();
-  await p.locator('#sheet .beside').waitFor({state: 'attached'});
+  const sheet = p.locator('#sheet');
+  await sheet.locator('.plot').waitFor();
+  assert.equal(await sheet.locator('.beside').count(), 0);
+  await sheet.getByLabel('Compare with S&P 500').check();
+  await sheet.locator('.beside').waitFor({state: 'attached'});
+  await sheet.getByLabel('Compare with S&P 500').uncheck();
+  assert.equal(await sheet.locator('.beside').count(), 0);
+  assert.equal(await sheet.locator('.timeline .story').count(), 2);
+  assert.match(await sheet.locator('.timeline').innerText(), /Earliest rumor/);
+  await click('Candles');
+  assert.match(await sheet.locator('.readout').innerText(), /H \$112.00/);
+  await click('Zoom in');
+  assert.ok(await sheet.locator('.columns rect').count() < 22);
+  await sheet.getByLabel('Pan chart').press('Home');
+  await click('Reset chart zoom');
+  await click('Bars');
+  assert.equal(await sheet.locator('.columns g').count(), 22);
+  await click('Line');
   await p.getByText('5 of 5 checks met').waitFor();
   await click('Add to watchlist');
   await click('Close');
@@ -185,6 +219,11 @@ async function checkScreener() {
   assert.equal(await results.count(), 1);
   await click('Watchlist');
   await p.getByText('$110.00').first().waitFor();
+  await click('News');
+  await click('Rumors');
+  assert.equal(await p.locator('#view .story').count(), 1);
+  await click('Updates');
+  assert.match(await p.locator('#view .story').innerText(), /denies/);
   await click('Screener');
   dailyFiles[file] = {...data, stocks: []};
   await p.locator('#status').click();
@@ -199,6 +238,8 @@ async function checkScreener() {
   assert.deepEqual(await p.evaluate(() => JSON.parse(localStorage['pf:state']).items.map(i => i.symbol)), ['ABC']);
   await ctx.close();
   delete dailyFiles[file];
+  delete dailyFiles[barsFile];
+  extraHeadlines = [];
 }
 await checkScreener();
 
@@ -344,7 +385,11 @@ await page.locator('#sheet .plot .beside').waitFor({state: 'attached'});
 await page.evaluate(() => document.querySelector('#sheet').scrollTo(0, 0));
 await page.waitForTimeout(300);
 await shot('5h-compare');
-await page.locator('#versus').selectOption('');
+await page.getByRole('button', {name: 'Next', exact: true}).click();
+assert.equal(await page.locator('#sheet .beside').count(), 0, 'the comparison must not follow to the next ticker');
+await page.getByRole('button', {name: 'Previous', exact: true}).click();
+assert.equal(await page.locator('#versus').inputValue(), '');
+assert.equal(await page.locator('#sheet .beside').count(), 0);
 await page.locator('#sheet').getByRole('button', {name: '1D'}).click();
 await page.locator('#sheet .plot svg').waitFor();
 await page.locator('#sheet').getByRole('button', {name: '3M'}).click();
@@ -389,7 +434,7 @@ await page.waitForTimeout(400);
 if (process.env.SHOTS) await page.screenshot({path: `${process.env.SHOTS}/5k-portfolio-full.png`, fullPage: true});
 await page.getByRole('button', {name: 'Settings'}).click();
 await page.getByRole('button', {name: 'Dark', exact: true}).click();
-assert.equal(await page.evaluate(() => getComputedStyle(document.body).backgroundColor), 'rgb(11, 15, 20)');
+assert.equal(await page.evaluate(() => getComputedStyle(document.body).backgroundColor), 'rgb(8, 10, 9)');
 await page.getByRole('button', {name: 'Automatic'}).click();
 await page.getByRole('button', {name: 'Watchlist'}).click();
 

@@ -1,13 +1,17 @@
 // One daily file for the entire market. The cache is separate from portfolios
 // and the versioned app shell, so upgrading the app keeps the last good scan.
-import {app, button, dateName, el, online, searchBox, soon, store, wake} from './core.js';
+import {app, button, chips, dateName, el, news, online, searchBox, soon, store, wake} from './core.js';
 import {dailyURL} from './daily.js';
 import {closeOf, lastClosed} from './market.js';
 import {getJSON} from './providers.js';
 import {idOf} from './store.js';
 import {DAY, matches, readScan} from './signals.js';
-import {percent, price, rough, tone} from './math.js';
+import {percent, price, rough, tone, when} from './math.js';
 import {lineChart, sparkline} from './chart.js';
+import {companyIndex, coverage, phase} from './events.js';
+import {ago, headlines, outletOf} from './news.js';
+import {eventBadge, timeline} from './stories.js';
+import {loadRanges} from './history.js';
 import {openSheet} from './sheet.js';
 
 const url = dailyURL(location) + 's/_screen.json';
@@ -59,6 +63,8 @@ function explainScan() {
   const section = (title, text) => el('div', {}, el('h3', {}, title), el('p', {}, text));
   openSheet('How it works', el('div', {class: 'stack method'},
     section('Daily closes', 'US-listed stocks with sector data and 200 complete sessions aligned with SPY. The scan updates with the daily feed, which can lag by a trading day or more. Live keys only affect individual quotes.'),
+    section('Rumors & news', 'The last seven days of available headlines are matched to company names, tags and tickers from your selected sources. Rumors include speculation and reports of negotiations. The wording can be misleading, and a mention can be incidental. Check the linked sources.'),
+    section('Ranking', 'Newest uses publication time. Most outlets counts distinct publishers in the selected category. Several outlets may repeat one report. Neither affects the five price checks. Updates on the same stock can refer to different events.'),
     section('Compare a shortlist', 'Enter multiple tickers separated by commas. Choose My watchlist under All sectors to limit the results to stocks you follow.'),
     section('Five checks', 'Each match counts once. Ties favor higher average dollars traded over 20 sessions. The count describes past price action. It gives no probability of future gains.'),
     el('ul', {}, [
@@ -77,9 +83,47 @@ function check(passed, name, detail) {
   return el('li', {}, el('b', {}, name), el('b', {class: passed ? 'up' : 'flat'}, passed ? 'Met' : 'Missed'), el('p', {class: 'fine'}, detail));
 }
 
+// Use the last published close strictly before the first rumor, including
+// for headlines after hours. No reaction can be measured without a later close.
+function reports(data, r) {
+  const group = byStock.get(r.symbol);
+  if (!group) return null;
+  const first = group.rumors.at(-1);
+  let context;
+  if (first) {
+    const i = data.days.findLastIndex(day => closeOf(day) < first.at);
+    context = el('p', {class: 'reaction'}, i === data.days.length - 1 ? 'No later close in this scan yet.'
+      : i < 0 ? 'No earlier close in this scan.'
+      : [gain(r.close / r.closes[i] - 1), ' since the preceding close on ', dateName(data.days[i]), '. Other events can affect price.']);
+  }
+  return timeline(group.all, context);
+}
+
 function openResult(data, list, index, side = 0) {
   const r = list[index], c = r.checks, id = idOf('stock', r.symbol);
-  const actions = el('div', {class: 'stack'});
+  const chart = el('div', {class: 'result-chart'}), compare = el('input', {type: 'checkbox', onchange: drawChart});
+  function drawChart() {
+    if (chart.childNodes.length && !chart.isConnected) return;
+    const ranges = new Map((loadRanges(r.symbol, drawChart) ?? []).map(p => [p[0], p]));
+    const series = points(data, r.closes).map(p => {
+      const bar = ranges.get(p[0]);
+      return bar && bar[1] === p[1] ? bar : p;
+    });
+    chart.replaceChildren(lineChart(series, {label: r.symbol + ' over 21 sessions', format: price, short: rough,
+      other: compare.checked && {name: 'SPY', points: points(data, data.spy)}, level: {name: 'Prior high', value: r.high},
+      splits: store.facts[id]?.splits}));
+  }
+  drawChart();
+  const actions = el('div', {class: 'stack'}), articles = el('div');
+  let last;
+  function drawNews() {
+    if (last === byStock) return;
+    last = byStock;
+    const content = reports(data, r);
+    articles.hidden = !content;
+    articles.replaceChildren(...(content ? [content] : []));
+  }
+  drawNews();
   function drawActions() {
     actions.replaceChildren(store.find(id)
       ? button('Open stock on watchlist', () => app.openItem(id), 'secondary')
@@ -106,9 +150,8 @@ function openResult(data, list, index, side = 0) {
   openSheet(r.symbol, el('div', {class: 'stack scan-detail'},
     el('div', {}, el('b', {}, r.name), el('p', {class: 'fine'}, `${r.sector} · ${dateName(data.at)} close`)),
     el('div', {class: 'line'}, el('b', {class: 'sum small'}, price(r.close)), el('span', {}, gain(r.day), ' day')),
-    lineChart(points(data, r.closes), {label: r.symbol + ' over 21 sessions', format: price, short: rough,
-      other: {name: 'SPY', points: points(data, data.spy)}, level: {name: 'Prior high', value: r.high}}),
-    actions,
+    chart, el('label', {class: 'toggle compare'}, 'Compare with S&P 500', compare),
+    actions, articles,
     el('div', {class: warnings.length ? 'notice' : 'answer'},
       el('b', {}, `${swing(r)} volatility · ${r.swing.toFixed(2)}% daily`),
       el('p', {}, warnings.join(' ') || 'Past price stability can change. A strong score still carries downside risk.')),
@@ -123,7 +166,7 @@ function openResult(data, list, index, side = 0) {
     el('dl', {class: 'facts'}, metric('EPS growth, year over year', r.eps ? gain(r.growth / 100) : 'Unavailable'),
       metric('Possible rebound', r.reversal ? 'Yes' : 'No')),
     el('p', {class: 'fine'}, r.eps ? `Trailing earnings per share through ${dateName(r.eps[0] * DAY)}. ` : '', 'The checks describe historical data and cannot predict returns.')),
-  {step, side});
+  {step, side, redraw: drawNews});
 }
 
 const filters = [
@@ -138,7 +181,33 @@ const query = searchBox('Search names or tickers, e.g. V, DIS', resetPage);
 const signal = select('Signal', filters), group = select('Sector or watchlist', []), order = select('Rank by', sorts);
 const filtersBox = el('div', {class: 'scan-filters'}, signal, group);
 const pageSize = 25;
+let mode = 'stocks', byStock = new Map(), indexNews, lastNews, lastOutlets, minute;
+const newsSorts = [['newest', 'Newest'], ['sources', 'Most outlets']];
+function chooseMode(value) {
+  mode = value;
+  order.replaceChildren(...(mode === 'stocks' ? sorts : [...newsSorts, ...sorts]).map(option));
+}
+const sourceCount = list => new Set(list.map(n => outletOf(n.s) === 'other' ? n.s.toLowerCase() : outletOf(n.s))).size;
+const inMode = group => mode === 'rumors' ? group.rumors : group.all;
+function about(r) {
+  const group = byStock.get(r.symbol);
+  if (!group || (mode === 'stocks' && !group.rumors.length)) return null;
+  const list = mode === 'stocks' ? group.rumors : inMode(group), n = list[0], count = sourceCount(list);
+  const update = group.updates[0];
+  const later = mode !== 'all' && update?.at > n.at;
+  return el('span', {class: 'scan-news'},
+    el('span', {class: 'byline'}, eventBadge(phase(n.t)), n.s, ' · ', ago(n.at), count > 1 ? ` · ${count} outlets` : null),
+    el('span', {class: 'headline'}, n.t),
+    later ? el('span', {class: 'follow-up'}, eventBadge(phase(update.t)), 'Later headline · ', update.t) : null);
+}
+function feedStatus() {
+  if (!store.news?.made) return online() ? news.failed ? 'Headlines unavailable. Tap the status above to retry.' : 'Loading headlines…' : 'No offline headlines saved.';
+  return `${!online() ? 'Offline · ' : news.failed ? 'Refresh failed · ' : ''}Gathered ${when(store.news.made)} · 7 days of coverage. ` +
+    (mode === 'rumors' ? 'Unverified mentions. Check each timeline for updates.' : 'Headlines can be delayed. Verify details at the source.');
+}
+
 export function readScanLink() {
+  if (location.hash === '#screener-rumors') { chooseMode('rumors'); return true; }
   const link = location.hash.match(/^#screener(?:=([a-z.,]{1,200}))?$/i);
   if (!link) return false;
   query.firstChild.value = link[1]?.toUpperCase() ?? '';
@@ -149,7 +218,7 @@ let limit = pageSize, lastData, view, previous;
 function resetPage() { limit = pageSize; app.render(); }
 function clear() {
   query.firstChild.value = signal.value = group.value = '';
-  order.value = 'score';
+  chooseMode('stocks');
   resetPage();
 }
 
@@ -168,6 +237,7 @@ function row(data, list, index, watched) {
     el('span', {class: 'scan-foot'},
       el('span', {class: 'score'}, el('span', {'aria-hidden': 'true'}, Array.from({length: 5}, (_, i) => el('i', {class: i < r.score ? 'met' : null}))), `${r.score}/5`),
       el('span', {}, note), r.swing >= 3 ? el('b', {class: 'caution'}, 'High volatility') : null),
+    about(r),
   ], () => openResult(data, list, index), 'scan-row'));
 }
 
@@ -204,16 +274,36 @@ export function screenerView() {
     group.value = before === 'mine' || sectors.includes(before) ? before : '';
     previous = null;
     lastData = scan;
+    indexNews = companyIndex(scan.stocks);
+    lastNews = null;
+  }
+  const clock = Math.floor(Date.now() / 60_000);
+  if (store.news !== lastNews || store.state.outlets !== lastOutlets || minute !== clock) {
+    byStock = coverage(indexNews, headlines(store));
+    lastNews = store.news;
+    lastOutlets = store.state.outlets;
+    minute = clock;
+    previous = null;
   }
   const watched = new Set(store.state.items.filter(i => i.type === 'stock').map(i => i.symbol));
   const mine = group.value === 'mine';
   const options = {query: query.firstChild.value, signal: signal.value, sector: mine ? '' : group.value, sort: order.value, watched: mine ? watched : null};
-  const state = JSON.stringify([options, mine, [...watched], limit, failed]);
+  const state = JSON.stringify([options, mine, [...watched], limit, failed, mode, online(), news.failed]);
   if (previous === state) return view;
   previous = state;
-  const list = matches(scan.stocks, options);
+  let list = matches(scan.stocks, options);
+  const covered = list.filter(r => byStock.has(r.symbol));
+  const rumors = covered.filter(r => byStock.get(r.symbol).rumors.length);
+  if (mode !== 'stocks') {
+    list = mode === 'rumors' ? rumors : covered;
+    const stories = r => inMode(byStock.get(r.symbol));
+    if (options.sort === 'newest' || options.sort === 'sources') {
+      list.sort((a, b) => (options.sort === 'sources' && sourceCount(stories(b)) - sourceCount(stories(a))) || stories(b)[0].at - stories(a)[0].at);
+    }
+  }
   const active = options.query || options.signal || group.value || order.value !== 'score';
-  view = [summary(scan),
+  view = [chips('Screen', [['stocks', 'All stocks'], ['rumors', `Rumors ${rumors.length}`], ['all', `News ${covered.length}`]], mode, value => { chooseMode(value); resetPage(); }),
+    mode === 'stocks' ? summary(scan) : el('p', {class: 'fine feed-status'}, feedStatus()),
     failed ? el('p', {class: 'notice'}, 'Refresh failed. Showing the last saved scan.') : null,
     query, filtersBox,
     el('div', {class: 'line scan-order'}, el('span', {class: 'fine', role: 'status'}, `${list.length.toLocaleString()} ${list.length === 1 ? 'stock' : 'stocks'}`),
@@ -222,7 +312,7 @@ export function screenerView() {
     list.length ? el('ul', {class: 'list scan-list'},
       el('li', {class: 'scan-head'}, el('span', {}, 'Stock · checks met'), el('span', {}, order.value === 'day' ? 'Close · 1 day' : 'Close · 21 days')),
       list.slice(0, limit).map((r, i) => row(scan, list, i, watched.has(r.symbol))))
-      : el('p', {class: 'fine'}, mine ? 'No watched stocks match. The scan needs 200 trading sessions and excludes ETFs and crypto.' : 'No matching stocks. Try another symbol or reset the filters.'),
+      : el('p', {class: 'fine'}, mode !== 'stocks' ? 'No matching headlines. Try another filter or check News for coverage beyond this stock universe.' : mine ? 'No watched stocks match. The scan needs 200 trading sessions and excludes ETFs and crypto.' : 'No matching stocks. Try another symbol or reset the filters.'),
     list.length > limit ? button('Show more', () => { limit += pageSize; app.render(); }) : null,
     el('p', {class: 'fine'}, 'Daily prices may be delayed. Matches describe past market activity. They do not predict a rise.')];
   return view;

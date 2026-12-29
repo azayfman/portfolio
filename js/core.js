@@ -112,7 +112,7 @@ export function rangedChart(ranges, draw, redraw) {
   const all = [...ranges, ...Object.keys(RANGES)], range = all.includes(store.state.range) ? store.state.range : '1W';
   return el('div', {class: 'chart-box'}, draw(range), chips('Chart range', all.map(r => [r, r]), range, r => { store.set({range: r}); drawCharts(); redraw(); }));
 }
-export const priceLine = (points, range, options) => lineChart(inRange(points, range), {onIdle: soon, ...options});
+export const priceLine = (points, range, options) => lineChart(inRange(points, range), {onIdle: soon, history: points, range, ...options});
 
 // One line that leads to the setting it is about.
 export const nudge = (title, text, place) => el('button', {type: 'button', class: 'nudge', onclick: () => app.go('settings', place)},
@@ -133,5 +133,5 @@ export function chartGap(items) {
 export function searchBox(label, onChange) {
   const input = el('input', {type: 'search', placeholder: label, 'aria-label': label, autocomplete: 'off', autocorrect: 'off', spellcheck: 'false', enterkeyhint: 'search', oninput: onChange});
   input.addEventListener('keydown', e => { if (e.key === 'Enter') input.blur(); });
-  return el('div', {class: 'search'}, input);
+  return el('div', {class: 'search'}, input, icon('M17 17l4 4M18.5 10.5a8 8 0 1 1-16 0 8 8 0 1 1 16 0'));
 }

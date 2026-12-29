@@ -5,9 +5,15 @@ import {createRequire} from 'node:module';
 const {chromium} = createRequire(import.meta.url)('playwright');
 
 const SIZES = [[375, 667, 2], [414, 896, 2], [375, 812, 3], [390, 844, 3], [393, 852, 3], [402, 874, 3], [414, 896, 3], [420, 912, 3], [428, 926, 3], [430, 932, 3], [440, 956, 3]];
-const GROUND = {light: '#f4f5f7', dark: '#0b0f14'}, root = new URL('../', import.meta.url), icon = await readFile(new URL('icons/icon.svg', root), 'utf8');
+const GROUND = {light: '#ffffff', dark: '#080a09'}, root = new URL('../', import.meta.url), icon = await readFile(new URL('icons/icon.svg', root), 'utf8');
 await mkdir(new URL('icons/launch/', root), {recursive: true});
 const browser = await chromium.launch(), lines = [];
+for (const [size, name] of [[180, 'apple-touch-icon'], [192, 'icon-192'], [512, 'icon-512']]) {
+  const page = await browser.newPage({viewport: {width: size, height: size}});
+  await page.setContent(`<body style="margin:0">${icon}</body>`);
+  await page.screenshot({path: new URL(`icons/${name}.png`, root).pathname});
+  await page.close();
+}
 for (const [w, h, dpr] of SIZES) {
   const page = await browser.newPage({viewport: {width: w, height: h}, deviceScaleFactor: dpr});
   for (const [look, ground] of Object.entries(GROUND)) {

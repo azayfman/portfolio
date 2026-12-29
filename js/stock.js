@@ -3,15 +3,17 @@ import {$, ICONS, el, app, button, chartGap, count, icon, dateName, dayName, lis
 import {MARKET, cleanAmount, cleanSymbol, idOf} from './store.js';
 import {closeSheet, field, openSheet} from './sheet.js';
 import {getLong, getToday, listCoins, matchCoins, nextReport, searchOpen, searchStocks} from './providers.js';
-import {KINDS, looksSplit, settle, today, cleanTrades} from './trades.js';
+import {KINDS, looksSplit, splitLabel, settle, today, cleanTrades} from './trades.js';
 import {join} from './daily.js';
 import {drawCharts, glow} from './motion.js';
+import {withHistory} from './bars.js';
+import {loadRanges} from './history.js';
 import {lineChart} from './chart.js';
 import {change, gainText, isHeld, large, money, percent, position, price, rough, tone, totals, when} from './math.js';
 import {headlines} from './news.js';
 import {outlookSection} from './forecast.js';
-import {story} from './stories.js';
-import {removeSymbol, rowNote} from './portfolio.js';
+import {timeline} from './stories.js';
+import {purchaseFacts, removeSymbol, rowNote} from './portfolio.js';
 
 const DAY = 86_400_000;
 const fact = (name, value) => value === null || value === undefined ? null : el('div', {}, el('dt', {}, name), el('dd', {}, value));
@@ -37,11 +39,12 @@ async function loadLong(item, redraw) {
   redraw();
 }
 
-let versus = ''; // what the chart is compared with, while the app is open
-function chartFor(item, redraw) {
-  const label = `Past price of ${item.symbol}`, format = price, points = past(item);
+function chartFor(item, redraw, compare) {
+  const label = `Past price of ${item.symbol}`, format = price, prices = past(item);
+  const points = item.type === 'stock' && prices && store.state.range !== '1D'
+    ? withHistory(prices, loadRanges(item.symbol, redraw)) : prices;
   const others = [...new Map([MARKET.stock, ...store.state.items].filter(i => i.id !== item.id && past(i)).map(i => [i.id, i])).values()];
-  const other = others.find(i => i.id === versus), level = item.cost ? {name: 'Your average cost', value: item.cost} : null;
+  const other = others.find(i => i.id === compare.id), level = item.cost ? {name: 'Your average cost', value: item.cost} : null;
   const box = rangedChart(['1D'], range => {
     if (range === '1D') {
       const d = daily.get(item.id);
@@ -55,14 +58,14 @@ function chartFor(item, redraw) {
     if (!points) return el('p', {class: 'fine gap'}, sync.problems[item.id] === 'unknown' ? '' : chartGap([item]));
     const older = item.type === 'crypto' && (range === '5Y' || range === 'All') && !store.history[item.id]?.long;
     if (older) loadLong(item, redraw);
-    return [priceLine(points, range, {format, short: rough, label, level: store.state.hidden ? null : level, other: other && {name: other === MARKET.stock || other.symbol === 'SPY' ? 'S&P 500' : other.symbol, points: past(other)}, onIdle: redraw}),
+    return [priceLine(points, range, {format, short: rough, label, splits: store.facts[item.id]?.splits, level: store.state.hidden ? null : level, other: other && {name: other === MARKET.stock || other.symbol === 'SPY' ? 'S&P 500' : other.symbol, points: past(other)}, onIdle: redraw}),
       older && failedLong.has(item.id) ? button('Retry older prices', () => { failedLong.delete(item.id); redraw(); }, 'quiet')
         : older ? el('p', {class: 'fine'}, online() ? 'Loading older prices.' : 'Older prices need a connection.') : null];
   }, redraw);
   if (points && others.length && store.state.range !== '1D') {
-    const pick = el('select', {id: 'versus', onchange: () => { versus = pick.value; redraw(true); }}, el('option', {value: ''}, 'Nothing'),
-      others.map(i => el('option', {value: i.id, selected: i.id === versus}, i.symbol === 'SPY' ? 'S&P 500 (SPY)' : i.symbol)));
-    box.append(el('div', {class: 'line'}, el('label', {for: 'versus'}, 'Compare with'), pick));
+    const pick = el('select', {id: 'versus', onchange: () => { compare.id = pick.value; redraw(true); }}, el('option', {value: ''}, 'Nothing'),
+      others.map(i => el('option', {value: i.id, selected: i.id === compare.id}, i.symbol === 'SPY' ? 'S&P 500 (SPY)' : i.symbol)));
+    box.append(el('div', {class: 'line compare'}, el('label', {for: 'versus'}, 'Compare with'), pick));
   }
   return box;
 }
@@ -91,6 +94,7 @@ function figures(item, q, points, redraw) {
     q && f?.earned ? fact('Price to earnings', f.earned > 0 ? (q.price / f.earned).toFixed(1) : 'Losing money') : null,
     q && paid ? fact('Dividends, past year', `${price(paid)} a share (${percent(paid, q.price).slice(1)})`) : null,
     crypto ? null : fact('Next earnings', nextEarnings(item, f, redraw)),
+    f?.splits?.length ? fact('Latest split', splitLabel(f.splits.at(-1)[1]) + ' · ' + dateName(f.splits.at(-1)[0])) : null,
     f?.sector ? fact('Sector', f.sector) : null, f?.industry ? fact('Industry', f.industry.replace(/-/g, ', ')) : null),
   q ? el('p', {class: 'fine'}, q.closing ? `Closing price from ${dayName(q.at)}` : `Price as of ${when(q.at)}`) : null];
 }
@@ -156,9 +160,11 @@ function ownSection(item, redraw) {
     p && p.gain !== null ? fact('Gain so far', colored(p.gain, gainText(p.gain, p.paid, hidden))) : null,
     s.sales ? fact('Realized gain', s.missingSales ? 'Incomplete' : colored(s.realized, own(change(s.realized)))) : null,
     s.dividends ? fact(item.trades.some(t => t.k === 'dividend') ? 'Dividends' : 'Dividends, before tax', own(money(s.dividends))) : null));
+  const paid = purchaseFacts([item]);
+  if (paid) box.append(paid);
   const split = looksSplit(q, store.history[item.id]?.points);
   if (held && split) box.append(el('p', {class: 'notice'}, `This looks like a ${split} split. Your amount will adjust once the daily prices confirm it, usually within two days. Until then the value and gain here are wrong.`));
-  for (const [day, ratio] of s.splits) box.append(el('p', {class: 'fine'}, `Adjusted for the ${ratio >= 1 ? `${+ratio.toFixed(3)}-for-1` : `1-for-${+(1 / ratio).toFixed(3)}`} split on ${dateName(day)}.`));
+  for (const [day, ratio] of s.splits) box.append(el('p', {class: 'split-note'}, `Adjusted for the ${splitLabel(ratio)} split on ${dateName(day)}.`));
   if (item.trades.some(t => t.open)) box.append(el('p', {class: 'fine'}, 'Add the date you bought to count splits and dividends from then, and to compare with the S&P 500.'));
   if (hidden) { box.append(button('Show amounts', () => { store.set({hidden: false}); redraw(); })); return box; }
   const history = el('details', {}, el('summary', {}, `Buys and sales (${item.trades.length})`)), rows = el('div', {class: 'inside plain'});
@@ -206,13 +212,14 @@ function tidySection(item, redraw) {
 
 export function openItem(id, side = 0) {
   drawCharts();
-  const first = store.find(id), crypto = first.type === 'crypto', about = headlines(store, 'all', first).slice(0, 3), f = store.facts[id];
+  const compare = {id: ''}; // comparisons belong to this opening of this stock
+  const first = store.find(id), crypto = first.type === 'crypto', about = el('div'), f = store.facts[id];
   const top = el('div'), chart = el('div', {class: 'past'}), mine = el('div'), numbers = el('section', {class: 'part'}), view = el('div');
-  let shown = null, trades = null;
+  let shown = null, trades = null, lastNews;
   function drawChart() {
     const item = store.find(id);
     if (!item || (chart.childNodes.length && !chart.isConnected)) return;
-    chart.replaceChildren(chartFor(item, drawChart));
+    chart.replaceChildren(chartFor(item, drawChart, compare));
   }
   function drawNumbers() {
     const item = store.find(id);
@@ -221,6 +228,11 @@ export function openItem(id, side = 0) {
   function draw() {
     const item = store.find(id);
     if (!item || chart.querySelector('[data-busy]') || document.activeElement === $('versus') && chart.contains($('versus'))) return;
+    if (lastNews !== store.news) {
+      lastNews = store.news;
+      const stories = timeline(headlines(store, 'all', {...item, name: store.nameOf(item)}));
+      about.replaceChildren(...(stories ? [stories] : []));
+    }
     const q = store.quotes[id], now = JSON.stringify([q, store.history[id]?.points.length, store.history[id]?.points.at(-1), sync.problems[id], backfill.problem, sync.status === 'offline', store.state.hidden, store.facts[id]?.revision, item.cost]);
     if (now !== shown) {
       const fresh = shown === null;
@@ -245,7 +257,7 @@ export function openItem(id, side = 0) {
   openSheet(first.symbol, [store.nameOf(first) ? el('p', {class: 'fine'}, store.nameOf(first)) : null, top, chart, mine, numbers,
     f?.about ? el('details', {class: 'about'}, el('summary', {}, `About ${store.nameOf(first) ?? first.symbol}`), el('p', {}, f.about)) : null,
     view,
-    about.length ? el('section', {class: 'part news'}, el('h3', {}, 'In the news'), el('ul', {}, about.map(n => story(n)))) : null,
+    about,
     tidySection(first, draw),
     el('button', {type: 'button', class: 'danger', onclick: () => {
       const undo = removeSymbol(store.find(id));

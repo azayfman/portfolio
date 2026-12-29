@@ -10,8 +10,14 @@ export function dailyURL({hostname, pathname}) {
 }
 
 // Day numbers are stored as steps from the one before, which keeps them short.
-export const unpack = ({d, p}) => { let day = 0; return d.map((step, i) => [(day += step) * DAY, p[i]]); };
-export const pack = points => { let day = 0; return {d: points.map(([t]) => { const n = Math.round(t / DAY), step = n - day; day = n; return step; }), p: points.map(x => x[1])}; };
+export const unpack = ({d, p, b}) => { let day = 0; return d.map((step, i) => [(day += step) * DAY, p[i], ...(b?.[i] ?? [])]); };
+export function pack(points) {
+  let day = 0;
+  const d = points.map(([t]) => { const n = Math.round(t / DAY), step = n - day; day = n; return step; });
+  const file = {d, p: points.map(x => x[1])};
+  if (points.some(x => x.length >= 5)) file.b = points.map(x => x.length >= 5 ? x.slice(2, 5) : null);
+  return file;
+}
 
 export function readDaily(f) {
   const points = unpack(f), last = points.at(-1), [open, high, low] = f.q ?? [];
