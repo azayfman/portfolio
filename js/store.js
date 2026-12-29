@@ -35,6 +35,7 @@ export function cleanAmount(raw, comma = commaDecimals) {
   if (mark > dot && dot >= 0) s = s.replaceAll('.', '').replace(',', '.'); // 1.234,56
   else if (dot < 0 && s.split(',').length === 2 && (comma || !/^[1-9]\d{0,2},\d{3}$/.test(s))) s = s.replace(',', '.');
   else if (/^\d{1,3}(,\d{3})*(\.\d*)?$/.test(s)) s = s.replaceAll(',', '');
+  if (!/^(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?$/i.test(s)) return undefined;
   const n = Number(s);
   return Number.isFinite(n) && n >= 0 ? n : undefined;
 }
@@ -47,6 +48,8 @@ function work(item, facts) {
 }
 // An amount given without a date. Splits and dividends count from the day it was entered.
 const openAmount = (shares, cost, day = today()) => shares ? [{k: 'buy', d: day, n: shares, p: cost ?? null, open: true}] : [];
+
+const purchase = (shares, cost, day) => day != null && shares ? cleanTrades([{k: 'buy', d: day, n: shares, p: cost ?? null}]) : openAmount(shares, cost);
 
 function defaults() {
   return {v: VERSION, items: STARTERS.map(s => makeItem(...s)), key: '', chartKey: '', tab: 'watchlist', sort: 'added', holdSort: 'value', split: 'company', group: '', range: '1Y', horizon: 2, oddsSort: 'added', newsKind: 'all', free: false, outlets: {}, saved: [], cash: null, theme: 'auto', hidden: false, syncedAt: null, backedUp: null, changed: 0};
@@ -90,7 +93,14 @@ export function readBackup(text) {
   const items = raw?.app === 'portfolio' && raw.v <= VERSION ? cleanItems(raw.items, today(Date.parse(raw.saved) || Date.now())) : null;
   if (!items) return null;
   const base = defaults(), settings = {};
-  for (const k of CHOICES) if (raw.settings && (k === 'cash' ? cleanAmount(raw.settings.cash) !== undefined : typeof raw.settings[k] === typeof base[k] && Array.isArray(raw.settings[k]) === Array.isArray(base[k]))) settings[k] = raw.settings[k];
+  for (const k of CHOICES) {
+    if (!raw.settings || !Object.hasOwn(raw.settings, k)) continue;
+    const value = raw.settings[k];
+    if (k === 'cash') {
+      const cash = cleanAmount(value);
+      if (cash !== undefined) settings.cash = cash;
+    } else if (value !== null && typeof value === typeof base[k] && Array.isArray(value) === Array.isArray(base[k])) settings[k] = value;
+  }
   return {items, settings};
 }
 
@@ -109,9 +119,11 @@ export function createStore(storage) {
       return null;
     }
   }
+  const failed = new Set();
   function write(key, value) {
-    try { storage.setItem(key, JSON.stringify(value)); store.saveFailed = false; }
-    catch { store.saveFailed = true; }
+    try { storage.setItem(key, JSON.stringify(value)); failed.delete(key); }
+    catch { failed.add(key); }
+    store.saveFailed = failed.size > 0;
   }
   // Prices are kept packed, because the space on the device is shared and small.
   function readHistory() {
@@ -137,7 +149,12 @@ export function createStore(storage) {
     // The user's own list changed, which is what a backup is for.
     setItems(items) { store.set({items, changed: store.state.changed + 1}); },
     add(type, symbol, {name, shares, cost, day} = {}) {
-      const item = makeItem(type, symbol, name, {trades: day && shares ? cleanTrades([{k: 'buy', d: day, n: shares, p: cost ?? null}]) : openAmount(shares, cost)});
+      const existing = store.find(idOf(type, symbol));
+      if (existing) {
+        if (shares) store.edit(existing.id, {trades: cleanTrades([...existing.trades, ...purchase(shares, cost, day)])});
+        return store.find(existing.id);
+      }
+      const item = work(makeItem(type, symbol, name, {trades: purchase(shares, cost, day)}), store.facts[idOf(type, symbol)]);
       store.setItems([...store.state.items, item]);
       return item;
     },
@@ -157,7 +174,7 @@ export function createStore(storage) {
         if (store.find(id)) return;
         store.setItems([...store.state.items.slice(0, at), item, ...store.state.items.slice(at)]);
         if (quote) store.saveQuote(id, quote);
-        if (facts) store.facts[id] = facts;
+        if (facts) { store.facts[id] = facts; write(FACTS, store.facts); }
         if (past) store.saveHistory(id, past.points, past.fetchedAt, past.long);
       };
     },
@@ -171,9 +188,12 @@ export function createStore(storage) {
       writeHistory();
     },
     saveQuote(id, quote) {
-      if (!store.find(id)) return; // removed while its price was loading
+      const old = store.quotes[id];
+      if (!store.find(id) || !(quote.price > 0) || !Number.isFinite(quote.price)) return false;
+      if (old?.at && (!Number.isFinite(quote.at) || quote.at < old.at || (quote.at === old.at && quote.closing && !old.closing))) return false;
       store.quotes[id] = quote;
       write(QUOTES, store.quotes);
+      return true;
     },
     saveHistory(id, points, fetchedAt, long = store.history[id]?.long) {
       if (!store.needsHistory(id)) return;
@@ -183,7 +203,9 @@ export function createStore(storage) {
     // One daily file. A live price that is newer than its close is kept.
     saveDaily(id, got, revision, now) {
       if (!store.needsHistory(id)) return;
-      store.facts[id] = {...got?.facts, revision};
+      // A missing file must not undo a split, even after restarting offline.
+      if (got && store.facts[id]?.closeAt > got.quote.at) return;
+      store.facts[id] = got ? {...got.facts, closeAt: got.quote.at, revision} : {...store.facts[id], revision};
       write(FACTS, store.facts);
       if (!got) return;
       // New splits and dividends change what is held.
@@ -191,7 +213,7 @@ export function createStore(storage) {
       const old = store.history[id], last = got.points.at(-1)[0];
       store.history[id] = {points: join(got.points, (old?.points ?? []).filter(p => p[0] > last)), fetchedAt: old?.fetchedAt ?? 0, long: true};
       writeHistory();
-      if (!((store.quotes[id]?.at ?? 0) >= got.quote.at) || store.quotes[id].closing) store.saveQuote(id, {...got.quote, fetchedAt: now});
+      store.saveQuote(id, {...got.quote, fetchedAt: now});
     },
     saveIndex(symbols, fetchedAt) { if (Array.isArray(symbols) && symbols.length) { store.index = {symbols, fetchedAt}; write(INDEX, store.index); } },
     nameOf: item => item.name && item.name !== item.name.toUpperCase() ? item.name : store.facts[item.id]?.name ?? store.index?.symbols.find(([s]) => item.type === 'stock' && s === item.symbol)?.[1] ?? item.name,

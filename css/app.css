@@ -297,3 +297,15 @@ input::-webkit-date-and-time-value { text-align: left; }
 @media (min-width: 700px) { #sheet { margin: auto; border-radius: 24px; } .sheet-top::before { display: none; } }
 
 @media (prefers-reduced-motion: reduce) { *, ::before, ::after, ::backdrop { animation: none !important; transition: none !important; } }
+
+/* Portfolio activity */
+.returns .facts { align-items: start; }
+.returns .facts:empty { display: none; }
+.activity .filters { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 8rem), 1fr)); gap: 8px; }
+.activity select { padding-inline: 9px; appearance: auto; min-width: 0; margin: 0; text-overflow: ellipsis; }
+.activity .chips button { padding-inline: 9px; }
+.activity .facts { background: var(--ground); border-radius: 16px; padding: 14px; margin: 0; }
+.activity li + li { border-top: 1px solid var(--line); }
+.activity .trade { padding-block: 10px; }
+.activity .trade > span:last-child { text-align: right; color: var(--ink); }
+.trade span, .facts dd, .sum { overflow-wrap: anywhere; }

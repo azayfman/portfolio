@@ -15,6 +15,9 @@ export const pack = points => { let day = 0; return {d: points.map(([t]) => { co
 
 export function readDaily(f) {
   const points = unpack(f), last = points.at(-1), [open, high, low] = f.q ?? [];
+  if (!last || points.some(([d, price], i) => !Number.isFinite(d) || !(price > 0) || !Number.isFinite(price) || (i && d <= points[i - 1][0]))) {
+    throw new Error('Invalid daily prices');
+  }
   const days = list => (list ?? []).map(([day, n]) => [day * DAY, n]);
   return {
     points,

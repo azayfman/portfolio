@@ -56,9 +56,9 @@ export function createSync({store, getQuote, isOnline, isVisible, onChange, onLi
         try {
           const quote = await getQuote(item, {key, signal: mine.signal});
           if (run !== mine) return;
-          reached = saved = true;
+          reached = true;
           delete sync.problems[item.id];
-          store.saveQuote(item.id, {...quote, fetchedAt: now()});
+          if (store.saveQuote(item.id, {...quote, fetchedAt: now()})) saved = true;
         } catch (error) {
           if (run !== mine) return;
           const kind = error?.kind ?? 'network';

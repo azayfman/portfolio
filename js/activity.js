@@ -1,0 +1,78 @@
+// One view of activity across holdings, including positions sold in full.
+import {app, button, chips, count, dateName, el, own, store} from './core.js';
+import {change, money, price, tone} from './math.js';
+import {activity, activityCSV, activityTotals, KINDS} from './trades.js';
+import {openSheet} from './sheet.js';
+
+const yearOf = t => t.open ? 'undated' : String(new Date(t.d).getUTCFullYear());
+
+function summary(rows) {
+  const totals = activityTotals(rows);
+  const labels = {buy: 'Purchases', sell: 'Sale proceeds', profit: 'Realized gain', dividend: 'Dividends'};
+  return el('dl', {class: 'facts'}, Object.entries(labels).map(([k, label]) => {
+    const n = totals[k];
+    if (n === undefined) return null;
+    const profit = k === 'profit' && n !== null;
+    return el('div', {}, el('dt', {}, label), el('dd', {class: profit ? tone(n) : null},
+      n === null ? 'Missing price' : own(profit ? change(n) : money(n))));
+  }));
+}
+
+function entry(t) {
+  const title = t.open ? 'Opening balance' : t.automatic ? 'Est. dividend' : KINDS[t.k];
+  const detail = t.k !== 'dividend' && !store.state.hidden
+    ? el('small', {}, count(t.n, t), t.p === null ? '' : ` at ${price(t.p)}`) : null;
+  return el('li', {}, button([
+    el('span', {}, el('b', {}, `${t.symbol} · ${title}`), el('small', {}, t.open ? 'No purchase date' : dateName(t.d)), detail),
+    el('span', {}, el('b', {}, t.amount === null ? 'No price' : own(money(t.amount))),
+      t.k === 'sell' ? el('small', {}, t.profit === null ? 'Gain unknown' : el('span', {class: tone(t.profit)}, own(change(t.profit)), t.profit < 0 ? ' loss' : ' gain')) : null),
+  ], () => app.openItem(t.id), 'trade'));
+}
+
+function download(rows) {
+  const url = URL.createObjectURL(new Blob([activityCSV(rows)], {type: 'text/csv;charset=utf-8'}));
+  el('a', {href: url, download: `portfolio-activity-${new Date().toISOString().slice(0, 10)}.csv`}).click();
+  setTimeout(() => URL.revokeObjectURL(url), 60_000);
+}
+
+export function openActivity() {
+  const box = el('div', {class: 'stack activity'});
+  let kind = '', year = '', id = '', limit = 40, rows, previous;
+  const pick = (name, options, value, change) => el('select', {'aria-label': name, onchange: e => {
+    change(e.target.value);
+    reset();
+    box.querySelector(`[aria-label="${name}"]`).focus({preventScroll: true});
+  }}, options.map(([v, label]) => el('option', {value: v, selected: v === value}, label)));
+  function reset() { limit = 40; draw(); }
+  function draw() {
+    const items = store.state.items.filter(i => i.trades.length).sort((a, b) => a.symbol.localeCompare(b.symbol));
+    const years = [...new Set(rows.map(yearOf))];
+    if (!years.includes(year)) year = '';
+    const selected = rows.filter(t => (!kind || t.k === kind) && (!year || yearOf(t) === year) && (!id || t.id === id));
+    const yearsList = years.filter(y => y !== 'undated').map(y => [y, y]);
+    if (years.includes('undated')) yearsList.push(['undated', 'Undated']);
+    box.replaceChildren(
+      el('div', {class: 'filters'},
+        pick('Activity year', [['', 'All years'], ...yearsList], year, v => year = v),
+        pick('Activity symbol', [['', 'All symbols'], ...items.map(i => [i.id, i.type === 'crypto' ? i.symbol + ' · Crypto' : i.symbol])], id, v => id = v)),
+      chips('Activity type', [['', 'All'], ['buy', 'Buys'], ['sell', 'Sales'], ['dividend', 'Dividends']], kind, v => { kind = v; reset(); }),
+      ...(!selected.length ? [el('p', {class: 'fine'}, 'No activity matches these filters.')] : [
+        summary(selected),
+        el('div', {class: 'line'}, el('b', {}, `${selected.length} ${selected.length === 1 ? 'entry' : 'entries'}`),
+          store.state.hidden ? button('Show amounts', () => { store.set({hidden: false}); draw(); app.render(); }, 'quiet')
+            : button('Export CSV', () => download(selected), 'quiet')),
+        el('ul', {}, selected.slice(0, limit).map(entry)),
+        ...(selected.length > limit ? [button('Show more', () => { limit += 40; draw(); }, 'secondary')] : []),
+        el('p', {class: 'fine'}, 'Tap a row to open the symbol. Realized gains use average cost. Estimated dividends use the available ex-dividend dates and may be incomplete. Entering dividends replaces all estimates for that symbol.'),
+      ]));
+  }
+  function refresh() {
+    const current = store.state.items;
+    if (previous === current) return;
+    previous = current;
+    rows = activity(current, store.facts);
+    draw();
+  }
+  refresh();
+  openSheet('Activity', box, {redraw: refresh});
+}

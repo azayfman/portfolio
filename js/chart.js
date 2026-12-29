@@ -8,8 +8,16 @@ const html = (tag, cls, text = '') => { const n = document.createElement(tag); n
 const day = (ms, year = false) => new Date(ms).toLocaleDateString([], {month: 'short', day: 'numeric', ...(year && {year: 'numeric'}), timeZone: 'UTC'});
 const clock = ms => new Date(ms).toLocaleTimeString([], {hour: 'numeric', minute: '2-digit'});
 
-export const RANGES = {'1W': 7, '1M': 31, '3M': 92, '6M': 183, '1Y': 366, '5Y': 1827, All: Infinity};
+export const RANGES = {'1W': 7, '1M': 31, '3M': 92, '6M': 183, YTD: 0, '1Y': 366, '5Y': 1827, All: Infinity};
 export function inRange(points, range) {
+  if (range === 'YTD') {
+    // Include the last close before January, so the first trading day's move counts.
+    const start = Date.UTC(new Date(points.at(-1)[0]).getUTCFullYear(), 0, 1);
+    const i = points.findIndex(p => p[0] >= start);
+    if (!i || start - points[i - 1][0] <= 7 * DAY) return points.slice(Math.max(0, i - 1));
+    // A closed position can sit unchanged for years before the next purchase.
+    return [[start - DAY, points[i - 1][1]], ...points.slice(i)];
+  }
   const from = points.at(-1)[0] - (RANGES[range] ?? 366) * DAY, list = points.filter(p => p[0] >= from);
   return list.length > 1 ? list : points.slice(-2);
 }
@@ -28,7 +36,7 @@ export function sparkline(points) {
 
 // Drag, or use the arrow keys, to read any point. onIdle runs when the finger lifts, so the page can catch up on redraws.
 // other = {name, points} draws a second line. level = {name, value} draws a flat one, such as an average cost.
-export function lineChart(points, {format, short = format, label, onIdle, other, level, hours = false}) {
+export function lineChart(points, {format, short = format, label, onIdle, other, level, hours = false, cumulative = false}) {
   const root = html('div', 'chart'), read = html('p', 'readout'), area = html('div', 'plot'), scale = html('div', 'scale'), ends = html('div', 'ends');
   const first = points[0], last = points.at(-1), values = points.map(p => p[1]), low = points[values.indexOf(Math.min(...values))], high = points[values.indexOf(Math.max(...values))];
   const beside = other && alongside(points, other.points), room = (high[1] - low[1]) * .6;
@@ -62,7 +70,10 @@ export function lineChart(points, {format, short = format, label, onIdle, other,
     place(dot, p);
     hair.hidden = !active;
     const b = beside?.filter(q => q[0] <= p[0]).at(-1);
-    read.replaceChildren(active ? `${name(p[0], true)}: ${format(p[1])} ` : `Since ${name(first[0], true)}: `, gain(p[1]), ...(b ? [versus(gain(b[1]))] : []));
+    if (cumulative) {
+      // A dollar gain may start at zero or be negative. A percentage of it is meaningless.
+      read.replaceChildren(`Gain on ${name(p[0], true)}: `, html('span', tone(p[1]), format(p[1])));
+    } else read.replaceChildren(active ? `${name(p[0], true)}: ${format(p[1])} ` : `Since ${name(first[0], true)}: `, gain(p[1]), ...(b ? [versus(gain(b[1]))] : []));
     area.setAttribute('aria-valuenow', at);
     area.setAttribute('aria-valuetext', `${name(p[0], true)}, ${format(p[1])}`);
   }

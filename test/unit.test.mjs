@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {settle, looksSplit, sameMoney} from '../js/trades.js';
+import {settle, looksSplit, sameMoney, activity, activityTotals, activityCSV} from '../js/trades.js';
 import {createStore, cleanSymbol, cleanAmount, makeBackup, readBackup} from '../js/store.js';
 import {createSync} from '../js/sync.js';
 import {readFileSync} from 'node:fs';
@@ -11,7 +11,7 @@ import {pack, unpack, readDaily, join, dailyURL, thin} from '../js/daily.js';
 import {createBackfill} from '../js/backfill.js';
 import {getQuote, getHistory, matchCoins, QuoteError} from '../js/providers.js';
 import {isOpen, lastClosed, closeOf, tradingDay} from '../js/market.js';
-import {totals, change, percent, price, series, holdingsSeries, sorted, slices, bumps, alongside} from '../js/math.js';
+import {totals, gainSeries, gainText, change, percent, price, series, holdingsSeries, sorted, slices, bumps, alongside} from '../js/math.js';
 
 function memory(start = {}) {
   const data = {...start};
@@ -502,4 +502,83 @@ test('holdings from before trades existed carry over', () => {
   const s = createStore(memory({'pf:state': JSON.stringify({v: 3, key: 'k', sort: 'move', items: [{type: 'stock', symbol: 'MCD', shares: 3, cost: 100}, {type: 'crypto', symbol: 'BTC'}]})}));
   assert.deepEqual(s.state.items.map(i => [i.symbol, i.shares, i.cost, i.trades.length]), [['MCD', 3, 100, 1], ['BTC', null, null, 0]]);
   assert.deepEqual([s.state.key, s.state.sort], ['k', 'up']);
+});
+
+test('a late quote, broken file or missing daily entry cannot undo a newer price or split', () => {
+  const disk = memory(), store = createStore(disk), id = 'stock:AAPL';
+  const file = {d: [1, 1, 1], p: [9, 10, 11], x: [[2, 2]]};
+  store.add('stock', 'AAPL', {shares: 5, day: D, cost: 20});
+  assert.equal(store.state.items.filter(i => i.id === id).length, 1);
+  store.saveDaily(id, readDaily(file), 'new', 4 * D);
+  store.saveDaily(id, readDaily({d: [1, 1], p: [8, 9]}), 'old', 5 * D);
+  assert.equal(store.saveQuote(id, {price: 100, at: D}), false);
+  assert.equal(store.saveQuote(id, {price: NaN, at: 6 * D}), false);
+  assert.throws(() => readDaily({...file, p: [9, 10, null]}));
+  store.saveDaily(id, null, 'missing', 6 * D);
+  store.takeOut(id)();
+  const again = createStore(disk);
+  assert.equal(again.quotes[id].price, 11);
+  assert.equal(again.find(id).shares, 10);
+  assert.equal(again.find(id).cost, 10);
+});
+
+test('an unrelated successful write does not clear an unsaved portfolio warning', () => {
+  const disk = memory(), store = createStore(disk), write = disk.setItem;
+  disk.setItem = (key, value) => { if (key === 'pf:state') throw new Error('full'); write(key, value); };
+  store.set({cash: 500});
+  store.saveQuote('stock:AAPL', {price: 25, at: D});
+  assert.equal(store.saveFailed, true);
+  disk.setItem = write;
+  store.set({cash: 500});
+  assert.equal(store.saveFailed, false);
+  assert.equal(readBackup('{"app":"portfolio","v":3,"items":[],"settings":{"cash":"1,500.00"}}').settings.cash, 1500);
+});
+
+test('sales use all prior buys even for a filtered year, and estimates never duplicate manual dividends', () => {
+  const jan = Date.UTC(2025, 0, 1);
+  const item = {id: 'a', symbol: 'A', type: 'stock', note: 'private', trades: [
+    {k: 'buy', n: 5, p: 20, d: jan - D}, {k: 'sell', n: 4, p: 12, d: jan + D},
+  ]};
+  const facts = {a: {splits: [[jan, 2]], dividends: [[jan, .5], [jan + 2 * D, 1]]}};
+  const rows = activity([item], facts);
+  assert.deepEqual(activityTotals(rows.filter(t => t.d >= jan)), {sell: 48, profit: 8, dividend: 11});
+  assert.deepEqual(activityCSV(rows).split('\r\n').slice(1, 3), [
+    '2025-01-03,A,stock,Dividend,,,6.00,,Estimated',
+    '2025-01-02,A,stock,Sold,4,12,48.00,8.00,Entered']);
+  assert.ok(!activityCSV(rows).includes('private'));
+  item.trades.push({k: 'dividend', d: jan + 5 * D, n: 9, p: null});
+  assert.equal(activityTotals(activity([item], facts)).dividend, 9);
+  item.trades[0].p = null;
+  assert.deepEqual(activityTotals(activity([item], facts)), {buy: null, sell: 48, profit: null, dividend: 9});
+});
+
+test('gain history follows trades, splits, weekends and dividends, including a full exit', () => {
+  const a = {id: 'a', type: 'crypto', trades: [
+    {k: 'buy', d: D, n: 5, p: 20}, {k: 'sell', d: 3 * D, n: 4, p: 12}, {k: 'sell', d: 5 * D, n: 6, p: 9},
+  ]};
+  const b = {id: 'b', type: 'crypto', trades: [{k: 'buy', d: 2 * D, n: 1, p: 10}]};
+  const facts = {a: {splits: [[2 * D, 2]], dividends: [[3 * D, .5]]}};
+  const history = {a: {points: [[D, 10], [2 * D, 11], [3 * D, 12], [5 * D, 9]]}, b: {points: [[2 * D, 10], [4 * D, 8]]}};
+  const quotes = {b: {price: 16, at: 6 * D}};
+  assert.deepEqual(gainSeries([a, b], history, quotes, facts), [[D, 0], [2 * D, 10], [3 * D, 25], [4 * D, 23], [5 * D, 5], [6 * D, 13]]);
+  assert.equal(gainSeries([a, b], history, {}, facts), null);
+  b.trades[0].open = true;
+  assert.equal(gainSeries([a, b], history, quotes, facts), null);
+});
+
+test('zero basis, closed losses and incomplete gains are distinct', () => {
+  const store = createStore(memory());
+  store.replace([]);
+  const {id} = store.add('stock', 'ABC', {shares: 1, cost: 0});
+  assert.equal(totals(store.state.items, {}, 50).totalGain, null);
+  const t = totals(store.state.items, {[id]: {price: 15}});
+  assert.equal(t.totalGain, 15);
+  assert.equal(gainText(t.gain, t.paid, false), '+$15.00');
+  assert.equal(gainText(t.gain, t.paid, true), '••••');
+  const sale = p => store.edit(id, {trades: [{k: 'buy', n: 1, p: 10, d: D}, {k: 'sell', n: 1, p, d: 2 * D}]});
+  sale(0);
+  assert.equal(totals(store.state.items, {}).totalGain, -10);
+  sale(null);
+  assert.equal(totals(store.state.items, {}).totalGain, null);
+  assert.equal(sameMoney([[{k: 'buy', n: 1, p: 10, d: 3 * D}]], [[D, 10], [2 * D, 11]]), null);
 });

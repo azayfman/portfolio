@@ -25,7 +25,9 @@ const dailyFile = {n: 'S&P 500 ETF', d: dailyDays.map((d, i) => i ? 1 : d), p: d
 const dailyFiles = {'market/latest.json': {revision: 'r1'}, 'market/index.json': {symbols: [['SPY', 'S&P 500 ETF'], ['AAPL', 'Apple Inc.'], ['MSFT', 'Microsoft Corp']]}, 'market/s/SPY.json': dailyFile};
 // Served from a subfolder, as GitHub Pages does.
 const server = createServer(async (req, res) => {
-  served++;
+  // Chromium can check its installed worker for updates even while a page is offline.
+  // Count requests for every app resource, including navigations, separately from that check.
+  if (req.url !== '/portfolio/sw.js') served++;
   const path = new URL(req.url, 'http://x').pathname.replace('/portfolio/', '') || 'index.html';
   if (broken && path === 'js/math.js') return res.writeHead(500).end();
   if (lag && req.url.includes('?v=')) await new Promise(r => setTimeout(r, Math.random() * lag));
@@ -64,11 +66,87 @@ await context.addInitScript(() => { if (!localStorage['pf:state']) localStorage[
   items: [['stock', 'SPY', 'S&P 500 ETF'], ['stock', 'QQQ', 'Nasdaq-100 ETF'], ['crypto', 'BTC', 'Bitcoin'], ['crypto', 'ETH', 'Ethereum']].map(([type, symbol, name]) => ({type, symbol, name}))}); });
 let page = await context.newPage();
 const errors = [];
-const watch = p => { p.on('pageerror', e => errors.push(String(e))); p.on('console', m => { if (m.type() === 'error' && !/401|status of 500|status of 404|ERR_INTERNET_DISCONNECTED/.test(m.text())) errors.push(m.text()); }); };
+const watch = p => { p.on('pageerror', e => errors.push(String(e))); p.on('console', m => { if (m.type() === 'error' && !/401|status of 500|status of 404|ERR_INTERNET_DISCONNECTED/.test(m.text())) errors.push(m.text() + ' ' + new URL(m.location().url).pathname); }); };
 watch(page);
 const shot = name => process.env.SHOTS && page.screenshot({path: `${process.env.SHOTS}/${name}.png`});
 const see = (text, timeout = 3000) => page.getByText(text).first().waitFor({timeout});
 const status = () => page.locator('#status-text').textContent();
+
+// Buying something already on the watchlist, reviewing activity and closing the last position.
+async function checkActivity() {
+  const ctx = await browser.newContext({viewport: {width: 375, height: 812}, colorScheme: 'dark', reducedMotion: 'reduce'});
+  ctx.setDefaultTimeout(5000);
+  await ctx.route(u => u.hostname !== 'localhost', r => {
+    if (new URL(r.request().url()).pathname === '/symbol_search') return r.fulfill({headers: cors, json: {data: []}});
+    return r.abort();
+  });
+  await ctx.addInitScript(() => {
+    if (!localStorage['pf:state']) localStorage['pf:state'] = JSON.stringify({v: 3, tab: 'portfolio',
+      items: [{type: 'stock', symbol: 'SPY', note: 'PRIVATE'}, {type: 'stock', symbol: 'QQQ', trades: [
+        {k: 'buy', d: Date.UTC(2020, 0, 1), p: 10, n: 1}, {k: 'sell', d: Date.UTC(2020, 0, 2), p: 12, n: 1},
+      ]}]});
+  });
+  const p = await ctx.newPage(), dialog = p.locator('#sheet');
+  watch(p);
+  const click = name => p.getByRole('button', {name, exact: true}).click();
+  const capture = name => process.env.SHOTS && p.screenshot({path: `${process.env.SHOTS}/activity-${name}.png`});
+  const date = n => new Date((today - n) * DAY).toISOString().slice(0, 10);
+  await p.goto(url);
+  await p.getByText('No open positions.', {exact: false}).waitFor();
+  await p.locator('#add').click();
+  await p.locator('#symbol').fill('SPY');
+  await p.getByLabel('Amount you own').fill('2');
+  await p.getByLabel('Price you paid').fill('400');
+  await p.getByLabel('Date you bought').fill(date(100));
+  await dialog.locator('.primary').click();
+  await click('Gain history');
+  await click('YTD');
+  await p.getByText(/^Gain on/).waitFor();
+  assert.doesNotMatch(await p.locator('.ends').innerText(), /2020/);
+  assert.ok((await p.locator('.readout').innerText()).includes((2 * (dailyFile.p.at(-1) - 400) + 2 + 3.8).toFixed(2)));
+  await capture('gain');
+  await click('Hide amounts');
+  await click('Activity');
+  assert.doesNotMatch(await dialog.innerText(), /\$\d|Export CSV|2 shares/);
+  await dialog.getByRole('button', {name: 'Show amounts'}).click();
+  await capture('all');
+  await dialog.getByLabel('Activity symbol').selectOption('stock:SPY');
+  await dialog.getByLabel('Activity year').selectOption(date(40).slice(0, 4));
+  await dialog.getByRole('button', {name: 'Dividends'}).click();
+  assert.equal(await dialog.locator('.trade').count(), 1);
+  assert.match(await dialog.innerText(), /\$3.80/);
+  const [download] = await Promise.all([p.waitForEvent('download'), click('Export CSV')]);
+  const csv = await readFile(await download.path(), 'utf8');
+  assert.equal(csv.trim().split('\n').length, 2);
+  assert.match(csv, /SPY,stock,Dividend,,,3.80,,Estimated/);
+  assert.doesNotMatch(csv, /PRIVATE|QQQ/);
+  await p.setViewportSize({width: 320, height: 670});
+  await p.evaluate(() => document.documentElement.style.fontSize = '23px');
+  await capture('large');
+  assert.ok(await dialog.evaluate(node => node.scrollWidth <= node.clientWidth));
+  await dialog.locator('.trade').click();
+  await dialog.getByText('Buys and sales (1)').click();
+  await click('Add another');
+  await p.getByRole('radio', {name: 'Sold'}).check();
+  await p.getByLabel('How many shares').fill('2');
+  await p.getByLabel('Price for each').fill('450');
+  await p.getByLabel('Date', {exact: true}).fill(date(3));
+  await click('Save');
+  await dialog.getByText('Past activity').waitFor();
+  await click('Close');
+  await p.getByText('No open positions.', {exact: false}).waitFor();
+  assert.match(await p.locator('.returns').innerText(), /\+\$105.80/);
+  await p.evaluate(() => navigator.serviceWorker.ready);
+  await ctx.setOffline(true);
+  await p.reload();
+  await click('Activity');
+  await click('Sales');
+  assert.equal(await dialog.locator('.trade').count(), 2);
+  assert.match(await dialog.innerText(), /\+\$102.00/);
+  await capture('sales');
+  await ctx.close();
+}
+await checkActivity();
 
 await page.goto(url);
 await see('$47,000.00');

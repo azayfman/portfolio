@@ -1,7 +1,7 @@
 // The Watchlist screen: search, groups, order, and notes about targets that were reached.
 import {ICONS, el, app, button, chips, icon, searchBox, store, toast} from './core.js';
 import {price, sorted} from './math.js';
-import {keyNotice, row} from './portfolio.js';
+import {keyNotice, removeSymbol, row} from './portfolio.js';
 import {play} from './motion.js';
 
 const LONG = 8; // a shorter list needs no search box
@@ -30,7 +30,7 @@ function editor(items) {
     const grip = el('button', {type: 'button', class: 'grip', 'aria-label': `Move ${item.symbol}. Use the up and down arrow keys`}, icon(ICONS.grip)), li = el('li', {'data-id': item.id}, grip,
       el('span', {class: 'who'}, el('b', {}, item.symbol), el('small', {}, store.nameOf(item) ?? '')),
       button(icon(ICONS.pin), () => { store.edit(item.id, {pinned: !item.pinned}); app.render(); }, 'star', {'aria-label': `Pin ${item.symbol} to the top`, 'aria-pressed': String(item.pinned)}),
-      button(icon(ICONS.minus), () => { const undo = store.takeOut(item.id); app.render(); toast(`${item.symbol} removed`, 'Undo', () => { undo(); app.render(); }); }, 'minus', {'aria-label': `Remove ${item.symbol}`}));
+      button(icon(ICONS.minus), () => { const undo = removeSymbol(item); if (!undo) return; app.render(); toast(`${item.symbol} removed`, 'Undo', () => { undo(); app.render(); }); }, 'minus', {'aria-label': `Remove ${item.symbol}`}));
     grip.addEventListener('keydown', e => {
       const to = e.key === 'ArrowUp' ? li.previousElementSibling : e.key === 'ArrowDown' ? li.nextElementSibling?.nextElementSibling ?? null : undefined;
       if (to === undefined || e.key === 'ArrowUp' && !to || e.key === 'ArrowDown' && !li.nextElementSibling) return;

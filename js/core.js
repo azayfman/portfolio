@@ -68,16 +68,20 @@ export const dateName = day => new Date(day).toLocaleDateString([], {month: 'sho
 
 // How old the prices on screen are. Closing prices and prices from outside trading hours name their day.
 export function priceAge() {
-  const at = store.state.syncedAt, quotes = store.state.items.filter(i => store.quotes[i.id]).map(i => ({...store.quotes[i.id], type: i.type}));
+  const quotes = store.state.items.map(i => ({...store.quotes[i.id], type: i.type})).filter(q => q.at);
   const stocks = quotes.filter(q => q.type === 'stock'), newest = Math.max(...stocks.map(q => q.at));
-  if (stocks.length && stocks.find(q => q.at === newest).closing) return `${quotes.length > stocks.length && at ? `Crypto ${when(at)}, stocks` : 'Stocks'} at ${dayName(newest)} close`;
-  if (stocks.length && !isOpen() && at) return `Market closed. Stocks from ${when(newest)}`;
-  return at ? `Updated ${when(at)}` : null;
+  const crypto = Math.max(...quotes.filter(q => q.type === 'crypto').map(q => q.at));
+  if (!stocks.length) return crypto > 0 ? `Updated ${when(crypto)}` : null;
+  const coins = crypto > 0 ? `, crypto ${when(crypto)}` : '';
+  if (stocks.find(q => q.at === newest).closing) return `${crypto > 0 ? `Crypto ${when(crypto)}, stocks` : 'Stocks'} at ${dayName(newest)} close`;
+  if (!isOpen()) return `Market closed. Stocks from ${when(newest)}${coins}`;
+  return `Updated ${when(newest)}${coins}`;
 }
 export function statusText() {
   const from = priceAge()?.replace(/^Updated/, 'Prices from').replace(/^Market closed\. /, '');
   if (store.saveFailed) return "This device's storage is full, so changes aren't being saved";
   if (sync.status === 'offline') return from ? `Offline. ${from}` : 'Offline. Prices load when you connect';
+  if (backfill.unreachable && !store.state.key && sync.status === 'live') return from ? `Stock update failed. ${from}` : 'Could not load stock prices';
   if (sync.status === 'unreachable') return from ? `Retrying. ${from}` : "Can't reach prices, retrying";
   if (sync.status === 'updating') return from ? `Updating. ${from}` : 'Updating';
   return priceAge() ?? 'Connected';

@@ -27,7 +27,14 @@ Prices refresh when the app opens, when a connection returns, and every minute w
 
 ## Holdings
 
-Value, gain, profit on sales and dividends all follow from the buys and sales you enter. Cost is the average of what you still hold. Splits and dividends count from the purchase date. The comparison with the S&P 500 puts the same money into an index fund on the same days, and appears once every trade has a date and a price.
+Use **+** to record a purchase, including for symbols already on your watchlist. To sell, open the holding and choose *Buys and sales → Add another → Sold*. Removing a symbol deletes its activity. A sale keeps the history, even after you sell the last share. Cash is a separate manual balance.
+
+- **Gains & income** separates unrealized gains on investments you hold from realized gains on sales. Both use average cost. Total gain includes recorded or estimated dividends. Missing prices and costs limit which totals are shown.
+- **Activity** lists purchases, sales and dividends across symbols. Filter by year, symbol or type and export the matching entries as CSV. Purchases without a date appear under *Undated*. The export contains private transaction details. Use the JSON backup in Settings to restore the app.
+- **Current mix** shows today's quantities at past prices, excluding cash. **Gain history** shows cumulative dollar gains using actual trade dates, split-adjusted quantities, available prices and dividends. It needs dated, priced trades and enough history. Chart ranges change the time shown. The cumulative gain still counts from the first trade.
+- **Against the S&P 500** uses the same purchases and sale proceeds in SPY at available historical prices. It excludes dividends on both sides. The comparison requires complete prices and dates, sufficient index history and enough hypothetical shares to cover sales.
+
+Automatic dividends are estimates based on available ex-dividend dates and may be incomplete. Recording a dividend manually replaces all estimates for that symbol. These calculations do not determine tax liability.
 
 ## What it comes with
 
@@ -54,7 +61,7 @@ A GitHub workflow gathers headlines and links every half hour from newspapers, G
 
 ## Your data
 
-Symbols, amounts, keys and saved prices stay on the device. Removing the app deletes them, so use *Settings → Save a backup*. Backups include settings and leave the keys out. The app reminds you monthly if something changed.
+The portfolio is stored on the device. Price, search and news requests send symbols or queries to the relevant provider. Personal keys only go to their respective providers. Removing the app deletes them, so use *Settings → Save a backup*. Backups include settings and leave the keys out. The app reminds you monthly if something changed.
 
 ## Working on it
 
@@ -66,7 +73,7 @@ There is no build step or dependency. Serve the folder with any web server.
 | `js/portfolio.js`, `js/watchlist.js`, `js/forecast.js`, `js/stories.js`, `js/settings.js` | The five screens |
 | `js/stock.js`, `js/sheet.js` | The page for one stock, the Add page, and the panel they slide up in |
 | `js/core.js` | What the screens share |
-| `js/trades.js` | Shares, cost and profit worked out from buys and sales |
+| `js/trades.js`, `js/activity.js` | Trade accounting, activity filters and CSV export |
 | `js/store.js` | Saved data and backups |
 | `js/providers.js` | Price sources |
 | `js/sync.js` | When to refresh, and what to do when it fails |

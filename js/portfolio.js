@@ -3,13 +3,19 @@ import {ICONS, el, app, button, chartGap, chips, count, dayName, icon, listed, m
 import {glow, roll} from './motion.js';
 import {MARKET} from './store.js';
 import {sparkline, inRange} from './chart.js';
+import {openActivity} from './activity.js';
 import {sameMoney} from './trades.js';
 import MODEL from './outlook-model.js';
 import {isBondFund} from './outlook.js';
-import {change, holdingsSeries, isHeld, money, moved, percent, position, price, rough, slices, sortHeld, tone, totals, when} from './math.js';
+import {change, gainSeries, gainText, holdingsSeries, isHeld, money, moved, percent, position, price, rough, slices, sortHeld, tone, totals, when} from './math.js';
 
-export function keyNotice() {
-  const without = store.state.items.filter(i => i.type === 'stock' && sync.problems[i.id] === 'key');
+export function removeSymbol(item) {
+  if (item.trades.length && !confirm(`Remove ${item.symbol} and all its activity from your portfolio and watchlist? To keep your history, record a sale instead.`)) return null;
+  return store.takeOut(item.id);
+}
+
+export function keyNotice(items = store.state.items) {
+  const without = items.filter(i => i.type === 'stock' && sync.problems[i.id] === 'key');
   if (store.state.key) return without.length ? nudge('Check your Finnhub key', 'Finnhub refused it, so live stock prices are off', 'prices') : null;
   const bare = without.filter(i => !store.quotes[i.id] && store.facts[i.id]).map(i => i.symbol);
   return bare.length ? nudge(`Turn on prices for ${bare.length > 3 ? `${bare.length} stocks` : listed(bare)}`, 'Not in the free daily prices. Add a free Finnhub key', 'prices') : null;
@@ -19,13 +25,10 @@ export function rowNote(item, quote) {
   const problem = sync.problems[item.id];
   if (problem === 'unknown') return 'Symbol not found';
   if (!quote) return problem === 'key' && store.facts[item.id] ? null : 'No price yet'; // the notice above the list covers a missing key
-  if (quote.closing) { // the status line names the day for most of them
-    const newest = Math.max(...store.state.items.filter(i => i.type === 'stock').map(i => store.quotes[i.id]?.at ?? 0));
-    return newest - quote.at > 20 * 3_600_000 ? `Price from ${dayName(quote.at)}` : null;
-  }
-  // The status line gives the time for the list. A row says so when its own price is older than that. Stocks rest while the market is closed.
-  if (item.type === 'crypto' && (store.state.syncedAt ?? 0) - quote.fetchedAt > 120_000 || item.type === 'stock' && Date.now() - quote.fetchedAt > 86_400_000 * 4) return `Price from ${when(quote.fetchedAt)}`;
-  return null;
+  // The status line names the most recent price for each asset class.
+  const newest = Math.max(...store.state.items.filter(i => i.type === item.type).map(i => store.quotes[i.id]?.at ?? 0));
+  if (quote.closing) return newest - quote.at > 20 * 3_600_000 ? `Price from ${dayName(quote.at)}` : null;
+  return newest - quote.at > 120_000 ? `Price from ${when(quote.at)}` : null;
 }
 
 // held is null on the watchlist, or {total, show} where show picks the change to print: today's or the gain so far.
@@ -36,7 +39,7 @@ export function row(item, held = null) {
     : store.nameOf(item) ?? (item.type === 'crypto' ? 'Crypto' : 'Stock or ETF');
   const points = held ? null : past(item), gain = held?.show === 'gain';
   const [amount, base] = gain ? [p?.gain, p?.paid] : held ? [p?.day, p && p.value - p.day] : [move, 1];
-  const said = amount === null || amount === undefined ? (gain && p ? 'No cost given' : null) : held && !store.state.hidden ? `${change(amount)} (${percent(amount, base)})` : percent(amount, base);
+  const said = amount === null || amount === undefined ? (gain && p ? 'No cost given' : null) : held ? gainText(amount, base, store.state.hidden) : percent(amount, base);
   return el('li', {'data-id': item.id}, el('button', {type: 'button', class: 'row', onclick: () => app.openItem(item.id)},
     el('span', {class: 'who'}, el('b', {}, item.symbol, item.pinned && !held ? el('i', {class: 'pin', role: 'img', 'aria-label': 'Pinned'}, icon(ICONS.pin)) : null), el('small', {}, note ?? under)),
     points ? sparkline(inRange(points, '1M')) : null,
@@ -75,55 +78,79 @@ function breakdown(items) {
 
 function backupNudge() {
   const {changed, backedUp} = store.state, last = backedUp?.at ?? 0;
-  if (!store.state.items.some(i => i.trades.length) || changed - (backedUp?.changed ?? 0) < 1 || Date.now() - last < 30 * 86_400_000) return null;
+  if ((!store.state.cash && !store.state.items.some(i => i.trades.length)) || changed - (backedUp?.changed ?? 0) < 1 || Date.now() - last < 30 * 86_400_000) return null;
   return nudge(last ? 'Time for a new backup' : 'Back up your portfolio', last ? `Your last one was ${dayName(last)}` : 'It is only stored on this device', 'backup');
+}
+
+let chartMode = 'mix';
+function portfolioChart(items, active, worth, sp, complete) {
+  const gains = complete && gainSeries(active, store.history, store.quotes, store.facts);
+  if (!worth && !gains) return items.length ? el('p', {class: 'fine'}, chartGap(items)) : null;
+  const showGain = gains && (!worth || chartMode === 'gain');
+  const options = showGain
+    ? {format: v => own(change(v)), label: 'Cumulative gain including dividends', cumulative: true, level: {name: 'Break even', value: 0}}
+    : {format: v => own(money(v)), label: 'Past value of your current holdings', other: sp && {name: 'S&P 500', points: sp}};
+  return el('div', {class: 'stack'},
+    gains && worth ? chips('Portfolio chart', [['mix', 'Current mix'], ['gain', 'Gain history']], chartMode, mode => { chartMode = mode; app.render(); }) : null,
+    el('p', {class: 'fine'}, showGain ? 'Cumulative gain from trades and recorded or estimated dividends.' : 'Current holdings at past prices, excluding cash.'),
+    rangedChart([], range => priceLine(showGain ? gains : worth, range, {...options, short: v => own(rough(v))}), app.render));
 }
 
 export function portfolioView() {
   const items = store.state.items.filter(isHeld), {hidden, holdSort, cash} = store.state;
-  if (!items.length && !cash) {
+  const active = store.state.items.filter(i => i.trades.length);
+  if (!active.length && !cash) {
     return [el('section', {class: 'empty'}, el('h2', {}, 'No holdings yet'),
       el('p', {}, 'Add something you own, with how much of it you have, to see its value here.'),
       button('Add a holding', () => app.openAdd(), 'primary'), button('Add cash', () => app.openCash(), 'quiet'))];
   }
   const t = totals(store.state.items, store.quotes, cash), priced = t.held - t.unpriced, notes = [];
-  if (t.unpriced && priced) notes.push(`${t.unpriced} of ${t.held} holdings have no price yet and are not in the total.`);
-  if (t.uncosted && t.paid) notes.push('Gain only counts holdings with a cost.');
-  if (t.crypto && t.dayBase) notes.push('For crypto, the past day is the last 24 hours.');
-  const both = (amount, base) => hidden ? percent(amount, base) : `${change(amount)} (${percent(amount, base)})`;
-  const worth = holdingsSeries(items, store.history, store.quotes), sp = market('stock') ?? (store.history[MARKET.stock.id]?.points);
-  if (worth) notes.push("The chart shows what you hold now at past prices. It doesn't know what you held then, so it isn't a fair test of your picks.");
-  if (worth?.flat.length) notes.push(`${listed(worth.flat)} ${worth.flat.length === 1 ? 'has' : 'have'} a shorter price history, so the chart holds the first known price before that.`);
+  const hasCost = priced > t.uncosted;
+  const missing = items.filter(i => !store.quotes[i.id]).map(i => i.symbol);
+  const unpriced = missing.length > 3 ? `${missing.length} holdings` : listed(missing);
+  if (hasCost && t.uncosted) notes.push('Unrealized gain only includes holdings with a cost.');
+  if (t.missingSales) notes.push('Enter missing trade prices or check sale quantities to see realized gain.');
+  if (t.crypto && items.some(i => i.type === 'stock')) notes.push('Daily change uses 24 hours for crypto and the previous close for stocks.');
+  if (t.noChange) notes.push('Daily change excludes holdings without a previous price.');
+  const worth = holdingsSeries(items.filter(i => store.quotes[i.id]), store.history, store.quotes), sp = market('stock') ?? store.history[MARKET.stock.id]?.points;
+  if (chartMode === 'mix' && worth?.flat.length) notes.push(`${listed(worth.flat)} ${worth.flat.length === 1 ? 'has' : 'have'} a shorter price history, so the chart holds the first known price before that.`);
   const ways = items.length > 1 ? chips('Holdings show', [['value', 'By size'], ['today', 'Past day'], ['gain', 'Gain so far']], holdSort, v => { store.set({holdSort: v}); app.render(); }) : null;
   const list = sortHeld(items, store.quotes, holdSort);
   app.order = list.map(i => i.id);
   // The fair test: the same money on the same days in the index.
-  const same = sp && t.paid ? sameMoney(store.state.items.filter(i => i.trades.length).map(i => i.trades), sp) : null, gained = t.gain + t.realized;
+  const same = sp && t.paid && t.totalGain !== null ? sameMoney(active.map(i => i.trades), sp) : null, gained = t.gain + t.realized;
   const score = holdSort === 'gain' ? i => { const p = position(i, store.quotes[i.id]); return p?.paid ? p.gain / p.paid : null; } : i => moved(store.quotes[i.id]);
   const scored = items.map(i => [i, score(i)]).filter(x => x[1] !== null).sort((a, b) => b[1] - a[1]), best = scored[0], worst = scored.at(-1);
   const one = (name, x) => el('div', {}, el('dt', {}, name), el('dd', {}, `${x[0].symbol} `, el('span', {class: tone(x[1])}, percent(x[1], 1)))), span = holdSort === 'gain' ? 'so far' : 'in the past day';
-  return [backupNudge(), keyNotice(),
+  const stat = (label, value, base) => el('div', {}, el('dt', {}, label), el('dd', {class: tone(value)}, gainText(value, base, hidden)));
+  return [
     el('section', {class: 'hero'},
-      el('div', {class: 'line'}, el('p', {class: 'label'}, 'Total value'),
+      el('div', {class: 'line'}, el('p', {class: 'label'}, t.unpriced ? 'Partial value' : 'Total value'),
         button(hidden ? 'Show amounts' : 'Hide amounts', () => { store.set({hidden: !hidden}); app.render(); }, 'quiet')),
-      el('p', {class: 'sum', id: 'sum'}, priced || cash ? roll('sum', t.value, v => own(money(v))) : '\u2013'),
-      t.dayBase ? el('p', {}, el('b', {class: tone(t.day)}, both(t.day, t.dayBase)), el('span', {class: 'label'}, ' past day')) : null),
-    items.length ? worth ? rangedChart([], range => priceLine(worth, range, {format: v => own(money(v)), short: v => own(rough(v)), label: 'Past value of your current holdings', other: sp && {name: 'S&P 500', points: sp}}), app.render)
-      : el('p', {class: 'fine'}, chartGap(items)) : null,
-    t.paid || t.realized || t.dividends ? el('dl', {class: 'pair'},
-      t.paid ? el('div', {}, el('dt', {}, 'Gain so far'), el('dd', {class: tone(t.gain)}, both(t.gain, t.paid))) : null,
-      t.paid ? el('div', {}, el('dt', {}, 'You paid'), el('dd', {}, own(money(t.paid)))) : null,
-      t.realized ? el('div', {}, el('dt', {}, 'Profit on sales'), el('dd', {class: tone(t.realized)}, own(change(t.realized)))) : null,
-      t.dividends ? el('div', {}, el('dt', {}, 'Dividends, before tax'), el('dd', {}, own(money(t.dividends)))) : null) : null,
+      el('p', {class: 'sum', id: 'sum'}, !items.length || priced || cash ? roll('sum', t.value, v => own(money(v))) : '\u2013'),
+      t.dayBase ? el('p', {}, el('b', {class: tone(t.day)}, gainText(t.day, t.dayBase, hidden)), el('span', {class: 'label'}, t.crypto && !items.some(i => i.type === 'stock') ? ' past 24 hours' : ' past day')) : null),
+    t.unpriced ? el('p', {class: 'notice'}, `Totals and weights exclude ${unpriced} until prices are available.`) : null,
+    keyNotice(items),
+    portfolioChart(items, active, worth, sp, t.totalGain !== null),
+    active.length ? el('section', {class: 'card returns'},
+      el('div', {class: 'line'}, el('h2', {}, 'Gains & income'), button('Activity', openActivity, 'quiet')),
+      el('dl', {class: 'facts'},
+        hasCost ? stat('Unrealized gain', t.gain, t.paid) : null,
+        hasCost ? el('div', {}, el('dt', {}, 'Cost basis'), el('dd', {}, own(money(t.paid)))) : null,
+        t.sales ? t.missingSales ? el('div', {}, el('dt', {}, 'Realized gain'), el('dd', {}, 'Incomplete')) : stat('Realized gain', t.realized) : null,
+        t.dividends ? el('div', {}, el('dt', {}, 'Dividends'), el('dd', {}, own(money(t.dividends)))) : null,
+        t.totalGain !== null && (t.sales || t.dividends) ? stat('Total gain incl. dividends', t.totalGain) : null),
+      !hasCost && t.uncosted ? el('p', {class: 'fine'}, 'Add purchase costs to see unrealized gain.') : null,
+      !items.length ? el('p', {class: 'fine'}, 'No open positions. Update cash separately to include sale proceeds.') : null) : null,
+    notes.length ? el('p', {class: 'fine'}, notes.join(' ')) : null,
     same ? el('section', {class: 'card'}, el('h2', {}, 'Against the S&P 500'),
-      el('p', {}, Math.abs(gained - same.gain) < Math.abs(same.gain) * .01 ? 'Your picks and the index are about level.' : gained > same.gain ? 'Your picks are ahead of the index.' : 'The index is ahead of your picks.'),
+      el('p', {}, Math.abs(gained - same.gain) <= Math.abs(same.gain) * .01 ? 'Your picks and the index are about level.' : gained > same.gain ? 'Your picks are ahead of the index.' : 'The index is ahead of your picks.'),
       el('dl', {class: 'facts'}, el('div', {}, el('dt', {}, 'Your gain'), el('dd', {class: tone(gained)}, own(change(gained)))), el('div', {}, el('dt', {}, 'Same money in the index'), el('dd', {class: tone(same.gain)}, own(change(same.gain))))),
-      el('p', {class: 'fine'}, 'As if you had bought and sold an S&P 500 fund with the same money on the same days. Dividends are left out of both.'))
+      el('p', {class: 'fine'}, 'Same money in SPY using the closest available prior prices. Dividends are excluded from both.'))
       : t.paid && sp && store.state.items.some(i => i.trades.some(x => x.open)) ? el('p', {class: 'fine'}, 'Add purchase dates to your holdings to see whether they beat the S&P 500.') : null,
-    items.length || cash ? el('div', {class: 'stack'}, ways,
+    el('div', {class: 'stack'}, ways,
       el('ul', {class: 'list'}, list.map(i => row(i, {total: t.value, show: holdSort})),
-        el('li', {}, el('button', {type: 'button', class: 'row', onclick: () => app.openCash()}, el('span', {class: 'who'}, el('b', {}, cash ? 'Cash' : 'Add cash')), el('span', {class: 'figures'}, el('b', {}, cash ? own(money(cash)) : '')))))) : null,
+        el('li', {}, el('button', {type: 'button', class: 'row', onclick: () => app.openCash()}, el('span', {class: 'who'}, el('b', {}, cash ? 'Cash' : 'Add cash')), el('span', {class: 'figures'}, el('b', {}, cash ? own(money(cash)) : '')))))),
     scored.length > 1 ? el('dl', {class: 'pair'}, one(`Best ${span}`, best), one(`Worst ${span}`, worst)) : null,
-    breakdown(items),
-    notes.length ? el('p', {class: 'fine'}, notes.join(' ')) : null];
+    breakdown(items), backupNudge()];
 }

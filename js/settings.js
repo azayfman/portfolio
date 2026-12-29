@@ -146,7 +146,7 @@ export function settingsView() {
           el('button', {type: 'button', class: 'secondary', onclick: () => saveBackup(said)}, 'Save a backup'),
           el('button', {type: 'button', class: 'secondary', onclick: () => picker.click()}, 'Restore a backup')),
         picker, said)),
-    el('p', {class: 'fine'}, 'Your symbols, amounts and keys stay on this device. Each key is only sent to the service it belongs to.'),
+    el('p', {class: 'fine'}, 'Your amounts and notes stay on this device. Price, search and news services receive symbols or search terms. Each key goes only to its own service.'),
     el('p', {class: 'fine'}, 'Daily prices and company facts: ', link('https://huggingface.co/datasets/defeatbeta/yahoo-finance-data', 'defeatbeta/yahoo-finance-data'), ', under ODC-By 1.0.')];
   openSetting = null;
   return view;

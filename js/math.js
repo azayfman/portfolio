@@ -1,3 +1,5 @@
+import {settle as settleTrades} from './trades.js';
+
 // Sums and wording for numbers. No page access, so it can be tested on its own.
 export const isHeld = i => i.shares > 0;
 
@@ -14,17 +16,23 @@ export function position(item, quote) {
 
 // Holdings without a price or a cost are left out of the sums they would distort, and counted so the page can say so.
 export function totals(items, quotes, cash = 0) {
-  const t = {value: 0, day: 0, dayBase: 0, gain: 0, paid: 0, held: 0, unpriced: 0, uncosted: 0, crypto: false, cash: cash || 0, realized: 0, dividends: 0};
-  for (const item of items) { t.realized += item.sum?.realized ?? 0; t.dividends += item.sum?.dividends ?? 0; }
+  const t = {value: 0, day: 0, dayBase: 0, gain: 0, paid: 0, held: 0, sales: 0, missingSales: 0, noChange: 0, unpriced: 0, uncosted: 0, crypto: false, cash: cash || 0, realized: 0, dividends: 0};
+  for (const {sum} of items) {
+    t.realized += sum?.realized ?? 0;
+    t.sales += sum?.sales ?? 0;
+    t.missingSales += sum?.missingSales ?? 0;
+    t.dividends += sum?.dividends ?? 0;
+  }
   for (const item of items.filter(isHeld)) {
     t.held++;
     if (item.type === 'crypto') t.crypto = true;
     const p = position(item, quotes[item.id]);
     if (!p) { t.unpriced++; continue; }
     t.value += p.value;
-    if (p.day !== null) { t.day += p.day; t.dayBase += p.value - p.day; }
+    if (p.day !== null) { t.day += p.day; t.dayBase += p.value - p.day; } else t.noChange++;
     if (p.gain === null) t.uncosted++; else { t.gain += p.gain; t.paid += p.paid; }
   }
+  t.totalGain = t.unpriced || t.uncosted || t.missingSales ? null : t.gain + t.realized + t.dividends;
   t.invested = t.value;
   t.value += t.cash;
   return t;
@@ -42,6 +50,11 @@ const signed = (n, text) => (n > 0 ? '+' : n < 0 ? '\u2212' : '') + text;
 const settle = (n, digits) => +n.toFixed(digits) || 0;
 export const change = (n, small = false) => { const d = small ? 6 : 2, r = settle(n, d); return signed(r, usd(Math.abs(r), d)); };
 export const percent = (part, base) => { if (!base) return ''; const r = settle(part / base * 100, 2); return signed(r, Math.abs(r).toFixed(2) + '%'); };
+export const gainText = (amount, base, hidden) => {
+  const rate = percent(amount, base);
+  if (hidden) return rate || '••••';
+  return rate ? `${change(amount)} (${rate})` : change(amount);
+};
 export const tone = n => settle(n, 6) > 0 ? 'up' : settle(n, 6) < 0 ? 'down' : 'flat';
 
 export function when(ms, now = Date.now()) {
@@ -85,6 +98,50 @@ export function holdingsSeries(items, history, quotes) {
   if (sums.length < 2) return null;
   sums.flat = held.filter(h => h.points.length < 2 || h.points[0][0] > Math.max(from, days.at(-1) - YEAR) + 10 * DAY).map(h => h.symbol);
   return sums;
+}
+
+// Cumulative dollar gain, independent of deposits. Trade balances and closes both use
+// split-adjusted shares. Buys subtract cost, sales and dividends add cash received.
+export function gainSeries(items, history, quotes, facts) {
+  const days = new Set(), positions = [];
+  for (const item of items) {
+    const {trades, id} = item;
+    if (!trades.length) continue;
+    if (trades.some(t => t.open || (t.k !== 'dividend' && t.p === null))) return null;
+    const events = [], sum = settleTrades(trades, facts[id], t => events.push(t));
+    const q = quotes[id], latest = q && dayOf(item.type, q.at);
+    if (sum.short || (sum.shares && (!q || latest < events.at(-1).d))) return null;
+    const end = sum.shares ? latest : events.at(-1).d;
+    const points = (history[id]?.points ?? []).filter(([d]) => d <= end);
+    if (sum.shares) points.push([latest, q.price]);
+    for (const [d] of points) if (d >= trades[0].d) days.add(d);
+    for (const t of events) {
+      days.add(t.d);
+      if (t.k === 'buy') days.add(t.d - DAY); // keep the line flat while out of the market
+    }
+    positions.push({events, points, trade: 0, point: 0, shares: 0, cash: 0});
+  }
+  const start = Math.min(...positions.map(p => p.events[0].d));
+  const result = [];
+  for (const day of [...days].sort((a, b) => a - b)) {
+    if (day < start) continue;
+    let gain = 0;
+    for (const pos of positions) {
+      const {events, points} = pos;
+      while (pos.trade < events.length && events[pos.trade].d <= day) {
+        const t = events[pos.trade++];
+        pos.cash += t.k === 'buy' ? -t.amount : t.amount;
+        if (t.k !== 'dividend') pos.shares = t.shares;
+      }
+      while (pos.point < points.length && points[pos.point][0] <= day) pos.point++;
+      // Carry closes through weekends, but never backfill a missing price from the future.
+      if (pos.shares && !pos.point) gain = NaN;
+      else gain += pos.cash + (pos.shares ? pos.shares * points[pos.point - 1][1] : 0);
+    }
+    if (Number.isFinite(gain)) result.push([day, gain]);
+    else result.length = 0; // don't draw across a gap
+  }
+  return result.length >= 2 ? result : null;
 }
 
 // Today's change as a share of the price before. Null when it isn't known, which sorts last either way.
