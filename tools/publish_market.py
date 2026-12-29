@@ -62,6 +62,92 @@ def one_company(days, closes):
     return start
 
 
+def relative_strength(closes):
+    """Wilder RSI(14), seeded from the first 14 changes. Keep six readings for rebounds."""
+    changes = [b - a for a, b in zip(closes, closes[1:])]
+    up = sum(max(x, 0) for x in changes[:14]) / 14
+    down = sum(max(-x, 0) for x in changes[:14]) / 14
+    values = []
+    for x in changes[14:]:
+        up = (13 * up + max(x, 0)) / 14
+        down = (13 * down + max(-x, 0)) / 14
+        values.append(100 * up / (up + down) if up + down else 50)
+    return values[-6:]
+
+
+def eps_growth(reports, day, split):
+    """Compare trailing earnings per share for fiscal periods about a year apart."""
+    if not reports:
+        return None
+    last, current = reports[-1]
+    candidates = [(d, n) for d, n in reports[:-1] if 350 <= last - d <= 380]
+    if not candidates or not 0 <= day - last <= 220:
+        return None
+    before, prior = min(candidates, key=lambda r: abs(last - r[0] - 365))
+    if prior <= 0 or split >= before:
+        return None
+    return [last, round((current / prior - 1) * 100, 2)]
+
+
+def indicators(prices, highs, volumes):
+    """The last close is excluded from both the breakout and volume reference windows."""
+    if len(prices) != 200 or len(highs) != 21 or len(volumes) != 21:
+        return None
+    if not all(x and x > 0 for x in prices + highs + volumes):
+        return None
+    rsi = relative_strength(prices)
+    returns = [100 * (b / a - 1) for a, b in zip(prices[-22:-1], prices[-21:])]
+    mean = sum(returns) / len(returns)
+    swing = (sum((r - mean) ** 2 for r in returns) / len(returns)) ** .5
+    return {
+        'closes': prices[-22:],
+        'averages': [round(sum(prices[-n:]) / n, 4) for n in (20, 50, 200)],
+        'high': max(highs[:-1]), 'level': max(highs[1:]),
+        'volume': round(volumes[-1] * 20 / sum(volumes[:-1]), 4),
+        'rsi': round(rsi[-1], 2), 'lowRsi': round(min(rsi[:-1]), 2),
+        'swing': round(swing, 2),
+        'turnover': round(sum(p * v for p, v in zip(prices[-20:], volumes[-20:])) / 20),
+    }
+
+
+def publish_scan(source, output, prices, companies):
+    """One download for the whole scan. Align sessions to SPY, including around holidays."""
+    sessions = duckdb.sql(f"""select report_date, close::double from {prices}
+        where symbol='SPY' and close>0 and volume>0 order by report_date desc limit 200""").fetchall()[::-1]
+    assert len(sessions) == 200
+    days = [number(d) for d, _ in sessions]
+    last = sessions[-1][0]
+    financials = {}
+    for symbol, period, eps in duckdb.sql(f"""select symbol, report_date, tailing_eps::double
+        from '{source}/stock_tailing_eps.parquet' semi join want using (symbol)
+        where report_date between '{int(last[:4]) - 2}' and '{last}' and tailing_eps is not null
+        order by report_date""").fetchall():
+        financials.setdefault(symbol, []).append((number(period), eps))
+    rows = duckdb.sql(f"""with trading_days as (
+        select report_date from {prices} where symbol='SPY' and volume>0 and close>0 and report_date >= '{sessions[0][0]}'
+    ) select symbol, list(close::double order by report_date),
+        list(high::double order by report_date) filter (report_date >= '{sessions[-21][0]}'),
+        list(volume order by report_date) filter (report_date >= '{sessions[-21][0]}')
+        from {prices} semi join want using (symbol) semi join trading_days using (report_date)
+        where report_date >= '{sessions[0][0]}' group by symbol having count(distinct report_date)=200
+        order by symbol""").fetchall()
+    results = []
+    for symbol, closes, highs, volumes in rows:
+        if symbol not in companies:
+            continue
+        name, sector, home, split, since = companies[symbol]
+        if since > days[0]:
+            continue
+        metrics = indicators(closes, highs, volumes)
+        if metrics:
+            growth = eps_growth(financials.get(symbol), days[-1], split) if home else None
+            results.append(dict(symbol=symbol.replace('-', '.'), name=name, sector=sector, eps=growth, **metrics))
+    assert len(results) > 1000, f'only {len(results)} stocks with complete data'
+    feed = {'version': 1, 'days': days[-22:], 'spy': [c for _, c in sessions[-22:]], 'stocks': results}
+    (output / 's' / '_screen.json').write_text(json.dumps(feed, separators=(',', ':'), ensure_ascii=False, allow_nan=False))
+    print(len(results), 'stocks screened through', last)
+
+
 def main(source, output, revision):
     source, output = pathlib.Path(source), pathlib.Path(output)
     q = lambda sql: duckdb.sql(sql).fetchall()
@@ -85,7 +171,7 @@ def main(source, output, revision):
     issued = {r[0]: r[1:] for r in q(f"select symbol, arg_max(shares_outstanding, report_date), max(report_date) from '{source}/stock_shares_outstanding.parquet' semi join want using (symbol) group by 1")}
 
     (output / 's').mkdir(parents=True, exist_ok=True)
-    index = []
+    index, companies = [], {}
     rows = duckdb.sql(f"""select symbol, list(report_date order by report_date), list(close::double order by report_date), arg_max([open, high, low]::double[], report_date)
         from {prices} semi join want using (symbol) where close > 0 group by 1 order by 1""").fetchall()
     for symbol, days, closes, day_range in rows:
@@ -115,6 +201,8 @@ def main(source, output, revision):
         # Foreign companies report in other currencies and trade here as receipts for several shares.
         split = max((day for day, _ in ratios), default=0)
         home = country == 'United States' and tickers.get(symbol, {}).get('financial_currency', 'USD') == 'USD'
+        if sector and symbol not in FUNDS:
+            companies[symbol] = (name, sector, home, split, since)
         old = number(newest) - 220
         if home and symbol in issued and issued[symbol][0] and number(issued[symbol][1]) > max(split, old):
             file['m'] = issued[symbol][0]
@@ -126,6 +214,7 @@ def main(source, output, revision):
     for symbol in ('SPY', 'AAPL', 'MSFT', 'BRK.B'):
         assert (output / 's' / f'{symbol}.json').exists(), f'{symbol} is missing'
     assert len(index) > 1500, f'only {len(index)} symbols'
+    publish_scan(source, output, prices, companies)
     (output / 'index.json').write_text(json.dumps({'day': number(newest), 'symbols': index}, separators=(',', ':'), ensure_ascii=False))
     (output / 'latest.json').write_text(json.dumps({'revision': revision}))
     print(len(index), 'symbols up to', newest)
