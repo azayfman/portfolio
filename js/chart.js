@@ -319,9 +319,16 @@ function track(root, area, length, label, onIdle, read, locate) {
     show(length - 1, false);
     if (!root.closest('.viewer[data-busy]')) onIdle?.();
   };
-  area.addEventListener('pointerdown', e => { root.dataset.busy = ''; follow(e); });
+  area.addEventListener('pointerdown', e => {
+    // Only a drag that starts inside the plot belongs to the chart. Keep
+    // reading its x position even when the finger drifts off the graph.
+    area.setPointerCapture(e.pointerId);
+    root.dataset.busy = '';
+    follow(e);
+  });
   area.addEventListener('pointermove', e => { root.dataset.busy = ''; follow(e); });
   for (const type of ['pointerup', 'pointercancel', 'pointerleave']) area.addEventListener(type, rest);
+  area.addEventListener('lostpointercapture', e => { if (e.target === area) rest(); });
   area.addEventListener('keydown', e => {
     const step = {ArrowLeft: at - 1, ArrowRight: at + 1, PageUp: at + 20, PageDown: at - 20, Home: 0, End: length - 1}[e.key];
     if (step === undefined) return;

@@ -162,7 +162,7 @@ path.shade { stroke: none; }
 .past { margin-top: 18px; }
 .chart { --height: clamp(174px, 45vw, 238px); display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 6px 10px; font-size: .8rem; font-variant-numeric: tabular-nums; }
 .readout { grid-column: 1 / -1; margin-bottom: 10px; font-size: .88rem; color: var(--soft); }
-.plot { position: relative; height: var(--height); border-bottom: 1px solid var(--line); touch-action: pan-y; cursor: crosshair; user-select: none; -webkit-user-select: none; }
+.plot { position: relative; height: var(--height); border-bottom: 1px solid var(--line); touch-action: none; cursor: crosshair; user-select: none; -webkit-user-select: none; }
 .plot svg { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
 .hair { position: absolute; top: 0; bottom: 0; width: 1px; background: var(--soft); }
 .dot { position: absolute; width: 12px; height: 12px; margin: -6px; border-radius: 50%; box-shadow: 0 0 0 5px color-mix(in srgb, var(--trace) 14%, transparent); background: var(--trace); border: 2px solid var(--ground); }
@@ -499,7 +499,6 @@ input.pan[type=range] { display: block; min-height: 36px; background: transparen
 .columns .readout b { color: var(--ink); width: 100%; }
 .columns .readout span { white-space: nowrap; }
 .columns .ends { grid-column: 1 / -1; }
-.stage { touch-action: pan-y; }
 
 /* Cost, corporate actions and optional benchmarks */
 .purchases { padding: 14px 16px; background: var(--sunk); border-radius: 15px; }

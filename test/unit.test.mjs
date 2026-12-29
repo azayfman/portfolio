@@ -577,7 +577,7 @@ test('zero basis, closed losses and incomplete gains are distinct', () => {
   const t = totals(store.state.items, {[id]: {price: 15}});
   assert.equal(t.totalGain, 15);
   assert.equal(gainText(t.gain, t.paid, false), '+$15.00');
-  assert.equal(gainText(t.gain, t.paid, true), '••••');
+  assert.equal(gainText(t.gain, t.paid, true), '$••••');
   const sale = p => store.edit(id, {trades: [{k: 'buy', n: 1, p: 10, d: D}, {k: 'sell', n: 1, p, d: 2 * D}]});
   sale(0);
   assert.equal(totals(store.state.items, {}).totalGain, -10);

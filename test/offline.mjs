@@ -74,9 +74,53 @@ const shot = name => process.env.SHOTS && page.screenshot({path: `${process.env.
 const see = (text, timeout = 3000) => page.getByText(text).first().waitFor({timeout});
 const status = () => page.locator('#status-text').textContent();
 
+// Inject browser touch input so the native page scroller can actually take
+// the gesture away from the chart. Synthetic DOM events cannot test that.
+async function checkChartDrag(p) {
+  const plot = p.locator('#view .plot');
+  await p.locator('#sheet').waitFor({state: 'hidden'});
+  await p.waitForFunction(() => {
+    const area = document.querySelector('#view .plot');
+    if (!area) return false;
+    const shift = area.getBoundingClientRect().top - 180;
+    if (Math.abs(shift) < 1) return true;
+    scrollBy({top: shift, behavior: 'instant'});
+  });
+  const {x, y, width, height} = await plot.boundingBox();
+  const top = await p.evaluate(() => scrollY);
+  assert.ok(top > 0, 'the page must be able to scroll down under the finger');
+  const client = await p.context().newCDPSession(p);
+  const touch = (type, x, y) => client.send('Input.dispatchTouchEvent', {
+    type, touchPoints: type === 'touchEnd' ? [] : [{id: 1, x, y}],
+  });
+  const position = async () => Number(await plot.getAttribute('aria-valuenow'));
+  const last = Number(await plot.getAttribute('aria-valuemax'));
+  await touch('touchStart', x + width * .25, y + height * .5);
+  const first = await position();
+  for (let i = 1; i <= 6; i++) {
+    await touch('touchMove', x + width * (.25 + i * .08), y + height * (.5 + i * .13));
+  }
+  assert.equal(await p.evaluate(() => scrollY), top, 'dragging below the plot must not scroll the page');
+  assert.ok(await position() > first && await position() < last);
+  await touch('touchMove', x + width * .15, y + height + 45);
+  // The browser can coalesce the last few touchmoves into its next frame.
+  await p.waitForFunction(start => Number(document.querySelector('#view .plot').getAttribute('aria-valuenow')) < start, first);
+  assert.equal(await p.evaluate(() => scrollY), top);
+  await touch('touchEnd');
+  assert.equal(await position(), last);
+  assert.equal(await p.locator('#view [data-busy]').count(), 0);
+  // Starting beside the plot still scrolls normally.
+  await touch('touchStart', 10, y + 40);
+  for (let i = 1; i <= 6; i++) await touch('touchMove', 10, y + 40 + i * 12);
+  await touch('touchEnd');
+  await p.waitForFunction(start => scrollY < start, top);
+  await client.detach();
+  await p.evaluate(() => scrollTo(0, 0));
+}
+
 // Buying something already on the watchlist, reviewing activity and closing the last position.
 async function checkActivity() {
-  const ctx = await browser.newContext({viewport: {width: 375, height: 812}, colorScheme: 'dark', reducedMotion: 'reduce'});
+  const ctx = await browser.newContext({viewport: {width: 375, height: 812}, hasTouch: true, isMobile: true, colorScheme: 'dark', reducedMotion: 'reduce'});
   ctx.setDefaultTimeout(5000);
   await ctx.route(u => u.hostname !== 'localhost', r => {
     if (new URL(r.request().url()).pathname === '/symbol_search') return r.fulfill({headers: cors, json: {data: []}});
@@ -103,6 +147,7 @@ async function checkActivity() {
   await dialog.locator('.primary').click();
   assert.match(await p.locator('#view .purchases').innerText(), /\$810.00/);
   assert.equal(await p.locator('#view .beside').count(), 0);
+  await checkChartDrag(p);
   await click('Changes');
   assert.ok(await p.locator('.columns rect').count());
   await click('Line');
@@ -113,7 +158,10 @@ async function checkActivity() {
   assert.ok((await p.locator('.readout').innerText()).includes((2 * (dailyFile.p.at(-1) - 400) + 2 + 3.8).toFixed(2)));
   await capture('gain');
   await click('Hide amounts');
+  assert.equal(await p.locator('#sum').innerText(), '$••••');
+  assert.match(await p.locator('#view .readout').innerText(), /\$••••/);
   await click('Activity');
+  assert.match(await dialog.locator('.facts').innerText(), /\$••••/);
   assert.doesNotMatch(await dialog.innerText(), /\$\d|Export CSV|2 shares/);
   await dialog.getByRole('button', {name: 'Show amounts'}).click();
   await capture('all');
@@ -329,6 +377,8 @@ await shot('5b-reading');
 await page.mouse.move(5, 5);
 await page.getByRole('button', {name: 'Hide amounts'}).click();
 assert.ok(!/\$\d/.test(await page.locator('#view').innerText()), 'hidden amounts must not leak');
+assert.equal(await page.locator('#sum').innerText(), '$••••');
+assert.equal(await page.locator('.position .figures b').first().innerText(), '$••••');
 await shot('5c-hidden');
 await page.getByRole('button', {name: 'Show amounts'}).click();
 

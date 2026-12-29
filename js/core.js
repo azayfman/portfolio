@@ -9,7 +9,7 @@ import {createLine, createNote} from './updates.js';
 import {glide, spot, drawCharts} from './motion.js';
 import {isOpen} from './market.js';
 import {lineChart, inRange, RANGES} from './chart.js';
-import {series, when} from './math.js';
+import {maskedMoney, series, when} from './math.js';
 
 export const $ = id => document.getElementById(id);
 // Builds elements with text only, so nothing typed or downloaded can become markup.
@@ -60,7 +60,7 @@ export function soon() {
 
 // ---- wording ----
 // With amounts hidden, anything that reveals how much is owned shows as dots. Prices and percentages stay.
-export const own = text => store.state.hidden ? '\u2022\u2022\u2022\u2022' : text;
+export const own = text => store.state.hidden ? maskedMoney : text;
 export const listed = words => words.length < 2 ? words.join('') : `${words.slice(0, -1).join(', ')} and ${words.at(-1)}`;
 export const count = (n, item) => `${n.toLocaleString('en-US', {maximumFractionDigits: 8})} ${item.type === 'crypto' ? item.symbol : n === 1 ? 'share' : 'shares'}`;
 export const dayName = ms => new Date(ms).toLocaleDateString([], {month: 'short', day: 'numeric', timeZone: 'America/New_York'});
