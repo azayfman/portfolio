@@ -29,3 +29,33 @@ class ScreenTests(unittest.TestCase):
         self.assertIsNone(eps_growth(reports, 740, 0))
         self.assertIsNone(eps_growth([(100, -1.), (465, 1.)], 540, 0))
         self.assertIsNone(eps_growth(reports[1:], 540, 0))
+
+    def test_old_months_keep_true_ohlc_and_recent_sessions_stay_separate(self):
+        import json
+        import pathlib
+        import tempfile
+        import duckdb
+        from tools.publish_market import number, publish_bars
+
+        # Most rows exercise the daily history. The first month includes
+        # extremes that are absent from both its opening and closing days.
+        with tempfile.TemporaryDirectory() as folder:
+            root = pathlib.Path(folder)
+            (root / 's').mkdir()
+            prices = """(select 'SPY' symbol, report_date, o as open, h as high, l as low, c as close
+                from (values ('2020-12-01',1,2,1,1), ('2020-12-02',8,10,6,9),
+                  ('2020-12-03',9,15,4,13), ('2020-12-04',13,14,8,11),
+                  ('2020-12-05',10,8,9,7)) v(report_date, o, h, l, c)
+                union all select 'SPY', cast(date '2021-01-01' + i::integer as varchar), 20,22,18,21
+                from range(100) r(i))"""
+            try:
+                publish_bars(root, prices, {'SPY': '2020-12-02'}, '2026-01-02')
+                bars = json.loads((root / 's' / 'SPY.bars.json').read_text())
+                self.assertEqual(len(bars), 100)  # invalid December range omitted
+                self.assertEqual(bars[0], [number('2021-01-01'), 21, 20, 22, 18])
+                duckdb.execute('drop table since')
+                publish_bars(root, prices.replace('10,8,9,7', '11,12,8,10'), {'SPY': '2020-12-02'}, '2026-01-02')
+                bars = json.loads((root / 's' / 'SPY.bars.json').read_text())
+                self.assertEqual(bars[0], [number('2020-12-05'), 10, 8, 15, 4, number('2020-12-02')])
+            finally:
+                duckdb.execute('drop table if exists since')

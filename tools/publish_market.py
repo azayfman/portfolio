@@ -148,6 +148,48 @@ def publish_scan(source, output, prices, companies):
     print(len(results), 'stocks screened through', last)
 
 
+def publish_bars(output, prices, starts, newest):
+    """Detailed history loads only for opened charts. Keep at least five
+    years of trading sessions, then calendar months with their true extremes.
+    A ticker's previous owner and invalid quotes must never enter a bar.
+    """
+    duckdb.sql('create table since(symbol varchar, first_day varchar)')
+    duckdb.executemany('insert into since values (?, ?)', list(starts.items()))
+    cutoff = f'{int(newest[:4]) - 5}-01-01'
+    result = duckdb.execute(f"""
+        with periods as (
+          select symbol, report_date,
+              if(report_date < '{cutoff}', left(report_date, 7), report_date) as period,
+              open, high, low, close
+          from {prices} join since using(symbol)
+          where report_date >= first_day and close > 0
+        )
+        select symbol,
+          date_diff('day', date '1970-01-01', min(report_date)::date) as starts,
+          date_diff('day', date '1970-01-01', max(report_date)::date) as ends,
+          arg_min(open, report_date)::double, max(high)::double, min(low)::double,
+          arg_max(close, report_date)::double
+        from periods group by symbol, period
+        having bool_and(coalesce(low > 0 and low <= least(open, close)
+          and high >= greatest(open, close) and open is not null, false))
+        order by symbol, ends
+    """)
+    current, bars = None, []
+    def write():
+        path = output / 's' / (current.replace('-', '.') + '.bars.json')
+        path.write_text(json.dumps(bars, separators=(',', ':'), allow_nan=False))
+    while rows := result.fetchmany(40000):
+        for symbol, start, end, opening, high, low, close in rows:
+            if current != symbol:
+                if current:
+                    write()
+                current, bars = symbol, []
+            bars.append([end, close, opening, high, low] + ([start] if start != end else []))
+    if current:
+        write()
+    assert (output / 's' / 'SPY.bars.json').stat().st_size > 1000
+
+
 def main(source, output, revision):
     source, output = pathlib.Path(source), pathlib.Path(output)
     q = lambda sql: duckdb.sql(sql).fetchall()
@@ -171,14 +213,16 @@ def main(source, output, revision):
     issued = {r[0]: r[1:] for r in q(f"select symbol, arg_max(shares_outstanding, report_date), max(report_date) from '{source}/stock_shares_outstanding.parquet' semi join want using (symbol) group by 1")}
 
     (output / 's').mkdir(parents=True, exist_ok=True)
-    index, companies = [], {}
+    index, companies, starts = [], {}, {}
     rows = duckdb.sql(f"""select symbol, list(report_date order by report_date), list(close::double order by report_date), arg_max([open, high, low]::double[], report_date)
         from {prices} semi join want using (symbol) where close > 0 group by 1 order by 1""").fetchall()
     for symbol, days, closes, day_range in rows:
         name = FUNDS.get(symbol) or tidy(tickers.get(symbol, {}).get('title', '')) or symbol
         sector, industry, country, about = profile.get(symbol, (None,) * 4)
+        dates = days
         days = [number(x) for x in days]
         start = one_company(days, closes)
+        starts[symbol] = dates[start]
         since = days[start] if start else 0
         d, p = thin(days[start:], closes[start:])
         file = {'n': name, 'd': [d[0], *(b - a for a, b in zip(d, d[1:]))], 'p': [float(f'{x:.6g}') for x in p], 'q': day_range}
@@ -214,7 +258,9 @@ def main(source, output, revision):
     for symbol in ('SPY', 'AAPL', 'MSFT', 'BRK.B'):
         assert (output / 's' / f'{symbol}.json').exists(), f'{symbol} is missing'
     assert len(index) > 1500, f'only {len(index)} symbols'
+    del rows
     publish_scan(source, output, prices, companies)
+    publish_bars(output, prices, starts, newest)
     (output / 'index.json').write_text(json.dumps({'day': number(newest), 'symbols': index}, separators=(',', ':'), ensure_ascii=False))
     (output / 'latest.json').write_text(json.dumps({'revision': revision}))
     print(len(index), 'symbols up to', newest)
