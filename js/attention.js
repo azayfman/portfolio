@@ -9,10 +9,17 @@ export function readingOrder(a,b) {
     Math.min(3,b.groups)-Math.min(3,a.groups) || b.unusual-a.unusual ||
     b.latest.at-a.latest.at;
 }
+// This measures breadth of coverage, never the probability of a claim.
+// A denial, press release, unnamed feed or social post adds no news source.
+const wires = new Set(['prnewswire','businesswire','globe','hn','stocktwits']);
+export function leadGroups(reports) {
+  return reportingGroups(reports.filter(n => n.k==='news' && n.s?.trim() &&
+    !wires.has(outletOf(n.s)) && rumorLead(n.t)));
+}
 export function contextFor(stock,thread,latestClose,now,index) {
   const latest=thread.reports[0];
   const open=!thread.followUp && rumorLead(latest.t);
-  const groups=reportingGroups(thread.reports).length;
+  const groups=leadGroups(thread.reports).length;
   const named=thread.reports.some(n=>index({t:n.t}).has(stock.symbol));
   const age=now-thread.first.at;
   const fresh=age>=0 && age<DAY;

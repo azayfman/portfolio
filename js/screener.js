@@ -1,5 +1,5 @@
 import validation from './screen-results.js';
-import {filteredThreads, sourceCount, readingOrder, researchList} from './attention.js';
+import {leadGroups,filteredThreads, sourceCount, readingOrder, researchList} from './attention.js';
 import {journal,historicalReplay} from './outcomes.js';
 // One daily file for the entire market. The cache is separate from portfolios
 // and the versioned app shell, so upgrading the app keeps the last good scan.
@@ -11,8 +11,8 @@ import {idOf} from './store.js';
 import {sectorMoves, DAY, matches, readScan} from './signals.js';
 import {percent, price, rough, tone, when} from './math.js';
 import {lineChart, sparkline} from './chart.js';
-import {companyIndex, coverage, phase, wording} from './events.js';
-import {lateBulletin, ago, headlines, officialSource, reportingGroups} from './news.js';
+import {citedPublisher,companyIndex, coverage, phase, wording} from './events.js';
+import {lateBulletin, ago, headlines, officialSource} from './news.js';
 import {eventBadge, timeline, followButton} from './stories.js';
 import {loadRanges} from './history.js';
 import {closeSheet, openSheet} from './sheet.js';
@@ -119,7 +119,7 @@ function reports(data, r) {
     const tagged = first.tags?.includes(r.symbol) || first.t.includes('$' + r.symbol);
     const context=priorities.get(r.symbol)?.find(p=>p.thread===thread);
     const outletCount = sourceCount(reports);
-    const groups = reportingGroups(reports);
+    const groups = leadGroups(reports);
     const all = [...new Set(reports.map(n => n.s))].join(', ');
     const last = thread.followUp;
     const before = last && data.days.findLastIndex(day => closeOf(day) < last.at);
@@ -134,7 +134,11 @@ function reports(data, r) {
       el('p', {}, last ? [eventBadge(phase(last.t)), ' Possible follow-up · ', when(last.at), ' · ', link(last.u, last.t)] : updates.length ? 'Newer rumor after an earlier update. No later response here.' : 'No matching follow-up here.'),
       el('p', {class: 'fine'}, tagged ? 'Ticker match' : 'Name or text match', ' · ', wording(first.t), ' wording · ', officialSource(first) ? 'Agency release' : first.k === 'community' ? 'Community post' : 'Media coverage'),
       el('p', {class: 'fine'}, outletCount, outletCount === 1 ? ' outlet' : ' outlets', ' · ', all, '. ', outletCount > groups.length ? 'Similar or attributed coverage may be syndicated. ' : '', 'Independent verification unknown.'),
-      context ? el('p',{class:'fine'},groups.length+' reporting '+(groups.length===1?'group':'groups')+' after checking wording, links and named sources. ',
+      el('details',{},el('summary',{},'Source breakdown · '+groups.length+(groups.length===1?' news group':' news groups')),
+        el('p',{class:'fine'},'Grouped by publisher, cited outlet, shared links and similar headlines. Excludes community posts, press wires and reports without a clear lead. Separate groups may still share a source.'),
+        groups.map((group,i)=>el('div',{class:'part'},el('b',{},'Group '+(i+1)),
+          group.map(n=>el('p',{},link(n.u,n.s+' · '+when(n.at)), citedPublisher(n.t) ? ' · Cites '+citedPublisher(n.t) : ''))))),
+      context ? el('p',{class:'fine'},
         context.awaitingClose ? 'Volume is from before this report.' : 'Latest session volume · '+multiple(r)+' the prior average. A volume change can have other causes.') : null,
       el('p', {}, reaction),
       last && before >= 0 ? [
@@ -329,7 +333,7 @@ function about(r) {
     el('span', {class: 'byline'}, eventBadge(phase(n.t)), n.s, ' · ', ago(n.at), count > 1 ? ` · ${count} outlets` : null),
     el('span', {class: 'headline'}, n.t),
     context ? el('span',{class:'byline'},context.open ? context.fresh ? 'New · No update found here' : 'No update found here' : context.status==='caution' ? context.thread.topic ? 'Check for a denial or nonresponse' : 'Topic unclear' : 'Follow-up found',
-      context.named?'':' · Tag only', ' · ',context.groups>1 ? context.groups+' reporting groups' : 'One reporting group',
+      context.named?'':' · Tag only', ' · ',context.groups>1 ? context.groups+' news groups' : context.groups ? 'One news group' : 'No qualifying news group',
       context.awaitingClose ? ' · No later close' : context.unusual ? ' · High volume' : '') : null,
     later ? el('span', {class: 'follow-up'}, eventBadge(phase(update.t)), 'Possible follow-up · ', update.t) : null);
 }

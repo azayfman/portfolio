@@ -463,3 +463,14 @@ test('tracked copies cannot inflate corroboration or serve as their own evidence
   assert.equal(reportingGroups([a,{...b,u:b.u.replace('id=1','id=2')}]).length,2);
   assert.deepEqual(reviewHistory([{...a,check:{at:now,result:'supports',url:b.u}}]),[]);
 });
+
+import {leadGroups} from '../js/attention.js';
+test('only identifiable news leads count toward multi-group priority',()=>{
+  const first=article('Alpha in talks with Delta');
+  const list=[first,{...article('Alpha reportedly exploring bid',now-8,'BBC'),k:'community'},
+    article('Alpha reportedly refuses to comment on deal',now-7,'Axios'),
+    article('Alpha reportedly considering acquisition',now-6,'PR Newswire'),
+    article('Alpha reportedly seeks a merger',now-5,'')];
+  assert.deepEqual(leadGroups(list),[[first]]);
+  assert.equal(leadGroups([...list,article('Alpha weighs offer for Delta',now-1,'BBC')]).length,2);
+});

@@ -269,6 +269,8 @@ async function checkScreener() {
   assert.equal(await sheet.locator('.beside').count(), 0);
   assert.equal(await sheet.locator('.timeline .story').count(), 2);
   assert.match(await sheet.locator('.timeline').innerText(), /Earliest rumor/);
+  await sheet.getByText("Source breakdown · 1 news group",{exact:true}).click();
+  assert.match(await sheet.locator(".timeline .reaction details").first().innerText(), /Group 1/);
   assert.equal(await sheet.locator('.timeline .reaction a[href="https://example.com/b"]').count(), 1);
   await click('Bollinger Bands (20, 2)');
   await click('Logarithmic price scale');
