@@ -453,3 +453,13 @@ test('Coinbase keeps the direct regulatory report without implicating tagged exc
   assert.deepEqual([...coverage(index,[n],now).keys()],['COIN']);
   assert.deepEqual([...index({t:'Cboe reportedly in talks'})],['CBOE']);
 });
+
+test('tracked copies cannot inflate corroboration or serve as their own evidence',()=>{
+  const a={...article('Alpha in talks with Delta'),u:'https://news.example/view?id=1&v=en'};
+  const b={...article('Possible Alpha merger',now-2,'BBC'),u:'https://news.example/view?v=en&utm_campaign=x&id=1#part'};
+  const c={...article('Alpha mulls bid, Axios reports',now-3,'BBC'),u:'https://bbc.com/2'};
+  const d=article('Alpha reportedly weighing a takeover',now-4,'Axios');
+  assert.equal(reportingGroups([a,d,c,b]).length,1);
+  assert.equal(reportingGroups([a,{...b,u:b.u.replace('id=1','id=2')}]).length,2);
+  assert.deepEqual(reviewHistory([{...a,check:{at:now,result:'supports',url:b.u}}]),[]);
+});

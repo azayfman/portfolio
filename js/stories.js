@@ -2,7 +2,7 @@ import {reviewHistory} from './attention.js';
 import {archiveReader,searchArchive} from './archive.js';
 // The News screen.
 import {ICONS, dateName, el, link, app, button, chips, icon, news, online, searchBox, store, toast} from './core.js';
-import {lateBulletin, KINDS, ago, bundle, headlines, isPaid, officialSource} from './news.js';
+import {evidenceKey,lateBulletin, KINDS, ago, bundle, headlines, isPaid, officialSource} from './news.js';
 import {openSheet, closeSheet} from './sheet.js';
 import {filingURL} from './daily.js';
 import {companyIndex, checks, validCheck, citedPublisher, eventKey, labels, phase, wording, WEEK} from './events.js';
@@ -55,7 +55,7 @@ function reviewSource(saved) {
   openSheet('Check a report', el('form',{onsubmit:e=>{
     e.preventDefault();
     const next = {result:result.value,url:source.value.trim(),at:Date.now()};
-    if (!validCheck(next) || new URL(next.url).href === new URL(saved.u).href) {
+    if (!validCheck(next) || evidenceKey(next.url) === evidenceKey(saved.u)) {
       issue.textContent = 'Use an HTTPS link to a different source without a username or password.';
       return;
     }
@@ -69,6 +69,7 @@ function reviewSource(saved) {
 
 function assessment(saved) {
   const c = saved?.check;
+  if (validCheck(c) && evidenceKey(c.url)===evidenceKey(saved.u)) return el('p',{class:'fine'},'This link repeats the original report. Edit your check to use separate evidence.');
   return validCheck(c) ? el('p',{class:'fine'},'Your check · ',checks[c.result],' · ',
     link(c.url,new URL(c.url).hostname),' · ',dateName(c.at)) : null;
 }

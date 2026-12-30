@@ -143,20 +143,34 @@ export function bundle(list) {
   return out.map(({all}) => { const lead = all.find(n => !isPaid(n)) ?? all[0]; return {...lead, more: all.filter(n => n !== lead)}; });
 }
 
-// Conservative grouping. Similar headlines, the same URL or a shared
-// attribution can collapse several publishers into one possible report.
+// Preserve article IDs and other meaningful parameters. Referral tags,
+// fragments and query ordering do not establish a second piece of evidence.
+export function evidenceKey(raw) {
+  try {
+    const url = new URL(raw);
+    if (url.protocol !== 'https:') return null;
+    url.hash = '';
+    for (const key of [...url.searchParams.keys()])
+      if (/^(?:utm_.*|fbclid|gclid|mc_cid|mc_eid|msclkid)$/i.test(key)) url.searchParams.delete(key);
+    url.searchParams.sort();
+    return url.href;
+  } catch { return null; }
+}
+
+// Combine all overlapping groups, including a repost bridging two clusters.
 export function reportingGroups(list) {
   const groups = [];
-  const source = s => outletOf(s) === 'other' ? String(s).toLowerCase().trim() : outletOf(s);
+  const source = s => outletOf(s) === 'other' ? String(s ?? '').toLowerCase().trim() : outletOf(s);
   for (const n of list) {
-    const from = source(citedPublisher(n.t) ?? n.s);
+    const row = {n, url:evidenceKey(n.u), from:source(citedPublisher(n.t) ?? n.s),
+      outlet:source(n.s), text:plain(n.t)};
     const matches = groups.filter(g => g.some(other =>
-      (n.u && other.u === n.u) || source(citedPublisher(other.t) ?? other.s) === from ||
-      plain(n.t) === plain(other.t) || bundle([n,other]).length === 1));
+      (row.url && other.url === row.url) || other.from === row.from ||
+      other.outlet === row.outlet || row.text === other.text || bundle([n,other.n]).length === 1));
     for (const group of matches) groups.splice(groups.indexOf(group),1);
-    groups.push([n,...matches.flat()]);
+    groups.push([row,...matches.flat()]);
   }
-  return groups;
+  return groups.map(g => g.map(row => row.n));
 }
 
 export function officialSource(n) {
