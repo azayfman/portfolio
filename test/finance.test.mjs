@@ -119,3 +119,16 @@ test('statement reconciliation includes dated fills and transfers once and ignor
   assert.equal(reconcileCash({...state, cash:85}, day(2), 100, day(3)).balance, 85);
   assert.equal(reconcileCash(state, day(2), 100, day(4)).balance, null);
 });
+
+import {reinvestment} from '../js/trades.js';
+test('a reinvested dividend adds fractional units on the fill date without creating extra cash', () => {
+  const dividend = {k:'dividend', d:day(1), n:5};
+  const buy = reinvestment(dividend, .037, day(3));
+  const item = stock(dividend, buy);
+  assert.equal(item.shares, .037);
+  assert.equal(item.sum.dividends, 5);
+  assert.equal(reconcileCash({items:[item], flows:[]}, day(1), 0, day(2)).balance, 5);
+  assert.equal(reconcileCash({items:[item], flows:[]}, day(1), 0, day(3)).balance, 0);
+  assert.equal(reinvestment(dividend, .037, day(0)), null);
+  assert.equal(reinvestment(dividend, 0, day(3)), null);
+});

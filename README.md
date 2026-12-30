@@ -138,3 +138,9 @@ After changing an app file, run `node tools/stamp.mjs`. Without it, installed co
 With DuckDB installed, run `python -m unittest discover -s test` to check the indicator calculations used by the market publisher.
 
 CI runs the Node tests, the Python publisher tests with DuckDB 2.0.1, and the offline integration suite in Chromium. For local testing use Node 24, Python 3.12, and Playwright with its Chromium browser installed. See `.github/workflows/check.yml` for the installation commands.
+
+### Checking cash and reinvestments
+
+In **Portfolio → Performance, cash & goals → Reconcile cash**, enter a statement balance before your chosen first day. Preview includes recorded transfers, dated purchases, net sales and manual dividends through today. Confirm to replace cash. Repeat after edits. Undated opening positions and estimated payouts are excluded. Check payment dates if using ex-dates.
+
+When adding a stock dividend, **Reinvest full dividend** records a separate fractional purchase on the actual fill date. Enter the net payout and shares received. For partial reinvestments, enter both transactions separately. Edits and deletions affect each entry individually.

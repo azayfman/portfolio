@@ -3,7 +3,7 @@ import {$, ICONS, el, app, button, chartGap, count, icon, dateName, dayName, lis
 import {MARKET, cleanAmount, cleanSymbol, idOf} from './store.js';
 import {closeSheet, field, openSheet} from './sheet.js';
 import {getLong, getToday, listCoins, matchCoins, nextReport, searchOpen, searchStocks} from './providers.js';
-import {KINDS, looksSplit, splitLabel, settle, today, cleanTrades} from './trades.js';
+import {KINDS, reinvestment, looksSplit, splitLabel, settle, today, cleanTrades} from './trades.js';
 import {join} from './daily.js';
 import {drawCharts, glow} from './motion.js';
 import {withHistory} from './bars.js';
@@ -123,7 +123,13 @@ function tradeForm(item, trade, done) {
   const amount = field(`${id}n`, '', {name: 'n', inputmode: 'decimal'}, trade?.n), each = field(`${id}p`, '', {name: 'p', inputmode: 'decimal'}, trade?.p), date = field(`${id}d`, '', {name: 'd', type: 'date', max: inDay(today())}, trade && !trade.open ? inDay(trade.d) : trade ? '' : inDay(today()));
   const fees = feeField(id + 'fee', trade?.fee);
   const byDate = el('input', {type: 'checkbox', name: 'matchDate', checked: trade?.matchDate});
+  const reinvestFields = el('div', {class:'stack', hidden:true},
+    field(id+'units', 'Shares received', {name:'units', inputmode:'decimal'}),
+    field(id+'fill', 'Reinvestment date', {name:'fill', type:'date', max:inDay(today())}, inDay(today())),
+    el('p', {class:'fine'}, 'Use the full dividend for a purchase. Enter the actual shares credited, including fractions. The dividend and purchase are saved together and edited separately.'));
+  const reinvest = el('input', {type:'checkbox', onchange:()=>{ reinvestFields.hidden = !reinvest.checked; words(); }});
   const hint = el('div', {class: 'stack'},
+    !trade && item.type === 'stock' ? [el('label', {class:'toggle'}, 'Reinvest full dividend', reinvest), reinvestFields] : null,
     el('label', {class: 'toggle'}, 'Replace just this ex-dividend date', byDate),
     el('p', {class: 'fine'}, 'Use the ex-dividend date from Activity to replace a single estimate. Any dividend saved without this option disables all estimates for this symbol.'));
   const form = el('form', {onsubmit: event => {
@@ -131,7 +137,13 @@ function tradeForm(item, trade, done) {
     const next = readTrade(form, error, trade);
     if (!next) return;
     if (store.find(item.id)?.trades !== item.trades) { error.textContent = 'Activity changed. Reopen this holding before saving.'; return; }
-    const trades = cleanTrades(trade ? item.trades.map(t => t === trade ? next : t) : [...item.trades, next]);
+    const additions = [next];
+    if (next.k === 'dividend' && reinvest.checked) {
+      const buy = reinvestment(next, cleanAmount(form.elements.units.value), Date.parse(form.elements.fill.value));
+      if (!buy) { error.textContent = 'Enter shares received and a reinvestment date from the dividend date through today.'; return; }
+      additions.push(buy);
+    }
+    const trades = cleanTrades(trade ? item.trades.map(t => t === trade ? next : t) : [...item.trades, ...additions]);
     if (settle(trades, store.facts[item.id]).short) { error.textContent = `That sells more than you owned on ${dateName(next.d)}.`; return; }
     store.edit(item.id, {trades});
     done();
@@ -148,6 +160,7 @@ function tradeForm(item, trade, done) {
   function words() {
     const k = form.querySelector('[name=kind]:checked').value;
     hint.hidden = k !== 'dividend';
+    if (form.elements.fill) form.elements.fill.disabled = hint.hidden || !reinvest.checked;
     amount[0].textContent = k === 'dividend' ? 'Total paid to you, in US dollars' : `How many ${unit}`;
     each[0].textContent = 'Price for each, in US dollars (optional)';
     for (const node of [...each, ...fees]) node.hidden = k === 'dividend';

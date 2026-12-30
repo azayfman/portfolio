@@ -169,3 +169,13 @@ export function activityCSV(rows) {
     t.k === 'dividend' ? '' : t.n, t.p, dollars(t.amount), dollars(t.profit), t.k === 'split' ? 'Market data' : t.automatic ? 'Estimated' : 'Entered', ...(fees ? [t.fee ?? ''] : []),
   ].join(','))].join('\r\n') + '\r\n';
 }
+
+// Record both legs with one save. Broker-reported units avoid rounding a
+// fractional fill to the nearest cent before deriving the cost basis.
+export function reinvestment(dividend, units, date) {
+  if (dividend.k !== 'dividend' || !(units > 0) || !Number.isFinite(units) ||
+      !Number.isFinite(date) || date < dividend.d || date > today()) return null;
+  const price = dividend.n / units;
+  if (!Number.isFinite(price) || price <= 0 || !Number.isFinite(price * units)) return null;
+  return {k:'buy', d:date, n:units, p:price};
+}
