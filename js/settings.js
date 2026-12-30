@@ -1,3 +1,4 @@
+import {lockSettings} from './lock.js';
 // The Settings screen.
 import {$, el, app, backfill, chips, dayName, link, online, store, sync, wake} from './core.js';
 import {columns, importTrades} from './import.js';
@@ -233,6 +234,7 @@ export function settingsView() {
         preference('Cover app when switching away','cover'),
         el('p',{class:'fine'},'The cover keeps open forms in place until you tap to return. It does not authenticate you or encrypt device storage.'))),
     group('Your data',
+      setting('lock','Screen lock','Password',lockSettings()),
       setting('accounts','Portfolios', account?.name || 'Main',
         el('p', {class:'fine'}, 'Each portfolio has its own holdings, settings, keys and backups on this device. Bookmark additional portfolios to open them directly.'),
         [{id:'',name:'Main'}, ...accounts()].filter(a=>a.id !== (account?.id || '')).map(a=>

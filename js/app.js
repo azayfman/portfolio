@@ -1,3 +1,4 @@
+import {hasLock,screenLock,watchLock} from './lock.js';
 import {account, accountKey} from './accounts.js';
 import {openInsights} from './insights.js';
 // Starts the app: the frame around the screens, moving between them, and catching up when a connection returns.
@@ -164,7 +165,13 @@ addEventListener('storage', e => {
 // A separate top-layer dialog also covers temporarily revealed sheets and
 // expanded charts. Leave unsaved forms intact through backgrounding.
 function cover() {
-  if (!store.state.cover || $('privacy-cover')) return;
+  const locked=hasLock();
+  if (!store.state.cover && !locked) return;
+  const existing=$('privacy-cover');
+  if (existing) {
+    if (locked) screenLock(existing);
+    return;
+  }
   const dialog = document.createElement('dialog');
   dialog.id = 'privacy-cover';
   dialog.setAttribute('aria-label','Portfolio hidden');
@@ -173,12 +180,14 @@ function cover() {
   resume.textContent = 'Return to portfolio';
   resume.onclick = () => { dialog.close(); dialog.remove(); };
   dialog.addEventListener('cancel',e=>e.preventDefault());
-  dialog.append(resume);
+  if (locked) screenLock(dialog);
+  else dialog.append(resume);
   document.body.append(dialog);
   dialog.showModal();
 }
 document.addEventListener('visibilitychange',()=>{ if (!visible()) cover(); });
 addEventListener('pagehide',cover);
+watchLock(cover);
 if (store.damaged) { tab = 'settings'; unfold('backup'); }
 if (store.state.autoHide && !store.damaged) store.set({hidden: 'all'});
 applyTheme();
