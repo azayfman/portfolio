@@ -199,3 +199,24 @@ export function basket(items, history, end, days) {
   rows.sort((a,b)=>b.move-a.move);
   return {start,end,rows,mean:rows.length ? rows.reduce((s,r)=>s+r.move,0)/rows.length : null};
 }
+
+// End-of-month cash flows. Withdrawals are in today's dollars and rise
+// with inflation during both the saving and spending phases.
+export function retirement(start, monthly, years, drawYears, spending, growth, inflation) {
+  if (![start,monthly,years,drawYears,spending,growth,inflation].every(Number.isFinite) ||
+      Math.min(start,monthly,years,spending) < 0 || growth <= -100 || inflation <= -100 ||
+      !Number.isInteger(years) || !Number.isInteger(drawYears) || drawYears < 1 || years+drawYears > 160) return null;
+  const factor = (1+growth/100)**(1/12), cost = (1+inflation/100)**(1/12);
+  const atRetirement = project(start,monthly,growth,years*12);
+  let balance = atRetirement, required = 0, exhausted = null;
+  for (let m=1;m<=drawYears*12;m++) {
+    const expense = spending * cost**(years*12+m);
+    required += expense / factor**m;
+    balance = balance*factor-expense;
+    if (balance < -.00001 && exhausted === null) exhausted = m;
+    balance = Math.max(0,balance);
+  }
+  const realEnd = balance / cost**((years+drawYears)*12);
+  if (![atRetirement,required,realEnd].every(Number.isFinite)) return null;
+  return {atRetirement,required,realEnd,exhausted};
+}

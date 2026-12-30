@@ -4,11 +4,11 @@ A personal stock and crypto tracker for the Home Screen. It opens without a conn
 
 ## Using this release
 
-- **Portfolio → Performance, cash & goals** opens period returns, drawdown, dividend and sale reports, alternative lot comparisons, cash transfers, a rebalancing preview, a purchase simulator and a savings goal calculator. Each report uses the current portfolio only. Complete trade dates and coverage are required for historical performance.
-- **Portfolio → Hide amounts** cycles through full masking, percentages with quantities, and visible amounts. Quantities and public quotes can reveal financial values. A reveal inside a detail panel applies to that panel. Settings can start each new session masked.
+- **Portfolio → Performance, cash & goals** opens period returns, drawdown, dividend and sale reports, alternative lot comparisons, cash transfers, a rebalancing preview, a purchase simulator and a savings goal calculator and retirement scenarios. Each report uses the current portfolio only. Complete trade dates and coverage are required for historical performance.
+- **Portfolio → Hide amounts** cycles through full masking, percentages with quantities, and visible amounts. Quantities and public quotes can reveal financial values. A reveal inside a detail panel applies to that panel. Settings can start each session masked, hide quantities in percentage view and cover open screens when you switch away.
 - **Settings → Portfolios** creates separate local portfolios. Each has separate keys, transactions, saved screens, news and backups. Return to Main from the same menu. These profiles share a browser origin and are not an access-control boundary.
 - **Settings → Backup** exports an ordinary JSON file or a password-protected file. Protected files use Web Crypto with PBKDF2-SHA256 and AES-256-GCM. Keep the password elsewhere. Keys are excluded. A restore saves a local recovery copy first. Optional daily copies keep up to five days of edits. Device data and recovery copies are unencrypted. Save a separate backup before uninstalling.
-- **Import trade CSV** accepts the exact header below, one unquoted USD transaction per row in execution order. Use ISO dates. For dividend, enter dollars in quantity and leave price and fee empty. Convert brokerage statements before import. Activity exports have other columns. Import checks the whole file and rejects likely duplicates.
+- **Import trade CSV** accepts the exact header below, one unquoted USD transaction per row in execution order. Use ISO dates. For dividend, enter dollars in quantity and leave price and fee empty. Dated Activity exports and Robinhood nine-column activity files filtered to USD equity Buy and Sell records are also supported. Confirm execution order and inferred fees before relying on imported balances. Import checks the whole file and rejects likely duplicates.
 
 ```csv
 date,symbol,asset,action,quantity,price,fee
@@ -17,7 +17,7 @@ date,symbol,asset,action,quantity,price,fee
 - **Watchlist → Price alerts** sets percentage-based price targets and shows recent hits. Alerts are checked while open. Recorded daily extremes can establish some crossings but cannot reconstruct the exact time.
 - **Charts** support expanded view, a percentage axis, buy and sale markers, and on individual securities, moving averages, Bollinger Bands (20 closes, two population standard deviations), logarithmic scaling, RSI and MACD. Each period uses one available sample. Zooming into sparse historical data does not create new observations.
 - **Screener** supports saved screens, comparison and additional liquidity, event and risk filters. Follow a rumor to review possible updates under News. A shared company and topic can still connect unrelated stories. Outlet counts do not establish independent confirmation. Headline tone does not predict a trade outcome.
-- **Outlook** uses completed aligned dates. The shipped model has not been retrained with the revised selection rules. The app withholds the annual fund estimate because its intended 80% range covered only about 34% of outcomes in the weakest test year.
+- **Outlook** uses completed aligned dates. The refreshed model uses trailing liquidity selection. The app withholds the annual fund estimate because its intended 80% range covered only about 34% of outcomes in the weakest test year.
 
 ## Install on an iPhone or iPad
 
@@ -78,7 +78,7 @@ Use **+** to record a purchase, including for symbols already on your watchlist.
 
 Automatic dividends are estimates based on available ex-dividend dates and may be incomplete. By default a manual dividend replaces all estimates for that symbol. Select the matching ex-dividend date option on every manual payment to keep estimates on other dates. Use the ex-date, which can differ from the payment date. These calculations do not determine tax liability.
 
-Period returns use an approximate time-weighted method with buys at the start and sales and dividends at the end of each interval. Money-weighted annual returns require at least a year and a conventional pattern of cash flows. Results exclude separate idle cash. Estimated dividends, sparse prices and missing corporate actions affect these figures. FIFO and LIFO comparisons illustrate remaining lots and realized gains. They do not change the main ledger or establish a tax filing position.
+Period returns use an approximate time-weighted method with buys at the start and sales and dividends at the end of each interval. Money-weighted annual returns require at least a year and a conventional pattern of cash flows. Results exclude separate idle cash. Estimated dividends, sparse prices and missing corporate actions affect these figures. FIFO, LIFO and highest-cost-first comparisons illustrate remaining lots and realized gains. They do not change the main ledger or establish a tax filing position.
 
 ## What it comes with
 

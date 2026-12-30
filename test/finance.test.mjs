@@ -181,3 +181,13 @@ test('basket returns exclude stale endpoints and future prices and weight member
   assert.equal(r.rows.length,2);
   assert.equal(basket(items,data,day(21),14).mean,null);
 });
+
+import {retirement} from '../js/reports.js';
+test('retirement budgets include inflation in deferral and withdrawals and stop at zero',()=>{
+  assert.deepEqual(retirement(0,100,1,1,100,0,0),{atRetirement:1200,required:1200,realEnd:0,exhausted:null});
+  assert.equal(retirement(100,0,0,1,50,0,0).exhausted,3);
+  const x=retirement(1200,0,2,1,100,0,5);
+  assert.ok(x.required>1200*1.05**2);
+  assert.equal(x.realEnd,0);
+  assert.equal(retirement(0,0,0,1.5,100,0,0),null);
+});

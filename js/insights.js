@@ -2,7 +2,7 @@ import {app, button, dateName, el, own, store} from './core.js';
 import {openSheet} from './sheet.js';
 import {activity, today} from './trades.js';
 import {change, gainSeries, money, percent, totals} from './math.js';
-import {benchmarkRisk, longTerm, rebalance, reconcileCash, returns, risk, annualReturn, project, compareLots} from './reports.js';
+import {retirement, benchmarkRisk, longTerm, rebalance, reconcileCash, returns, risk, annualReturn, project, compareLots} from './reports.js';
 
 const day = 86400000;
 const note = text => el('p', {class:'fine'}, text);
@@ -178,6 +178,26 @@ function simulation(items) {
     el('div',{class:'stack'},note('Uses the last available quote and fractional units. No fees, taxes or orders. Does not change your holdings.'),symbol,spend,move,output));
 }
 
+function retirementPlan(t) {
+  const fields = [field('Current savings ($)',t.unpriced ? '' : t.value.toFixed(2)),
+    field('Monthly contribution ($)',0),field('Years until retirement',20,0,80),
+    field('Years in retirement',30,1,80),field('Monthly spending in today’s dollars ($)',0),
+    field('Annual return (%)',4,-50,40),field('Annual inflation (%)',2,0,25)];
+  for (const i of [2,3]) fields[i].lastChild.step = '1';
+  const result = el('div',{'aria-live':'polite'});
+  const preview = () => {
+    if (fields.some(f=>!f.lastChild.validity.valid)) return result.replaceChildren(note('Check the highlighted inputs and use whole years.'));
+    const r = retirement(...fields.map(f=>f.lastChild.valueAsNumber));
+    if (!r) return result.replaceChildren(note('Check the assumptions.'));
+    result.replaceChildren(grid(fact('At retirement',money(r.atRetirement)),fact('Needed at retirement',money(r.required)),
+      fact('Surplus or shortfall',change(r.atRetirement-r.required)),fact('Final balance today’s dollars',money(r.realEnd))),
+      note(r.exhausted ? 'First unfunded payment in month '+r.exhausted+' of retirement.' : 'This scenario covers the selected spending period.'));
+  };
+  preview();
+  return el('details',{class:'part',oninput:preview},el('summary',{},'Retirement scenario'),
+    el('div',{class:'inside stack'},note('Illustration using a constant annual return and fixed monthly contributions until retirement. Spending increases with inflation. Excludes taxes, fees, market fluctuations and outside income.'),el('div',{class:'plan'},fields),result));
+}
+
 function plan(t) {
   const start = field('Starting balance ($)', t.unpriced ? '' : t.value.toFixed(2)), monthly = field('Monthly deposit ($)', 0),
     rate = field('Assumed annual return (%)', 0,-99,100), years = field('Years',10,1,80), goal = field('Target balance ($)', store.state.goal ?? '');
@@ -261,5 +281,5 @@ export function openInsights() {
   const {items, hidden, cash} = store.state, t = totals(items, store.quotes, cash), rows = activity(items, store.facts);
   openSheet('Performance & planning',el('div',{class:'stack'},
     hidden === 'all' ? note('Show percentages on Portfolio to view performance.') : [performance(rows),income(rows)],
-    hidden ? note('Show amounts on Portfolio to plan goals and record cash transfers.') : [lotReport(items),ledger(),reconciliation(),allocation(items,cash),simulation(items),plan(t)]));
+    hidden ? note('Show amounts on Portfolio to plan goals and record cash transfers.') : [lotReport(items),ledger(),reconciliation(),allocation(items,cash),simulation(items),plan(t),retirementPlan(t)]));
 }
