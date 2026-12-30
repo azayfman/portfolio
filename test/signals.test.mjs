@@ -373,3 +373,17 @@ test('rumor coverage warnings use the publication time even just after a success
   assert.equal(lateBulletin(now-89*60000,now),false);
   assert.equal(lateBulletin(undefined,now),false);
 });
+
+test('publisher retries transient fetch failures once with a per-host budget and never retries 403',async()=>{
+  const sources=Array.from({length:5},(_,i)=>['test','news','https://one.example/'+i]);
+  const counts=Array(5).fill(0);
+  const result=await collect(sources,async (source,i)=>{
+    counts[i]++;
+    if (i===0 && counts[i]===2) return ['recovered'];
+    throw Error(i===1?'HTTP 403':i===0?'fetch failed':'HTTP 503');
+  },async ms=>assert.ok(ms>=1000));
+  assert.deepEqual(result[0].value,['recovered']);
+  assert.equal(counts[1],1);
+  assert.equal(counts.reduce((a,b)=>a+b),7);
+  assert.equal(result.filter(r=>r.status==='rejected').length,4);
+});

@@ -182,7 +182,7 @@ export function eventArchive(previous, items, stocks, now=Date.now()) {
 
 // Keep feed slot numbers stable. Limit concurrent requests to each host,
 // and avoid repeatedly hitting an endpoint that has already rate limited us.
-export async function collect(sources, fetchFeed=load) {
+export async function collect(sources, fetchFeed=load, pause=ms=>new Promise(resolve=>setTimeout(resolve,ms))) {
   const queues=new Map(), results=[];
   for (const [i,source] of sources.entries()) {
     const host=new URL(source[2]).hostname;
@@ -190,13 +190,24 @@ export async function collect(sources, fetchFeed=load) {
     queues.get(host).push(i);
   }
   await Promise.all([...queues.values()].map(async queue=>{
-    let limited=false;
+    let limited=false, retries=2;
     async function next(){
       while(queue.length) {
         const i=queue.shift();
         try {
           if (limited) throw Error('Rate limited');
-          const value=await fetchFeed(sources[i],i);
+          let value;
+          try { value=await fetchFeed(sources[i],i); }
+          catch(error) {
+            // A transient connection failure on one search should not lose
+            // all its new stories. Bound retry traffic per host, even on outages.
+            if (limited || retries<=0 || !(error.name==='TimeoutError' ||
+                /^(fetch failed|HTTP (408|500|502|503|504))$/.test(error.message))) throw error;
+            retries--;
+            await pause(1250);
+            if (limited) throw error;
+            value=await fetchFeed(sources[i],i);
+          }
           results[i]={status:'fulfilled',value};
         } catch(reason) {
           if (reason.message==='HTTP 429') limited=true;
