@@ -379,3 +379,12 @@ test('portfolio weight targets survive backup restore and reject malformed alloc
   data.items[0].targetBps=10001;
   assert.equal(readBackup(JSON.stringify(data)),null);
 });
+
+import {blendPrices} from '../js/reports.js';
+test('custom benchmark holds shares across shared closes and fails closed on missing components',()=>{
+  const items=[{id:'a',benchmarkBps:6000},{id:'b',benchmarkBps:4000},{id:'c'}];
+  const history={a:{points:[[1,20],[2,10],[3,20],[4,40]]},b:{points:[[2,100],[4,50]]}};
+  assert.deepEqual(blendPrices(items,history),[[2,100],[4,260]]);
+  assert.deepEqual(blendPrices(items,{a:history.a}),[]);
+  assert.deepEqual(blendPrices(items.slice(1),history),[]);
+});

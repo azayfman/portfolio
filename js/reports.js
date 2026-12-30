@@ -96,6 +96,21 @@ export function rebalance(positions, cash, deposit) {
 
 // Last common observation per completed calendar week, Monday to Sunday.
 // Reject long gaps instead of treating multi-week returns as weekly moves.
+export function blendPrices(items, history) {
+  const parts = items.filter(i=>i.benchmarkBps);
+  if (parts.reduce((s,i)=>s+i.benchmarkBps,0)!==10000) return [];
+  const maps = parts.map(i=>new Map(history[i.id]?.points));
+  const result = [];
+  let initial;
+  for (const date of maps[0].keys()) {
+    const prices = maps.map(m=>m.get(date));
+    if (!prices.every(p=>Number.isFinite(p) && p>0)) continue;
+    initial ??= prices;
+    result.push([date,prices.reduce((sum,p,j)=>sum+p/initial[j]*parts[j].benchmarkBps/100,0)]);
+  }
+  return result;
+}
+
 export function benchmarkRisk(series, points, now) {
   const prices = new Map(points), weeks = new Map();
   const week = d => Math.floor((d / DAY + 3) / 7);

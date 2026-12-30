@@ -5,7 +5,7 @@ import {app, button, dateName, el, own, store} from './core.js';
 import {openSheet} from './sheet.js';
 import {activity, today} from './trades.js';
 import {position, change, gainSeries, money, percent, totals} from './math.js';
-import {gainTax, retirement, benchmarkRisk, longTerm, rebalance, reconcileCash, returns, risk, annualReturn, project, compareLots} from './reports.js';
+import {blendPrices, gainTax, retirement, benchmarkRisk, longTerm, rebalance, reconcileCash, returns, risk, annualReturn, project, compareLots} from './reports.js';
 
 const day = 86400000;
 const note = text => el('p', {class:'fine'}, text);
@@ -20,9 +20,38 @@ function compareBenchmark(series) {
   const choose = el('select', {'aria-label':'Performance benchmark'},
     [...candidates].filter(([id])=>store.history[id]?.points?.length).map(([id,label])=>el('option',{value:id},label)));
   if (!choose.length) return null;
+  const items = store.state.items;
+  const fields = items.map(i=>field(i.symbol+' · '+i.type+' (%)',(i.benchmarkBps??0)/100,0,100));
+  const status = el('p',{role:'status',class:'fine'});
+  choose.append(el('option',{value:'blend'},'Custom benchmark'));
+  if (items.some(i=>i.benchmarkBps)) choose.value='blend';
+  function save(clear) {
+    const values = fields.map(f=>Math.round(f.lastChild.valueAsNumber*100));
+    if (!clear && (fields.some(f=>!f.lastChild.validity.valid) || values.reduce((a,b)=>a+b,0)!==10000)) {
+      status.textContent='Set weights totaling 100% to two decimal places.';
+      return;
+    }
+    const current=store.state.items;
+    if (current.length!==items.length || current.some((i,j)=>i.id!==items[j].id)) {
+      status.textContent='Symbols changed. Reopen this report before saving.';
+      return;
+    }
+    if (!store.setItems(current.map((i,j)=>({...i,benchmarkBps:clear?undefined:values[j]})))) return;
+    choose.selectedIndex=clear?0:choose.length-1;
+    if (clear) fields.forEach(f=>f.lastChild.value=0);
+    status.textContent=clear?'Benchmark cleared.':'Benchmark saved.';
+    calculate();
+    app.render();
+  }
+  const editor=el('details',{},el('summary',{},'Edit custom benchmark'),
+    el('div',{class:'stack'},note('Choose initial percentages from tracked symbols. Shares stay fixed from the first shared historical close. Removing a symbol can invalidate the weights.'),
+      fields,button('Save benchmark',()=>save(false)),button('Clear benchmark',()=>save(true),'quiet'),status));
   const output = el('div',{'aria-live':'polite'});
   function calculate() {
-    const r = benchmarkRisk(series,store.history[choose.value]?.points ?? [],today());
+    const blend=choose.value==='blend';
+    const points=blend?blendPrices(store.state.items,store.history):store.history[choose.value]?.points;
+    if (blend && !points.length) return output.replaceChildren(note('Check that saved weights total 100% and all components have shared price history.'));
+    const r = benchmarkRisk(series,points ?? [],today());
     if (!r) return output.replaceChildren(note('Requires 12 consecutive weekly returns with matching prices and no large gaps.'));
     output.replaceChildren(note(dateName(r.start)+' – '+dateName(r.end)+' · '+r.n+' weeks'),
       grid(fact('Portfolio',percent(r.portfolio,1)),fact('Benchmark',percent(r.benchmark,1)),
@@ -32,7 +61,7 @@ function compareBenchmark(series) {
   calculate();
   choose.addEventListener('change',calculate);
   return el('details', {},el('summary',{},'Benchmark & risk'),
-    el('div',{class:'inside stack'},choose,output,
+    el('div',{class:'inside stack'},choose,editor,output,
       note('Uses the last shared price date in each completed week, up to 52 weeks. Portfolio returns include recorded or estimated dividends. The benchmark excludes dividends. Trading hours can differ.'),
       note('Volatility and tracking error measure variation in weekly returns and differences from the benchmark, scaled to a year. Beta measures sensitivity to the benchmark. Correlation measures how closely they move together.')));
 }
