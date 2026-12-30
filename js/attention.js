@@ -14,11 +14,12 @@ export function contextFor(stock,thread,latestClose,now,index) {
   const open=!thread.followUp && rumorLead(latest.t);
   const groups=reportingGroups(thread.reports).length;
   const named=thread.reports.some(n=>index({t:n.t}).has(stock.symbol));
-  const fresh=thread.first.at>now-DAY;
+  const age=now-thread.first.at;
+  const fresh=age>=0 && age<DAY;
   const awaitingClose=latestClose<=thread.first.at;
   const unusual=!awaitingClose && stock.volume>=1.5;
   const status=thread.followUp ? phase(thread.followUp.t) : open ? 'open' : 'caution';
-  return {thread,latest,open,groups,named,fresh,awaitingClose,unusual,status};
+  return {thread,latest,open,groups,named,fresh,age,awaitingClose,unusual,status};
 }
 
 export function researchList(stocks,byStock,latestClose,now,index) {
@@ -56,6 +57,8 @@ export function reviewHistory(saved) {
 
 export const sourceCount=list=>new Set(list.map(n=>outletOf(n.s)==='other'?n.s.toLowerCase():outletOf(n.s))).size;
 const threadFilters={
+  hour:t=>t.open && t.fresh && t.age<3600000,
+  sixHours:t=>t.open && t.fresh && t.age<6*3600000,
   priority:t=>t.open && t.named && t.fresh && t.groups>1,
   beforeClose:t=>t.open && t.awaitingClose,
   volumeNews:t=>t.open && t.unusual,

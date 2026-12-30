@@ -409,3 +409,12 @@ test('denials in rumor mode must be the follow-up of the same topic',()=>{
   assert.equal(result.has('ABC'),false);
   assert.equal(filteredThreads(data,'denial','attention',false),null);
 });
+
+test('a repeated rumor does not reset the one-hour or six-hour filters',()=>{
+  const stocks=[{symbol:'ABC',name:'Alpha',volume:1}];
+  const index=companyIndex(stocks);
+  const reports=[article('Alpha in talks with Beta',now-2*3600000),article('Alpha reportedly buying Beta',now-500)];
+  const data=researchList(stocks,coverage(index,reports,now),now-300,now,index);
+  assert.equal(filteredThreads(data,'hour','attention').size,0);
+  assert.equal(filteredThreads(data,'sixHours','attention').size,1);
+});
