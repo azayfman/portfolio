@@ -228,3 +228,15 @@ test('extended sessions preserve the US evening beyond UTC midnight',async t=>{
   });
   assert.equal((await getToday({type:'stock',symbol:'ABC'},{chartKey:'hours',extended:true})).length,2);
 });
+
+import {alternateQuote} from '../js/providers.js';
+test('alternate stock quotes require matching ticker, USD currency and timestamp',async t=>{
+  const q={symbol:'ABC',currency:'USD',timestamp:1790000000,close:'23.00',previous_close:'22.00'};
+  t.mock.method(globalThis,'fetch',async()=>new Response(JSON.stringify(q)));
+  assert.equal((await alternateQuote('ABC','alt')).price,23);
+  await assert.rejects(alternateQuote('XYZ','alt'));
+  q.currency='EUR';
+  await assert.rejects(alternateQuote('ABC','alt'));
+  q.currency='USD'; q.timestamp=Date.now();
+  await assert.rejects(alternateQuote('ABC','alt'));
+});

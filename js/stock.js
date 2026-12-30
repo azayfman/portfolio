@@ -6,7 +6,7 @@ import {currencies, exchange, originalFill} from './currency.js';
 import {$, ICONS, el, app, button, chartGap, count, icon, dateName, dayName, link, listed, online, own, past, priceLine, rangedChart, store, sync, backfill, toast, wake} from './core.js';
 import {MARKET, cleanAmount, cleanSymbol, idOf} from './store.js';
 import {closeSheet, field, openSheet} from './sheet.js';
-import {getLong, getToday, intervals, listCoins, matchCoins, nextReport, searchOpen, searchStocks} from './providers.js';
+import {alternateQuote, getLong, getToday, intervals, listCoins, matchCoins, nextReport, searchOpen, searchStocks} from './providers.js';
 import {lotPicker} from './lot-picker.js';
 import {KINDS, reinvestment, looksSplit, splitLabel, settle, today, cleanTrades} from './trades.js';
 import {filingURL, join} from './daily.js';
@@ -352,6 +352,27 @@ function tidySection(item, redraw) {
       el('label', {class: 'toggle'}, el('span', {}, 'Keep at the top of the watchlist'), el('input', {type: 'checkbox', checked: item.pinned, onchange: e => { store.edit(item.id, {pinned: e.target.checked}); app.render(); }})))));
 }
 
+function refreshAlternate(item) {
+  if (item.type!=='stock' || !store.state.chartKey) return null;
+  const status=el('p',{role:'status',class:'fine'});
+  const request=button('Check Twelve Data price',async()=>{
+    if (request.disabled) return;
+    const key=store.state.chartKey;
+    request.disabled=true;
+    status.textContent='Checking quote…';
+    try {
+      const q=await alternateQuote(item.symbol,key);
+      if (!status.isConnected || key!==store.state.chartKey) return;
+      const saved=store.saveQuote(item.id,q);
+      status.textContent='Twelve Data · '+price(q.price)+' · '+when(q.at)+(saved?'':' · Kept the existing quote.');
+      if (saved) app.render();
+    } catch (e) {
+      status.textContent=({limit:'Request limit reached. Try later.',denied:'Your plan does not cover this quote.',key:'Check your Twelve Data key.'})[e.kind] ?? 'Could not verify a USD quote for this symbol.';
+    } finally { request.disabled=false; }
+  },'quiet');
+  return el('div',{},request,status);
+}
+
 export function openItem(id, side = 0, back = null) {
   drawCharts();
   const compare = {ids: []}; // comparisons belong to this opening of this stock
@@ -414,7 +435,7 @@ export function openItem(id, side = 0, back = null) {
   draw();
   const order = app.order.includes(id) ? app.order.filter(i => store.find(i)) : store.state.items.map(i => i.id), at = order.indexOf(id);
   const step = order.length > 1 ? by => openItem(order[(at + by + order.length) % order.length], by, back) : null;
-  openSheet(first.symbol, [back ? button('Back to activity', back, 'quiet') : null, store.nameOf(first) ? el('p', {class: 'fine'}, store.nameOf(first)) : null, top, chart, undoArea, mine, numbers,
+  openSheet(first.symbol, [back ? button('Back to activity', back, 'quiet') : null, store.nameOf(first) ? el('p', {class: 'fine'}, store.nameOf(first)) : null, top, chart, undoArea, mine, numbers, refreshAlternate(first),
     f?.about ? el('details', {class: 'about'}, el('summary', {}, `About ${store.nameOf(first) ?? first.symbol}`), el('p', {}, f.about)) : null,
     view,
     about,

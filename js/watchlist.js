@@ -252,7 +252,7 @@ function coverageSheet() {
       const q = store.quotes[i.id], issue = sync.problems[i.id], prices = store.history[i.id]?.points;
       const health = quoteHealth(i.type,q,now);
       const alert = !['Recent','Daily close'].includes(health);
-      const source = !q ? '' : i.type === 'crypto' ? 'Coinbase' : q.closing ? 'Daily feed' : 'Stock quote';
+      const source = !q ? '' : i.type === 'crypto' ? 'Coinbase' : q.closing ? 'Daily feed' : q.provider==='Twelve Data' ? 'Twelve Data' : 'Finnhub';
       return {alert, row:el('li',{},button([
         el('span',{class:'who'},el('b',{},i.symbol,' · ',health),
           el('small',{},q?.at ? source+' · '+when(q.at) : 'Price date unavailable'),
