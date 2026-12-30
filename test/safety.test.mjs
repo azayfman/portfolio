@@ -244,3 +244,22 @@ test('only actual broker dividend reinvestment fills are paired, in either file 
   const out=activityCSV(activity([item],{})), other=createStore(memory());
   assert.equal(importTrades(out,other.state,{}).items.find(i=>i.symbol==='ABC').trades[1].drip,true);
 });
+
+import {exchange} from '../js/currency.js';
+test('Activity exports round-trip currency and purchase IDs without spreadsheet formulas or reset lot elections', () => {
+  const s=createStore(memory()), d=Date.UTC(2025,0,1);
+  const item={id:'stock:ABC',symbol:'ABC',type:'stock',trades:[
+    {k:'buy',n:1,p:20,d,lotId:'one'},
+    exchange({k:'buy',n:1,p:15,d,lotId:'-two',fee:.1},'EUR',1.2),
+    {k:'sell',n:1,p:50,d:d+86400000,lots:[{id:'-two',n:1}]}
+  ]};
+  const csv=activityCSV(activity([item],{}));
+  assert.ok(!csv.includes(',-two'));
+  assert.match(csv,/lot_-two=1/);
+  const fresh=importTrades(csv,s.state,{});
+  assert.ok(s.restoreBackup(fresh));
+  assert.equal(s.find(item.id).cost,20);
+  assert.equal(s.find(item.id).trades[1].fx.rate,1.2);
+  assert.throws(()=>importTrades(csv.replace('lot_-two=1','lot_none=1'),createStore(memory()).state,{}));
+  assert.throws(()=>importTrades(csv.replace('EUR,1.2','EUR,1.3'),createStore(memory()).state,{}));
+});

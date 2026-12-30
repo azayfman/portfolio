@@ -1,7 +1,7 @@
 // Strict interchange format. Reject ambiguous broker columns and mixed
 // date formats. Do not overwrite existing history or infer split factors.
 import {cleanSymbol, makeBackup, readBackup} from './store.js';
-import {settle, today, tradeAmount} from './trades.js';
+import {settle, today, tradeAmount, detailsHeader} from './trades.js';
 export const columns = 'date,symbol,asset,action,quantity,price,fee';
 // Parse quoted descriptions, escaped quotes and embedded newlines locally.
 export function csv(text) {
@@ -58,7 +58,8 @@ function brokerRow(row, index) {
 export function importTrades(text, state, facts) {
   const [names=[],...lines] = csv(text.trim().replace(/\r\n?/g,'\n'));
   const header = names.join(',').toLowerCase(), broker = header === robinhood;
-  const activity = header === native || header === native+',fee usd';
+  const details = header === native+',fee usd'+detailsHeader.toLowerCase();
+  const activity = details || header === native || header === native+',fee usd';
   if ((!broker && !activity && header !== columns) || names.length !== header.split(',').length || !lines.length) throw Error('Use a supported CSV header shown in Settings.');
   let ignored = 0, payments = 0, reinvested = 0;
   const entries = [];
@@ -94,6 +95,20 @@ export function importTrades(text, state, facts) {
     if (broker && k === 'dividend') payments++;
     if (drip) reinvested++;
     const entry = {d,k,n,p,...(drip && {drip:true}),...(net !== undefined && {net}),...(fee && {fee}),...(k === 'dividend' && matchDate && {matchDate:true})};
+    if (details) {
+      const [code,rate,value,originalFee,purchase,lots] = line.slice(10);
+      if (code || rate || value || originalFee) entry.fx={code,rate:decimal(rate),value:decimal(value),fee:decimal(originalFee)};
+      const reference = raw => {
+        if (!/^lot_[A-Za-z0-9_-]{1,64}$/.test(raw)) throw Error('Invalid purchase reference on row '+(index+2)+'.');
+        return raw.slice(4);
+      };
+      if (purchase) entry.lotId=reference(purchase);
+      if (lots) entry.lots=lots.split('|').map(pair=>{
+        const [raw,n,...extra] = pair.split('=');
+        if (extra.length) throw Error('Invalid sale allocation on row '+(index+2)+'.');
+        return {id:reference(raw),n:decimal(n)};
+      });
+    }
     entries.push({id,entry});
     item.trades.push(entry);
     touched.add(id);
@@ -114,6 +129,6 @@ export function importTrades(text, state, facts) {
   if (!touched.size) throw Error('No entered transactions in this export.');
   const result = readBackup(JSON.stringify({...file,items:[...map.values()]}));
   if (!result || result.items.some(i => touched.has(i.id) && (settle(i.trades,facts[i.id]).short || settle(i.trades,facts[i.id]).lotProblem)))
-    throw Error('Invalid amounts or sale exceeds recorded shares. Check historical split coverage first.');
+    throw Error('Invalid amounts, cash balance or sale exceeds recorded shares. Check prices, lots and split coverage.');
   return {...result, count:lines.length-ignored,ignored,broker,payments,reinvested};
 }

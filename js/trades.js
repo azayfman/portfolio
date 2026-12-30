@@ -155,13 +155,17 @@ export function activityTotals(rows) {
 }
 
 // Only validated symbols, dates, fixed labels and numbers. No notes, account settings or credentials.
+export const detailsHeader = ',Currency,USD per unit,Original price or dividend,Original fee,Purchase ID,Sale allocations';
 export function activityCSV(rows) {
-  const fees = rows.some(t => t.fee);
-  const header = 'Date,Symbol,Asset,Activity,Quantity,Unit price USD,Amount USD,Realized gain USD,Source' + (fees ? ',Fee USD' : '');
+  const details = rows.some(t => t.fx || t.lots || t.lotId);
+  const fees = details || rows.some(t => t.fee);
+  const header = 'Date,Symbol,Asset,Activity,Quantity,Unit price USD,Amount USD,Realized gain USD,Source' + (fees ? ',Fee USD' : '') + (details ? detailsHeader : '');
   const dollars = n => n == null ? '' : n.toFixed(2);
   return [header, ...rows.map(t => [
     t.open ? '' : new Date(t.d).toISOString().slice(0, 10), t.symbol, t.type, t.k === 'split' ? splitLabel(t.ratio) + ' split' : t.open ? 'Opening balance' : t.drip ? 'Reinvested' : KINDS[t.k],
     t.k === 'dividend' ? '' : t.n, t.p, t.k === 'dividend' && !t.automatic ? t.n : t.net ?? dollars(t.amount), dollars(t.profit), t.k === 'split' ? 'Market data' : t.automatic ? 'Estimated' : t.net ? 'Broker fill' : t.matchDate ? 'Entered (ex-date)' : 'Entered', ...(fees ? [t.fee ?? ''] : []),
+    ...(details ? [t.fx?.code,t.fx?.rate,t.fx?.value,t.fx?.fee,t.lotId ? 'lot_'+t.lotId : '',
+      t.lots?.map(a=>'lot_'+a.id+'='+a.n).join('|')] : []),
   ].join(','))].join('\r\n') + '\r\n';
 }
 
