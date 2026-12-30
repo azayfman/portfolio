@@ -363,3 +363,12 @@ test('stock mergers preserve fill units, prior splits, historical symbols and ca
   assert.equal(store.convert(rename,null,null,null,true).symbol,'BBB');
   assert.equal(store.convert(store.find('stock:BBB'),null,null,null,true).shares,20);
 });
+
+import {gainTax} from '../js/reports.js';
+test('tax scenarios offset opposite-term losses before applying supplied rates',()=>{
+  assert.equal(gainTax(100,-50,30,15).estimate,15);
+  assert.equal(gainTax(-50,100,30,15).estimate,7.5);
+  assert.equal(gainTax(-100,10,30,15).estimate,0);
+  assert.equal(gainTax(100,100,30,15).estimate,45);
+  assert.equal(gainTax(1,1,NaN,0),null);
+});

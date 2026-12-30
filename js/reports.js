@@ -162,3 +162,13 @@ export function retirement(start, monthly, years, drawYears, spending, growth, i
   if (![atRetirement,required,realEnd].every(Number.isFinite)) return null;
   return {atRetirement,required,realEnd,exhausted};
 }
+
+// US holding-period scenario. Opposite-sign gains offset before applying
+// the rate for the surviving category. No tax credit assumed for a net loss.
+export function gainTax(short,long,ordinary,preferred) {
+  if (![short,long,ordinary,preferred].every(Number.isFinite) ||
+      [ordinary,preferred].some(r=>r<0 || r>100)) return null;
+  const taxableShort=Math.max(0,short+Math.min(0,long));
+  const taxableLong=Math.max(0,long+Math.min(0,short));
+  return {taxableShort,taxableLong,estimate:(taxableShort*ordinary+taxableLong*preferred)/100};
+}

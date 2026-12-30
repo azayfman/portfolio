@@ -5,7 +5,7 @@ import {app, button, dateName, el, own, store} from './core.js';
 import {openSheet} from './sheet.js';
 import {activity, today} from './trades.js';
 import {position, change, gainSeries, money, percent, totals} from './math.js';
-import {retirement, benchmarkRisk, longTerm, rebalance, reconcileCash, returns, risk, annualReturn, project, compareLots} from './reports.js';
+import {gainTax, retirement, benchmarkRisk, longTerm, rebalance, reconcileCash, returns, risk, annualReturn, project, compareLots} from './reports.js';
 
 const day = 86400000;
 const note = text => el('p', {class:'fine'}, text);
@@ -125,6 +125,37 @@ function lotReport(items) {
     el('div',{class:'inside stack',onchange:e=>{if (e.target === ticker || e.target === method) draw();}},
       note('Hypothetical US holding periods using available splits and recorded fees. Excludes wash sales and tax adjustments. Choose purchase lots when recording an actual sale to override average cost for a symbol. No orders or elections are sent.'),
       ticker,method,output));
+}
+
+function taxEstimate(items) {
+  const yearOf=t=>new Date(t.d).getUTCFullYear();
+  const years=[...new Set(items.flatMap(i=>i.trades.filter(t=>t.k==='sell').map(yearOf)))].sort((a,b)=>b-a);
+  if (!years.length) return null;
+  const year=el('select',{},years.map(y=>el('option',{value:y},String(y))));
+  const shortRate=field('Short-term rate (%)','',0,100), longRate=field('Long-term rate (%)','',0,100);
+  const out=el('div',{class:'stack','aria-live':'polite'});
+  function update() {
+    let short=0,long=0;
+    const missing=[];
+    for (const i of items) {
+      if (!i.trades.some(t=>t.k==='sell' && yearOf(t)===+year.value)) continue;
+      const trades=i.trades.filter(t=>yearOf(t)<=+year.value);
+      const result=compareLots(trades,actionFacts(i,store.facts[i.id])?.splits,'recorded');
+      if (!result) {missing.push(i.symbol); continue;}
+      for (const sale of result.sales) if (new Date(sale.sold).getUTCFullYear()===+year.value) {
+        if (sale.long) long+=sale.profit; else short+=sale.profit;
+      }
+    }
+    if (missing.length) return out.replaceChildren(note('Review dates, costs and lots for '+missing.join(', ')+'. No partial estimate shown.'));
+    const tax=gainTax(short,long,shortRate.lastChild.valueAsNumber,longRate.lastChild.valueAsNumber);
+    out.replaceChildren(grid(fact('Short-term gain',change(short)),fact('Long-term gain',change(long))),
+      tax ? grid(fact('Estimated tax',money(tax.estimate)),fact('After-tax gain',change(short+long-tax.estimate))) : note('Enter both rates from 0 to 100.'));
+  }
+  update();
+  return el('details',{},el('summary',{},'Capital gains tax estimate'),el('div',{class:'stack inside',oninput:update},
+    note('US planning estimate for all recorded sales in this portfolio, including crypto. Uses selected lots and FIFO otherwise. This can differ from average-cost gains.'),
+    el('label',{},'Sale year',year),shortRate,longRate,out,
+    note('Offsets short and long losses within the year. Excludes wash sales, tax brackets, carryovers, dividend taxes, surtaxes and loss deductions. Check your broker tax forms before filing.')));
 }
 
 function allocation(items, cash) {
@@ -377,5 +408,5 @@ export function openInsights() {
   const {items, hidden, cash} = store.state, t = totals(items, store.quotes, cash), rows = activity(items, store.facts);
   openSheet('Performance & planning',el('div',{class:'stack'},
     hidden === 'all' ? note('Show percentages on Portfolio to view performance.') : [performance(rows),income(rows)],
-    hidden ? note('Show amounts on Portfolio to plan goals and record cash transfers.') : [lotReport(items),ledger(),reconciliation(),statementCheck(),allocation(items,cash),simulation(items),plan(t),retirementPlan(t)]));
+    hidden ? note('Show amounts on Portfolio to plan goals and record cash transfers.') : [lotReport(items),taxEstimate(items),ledger(),reconciliation(),statementCheck(),allocation(items,cash),simulation(items),plan(t),retirementPlan(t)]));
 }
