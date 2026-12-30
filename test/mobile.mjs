@@ -233,6 +233,10 @@ try {
     await page.getByText(/Incorrect password or unreadable/).waitFor();
     await unlock(secret);
     await page.locator('#privacy-cover').waitFor({state:'hidden'});
+    await click('Watchlist',page);
+    await click('Price alerts',view);
+    await sheet.getByText('Add a symbol to create new targets.').waitFor();
+    await click('Close');
     await click('Settings',page);
     await page.locator('#set-backup > summary').click();
     page.once('dialog',d=>d.accept());

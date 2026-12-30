@@ -86,7 +86,7 @@ function alertSheet() {
   calculate();
   redraw();
   openSheet('Price alerts', [el('p', {class: 'fine'}, 'The app checks available quotes while open. Delayed data and gaps can miss a crossing.'),
-    store.state.hidden ? el('p', {}, 'Show amounts in Portfolio to set percentage targets.') : items.length ? form : el('p', {}, 'Waiting for prices.'), account?.encrypted ? null : closingAlert(items,account,store.state.hidden), log].filter(Boolean),
+    store.state.hidden ? el('p', {}, 'Show amounts in Portfolio to set percentage targets.') : items.length ? form : el('p', {}, store.state.items.length?'Waiting for prices.':'Add a symbol to create new targets.'), account?.encrypted ? null : closingAlert(items,account,store.state.hidden), log].filter(Boolean),
     {redraw: () => { if (shown !== store.quotes[pick.value]) calculate(); redraw(); }});
 }
 
@@ -273,7 +273,8 @@ export function watchlistView() {
   const {items, sort} = store.state;
   if (!items.length) {
     editing = false;
-    return [el('section', {class: 'empty'}, el('h2', {}, 'Nothing here yet'), el('p', {}, 'Add a stock, ETF or coin to follow its price.'), button('Add a symbol', () => app.openAdd(), 'primary'))];
+    return [el('section', {class: 'empty'}, el('h2', {}, 'Nothing here yet'), el('p', {}, 'Add a stock, ETF or coin to follow its price.'), button('Add a symbol', () => app.openAdd(), 'primary'),
+      button('Price alerts',alertSheet,'quiet'))];
   }
   if (editing) return [el('div', {class: 'line'}, el('p', {class: 'fine'}, 'Drag to set My order. Pins take priority on the watchlist.'), button('Done', () => { editing = false; app.render(); }, 'quiet')), editor(items)];
   const groups = [...new Set(items.map(i => i.group).filter(Boolean))].sort(), group = groups.includes(store.state.group) ? store.state.group : '', q = items.length > LONG ? text() : '';
