@@ -1,4 +1,4 @@
-import {splitRatio} from './lots.js';
+import {compareLots, splitRatio} from './lots.js';
 const DAY = 86400000;
 
 export function validActions(item, today) {
@@ -77,4 +77,22 @@ export function convertItem(item,to,d,ratio,facts,end,undo=false) {
   const result = {...item,id:'stock:'+to,symbol:to,conversions,name:null,above:null,below:null,
     trail:null,hit:null,trailAt:null,targetAt:null};
   return validConversions(result,end) ? result : null;
+}
+
+// Apply the issuer's basis allocation per eligible purchase lot. Do not
+// turn a distribution into a cash purchase or assume fractional liquidation.
+export function spinOffPreview(item,facts,date,ratio,percent) {
+  if (!Number.isSafeInteger(date) || date%DAY || !Number.isFinite(ratio) || ratio<1e-6 ||
+      ratio>1e6 || !(percent>0 && percent<100) || !Number.isFinite(percent) ||
+      item.trades.some(t=>t.open)) return null;
+  const adjusted=actionFacts(item,facts);
+  if (adjusted?.conflicting) return null;
+  const result=compareLots(item.trades.filter(t=>t.d<=date),
+    adjusted?.splits?.filter(([d])=>d<=date),'recorded');
+  if (!result?.lots.length) return null;
+  const lots=result.lots.map(({quantity,price,date})=>{
+    const basis=price*quantity, child=basis*percent/100;
+    return {date,shares:quantity*ratio,child,parent:basis-child};
+  });
+  return {lots,basis:result.basis};
 }

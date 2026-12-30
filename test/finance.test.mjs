@@ -416,3 +416,15 @@ test('dashboard layout travels with the portfolio but device privacy stays local
   assert.equal(readBackup(file.replace('"news"','"invalid"')),null);
   assert.equal(readBackup(file.replace('"hideSpy": true','"hideSpy": 1')),null);
 });
+
+import {spinOffPreview} from '../js/corporate.js';
+test('spin-off preview conserves basis per lot at eligibility, ignoring later sales and splits',()=>{
+  const item={trades:[buy(1,2,100,2),buy(3,3,10,0),{k:'sell',d:day(6),n:3,p:40}]};
+  const facts={splits:[[day(2),2],[day(7),5]]};
+  const r=spinOffPreview(item,facts,day(4),.25,20);
+  assert.equal(r.basis,232);
+  assert.deepEqual(r.lots.map(l=>l.shares),[1,.75]);
+  assert.deepEqual(r.lots.map(l=>l.parent+l.child),[202,30]);
+  assert.equal(spinOffPreview(item,facts,day(4),1,101),null);
+  assert.equal(spinOffPreview(item,facts,day(4),0,25),null);
+});

@@ -1,5 +1,6 @@
+import {money} from './math.js';
 import {app, button, dateName, el, store, wake} from './core.js';
-import {actionFacts, validActions, validConversions, symbolOn} from './corporate.js';
+import {spinOffPreview, actionFacts, validActions, validConversions, symbolOn} from './corporate.js';
 import {settle, splitLabel, today} from './trades.js';
 import {cleanAmount, cleanSymbol} from './store.js';
 
@@ -44,7 +45,7 @@ export function actionForm(item, done) {
       actions.map(a=>el('div',{class:'line'},dateName(a.d)+' · '+splitLabel(a.ratio),
         button('Remove entry',()=>apply(actions.filter(x=>x!==a)),'quiet'))),
       el('form',{onsubmit:submit},el('label',{},'Split effective date',date),el('label',{},'New shares',after),
-        el('label',{},'Old shares',before),el('button',{class:'secondary'},'Record split')),error, conversionForm(item)));
+        el('label',{},'Old shares',before),el('button',{class:'secondary'},'Record split')),error, conversionForm(item), spinOffForm(item)));
 }
 
 function conversionForm(item) {
@@ -85,4 +86,28 @@ function conversionForm(item) {
         el('label',{},'Successor ticker',symbol),el('label',{},'Conversion date',date),el('label',{},'New shares per old share',rate),
         el('button',{class:'secondary'},'Review conversion'))),error);
 
+}
+
+function spinOffForm(item) {
+  const asOf=el('input',{type:'date',max:new Date(today()).toISOString().slice(0,10),required:true});
+  const ratio=el('input',{inputmode:'decimal',required:true});
+  const percent=el('input',{inputmode:'decimal',required:true});
+  const output=el('div',{'aria-live':'polite',class:'stack'});
+  function preview(e) {
+    e.preventDefault();
+    const r=spinOffPreview(item,store.facts[item.id],Date.parse(asOf.value),cleanAmount(ratio.value),cleanAmount(percent.value));
+    if (!r) {
+      output.textContent='Check the terms, splits and eligible lots. Purchases need dates and prices.';
+      return;
+    }
+    output.replaceChildren(el('b',{},'Original basis · '+money(r.basis)),
+      ...r.lots.map(l=>el('div',{},dateName(l.date)+' · '+Number(l.shares.toPrecision(10))+' new shares',
+        el('p',{class:'fine'},'New basis '+money(l.child)+' · Retained basis '+money(l.parent)))));
+  }
+  return el('details',{},el('summary',{},'Spin-off worksheet'),
+    el('form',{onsubmit:preview,oninput:()=>output.replaceChildren()},
+      el('p',{class:'fine'},'Use the issuer’s allocation for a tax-free spin-off and your last eligible trade date. Includes trades through that date and uses recorded lots or FIFO. Verify fractional shares and any cash separately. This preview leaves holdings unchanged.'),
+      el('label',{},'Last eligible trade date',asOf),el('label',{},'New shares per parent share',ratio),
+      el('label',{},'Basis allocated to new company (%)',percent),
+      el('button',{class:'secondary'},'Preview spin-off lots'),output));
 }
