@@ -171,6 +171,7 @@ export function lineChart(points, options) {
       fullscreen(false);
     }
   });
+  let measure = null;
   const dates = html('div','chart-dates');
   dates.hidden = true;
   if (!hours && total >= 2) {
@@ -196,17 +197,35 @@ export function lineChart(points, options) {
     });
     toggle.setAttribute('aria-expanded','false');
     analysis.append(toggle);
-    dates.append(control('Apply','Apply chart dates', () => {
+    const applyDates = drawLine => {
       if (!from.reportValidity() || !to.reportValidity()) return;
       const start = history.findIndex(p => p[0] >= from.valueAsNumber);
       const end = history.findLastIndex(p => p[0] <= to.valueAsNumber);
       if (start < 0 || end <= start) { issue.textContent = 'Choose at least two available prices.'; return; }
       issue.textContent = '';
+      if (drawLine) {
+        measure = [history[start],history[end]];
+        state.type = 'line';
+        clearLine.hidden = false;
+      }
       state.size = end-start+1;
       move(total-end-1);
       toggle.click();
       toggle.focus();
-    }),issue);
+    };
+    const clearLine = control('Clear line','Clear measurement', () => {
+      measure = null;
+      clearLine.hidden = true;
+      toggle.focus();
+      paint();
+    });
+    clearLine.hidden = true;
+    dates.append(control('Apply','Apply chart dates', () => applyDates(false)));
+    if (!portfolio) {
+      dates.append(control('Measure','Measure between chart dates', () => applyDates(true)));
+      analysis.append(clearLine);
+    }
+    dates.append(issue);
   }
   analysis.append(expand);
   root.append(title, stage, tools, pan, analysis, dates, caption, events);
@@ -238,6 +257,15 @@ export function lineChart(points, options) {
       complete.length < shown.length ? 'Missing ranges omitted.' : ''].filter(Boolean).join(' ')
       : type === 'changes' ? 'Change between displayed values. Zoom in for detail.' : '';
     const notes = [hint];
+    let segment = null;
+    if (measure && type === 'line') {
+      const [a,b] = measure;
+      if (visible.length >= 2 && visible[0][0] <= a[0] && visible.at(-1)[0] >= b[0]) {
+        segment = measure;
+        const move = (options.formatPercent ?? percent)(b[1]-a[1],a[1]);
+        notes.push('Dashed line · '+day(a[0],true)+' to '+day(b[0],true)+' · '+move+' over '+Math.round((b[0]-a[0])/DAY)+(b[0]-a[0]===DAY?' day.':' days.'));
+      } else notes.push('Measurement outside this window. Zoom out to see both dates.');
+    }
     const weighted = state.vwap && type === 'line' ? weightedPrices(visible) : [];
     if (state.vwap && type === 'line') notes.push(weighted.length ? 'Teal VWAP uses typical bar prices weighted by volume from the left edge.' : 'VWAP unavailable · Missing ranges or volume in this window.');
     if (state.volume && type !== 'changes' && !visible.every(hasVolume)) notes.push('Some volumes are unavailable.');
@@ -260,7 +288,7 @@ export function lineChart(points, options) {
     caption.textContent = notes.filter(Boolean).join(' ');
     caption.hidden = !caption.textContent;
     stage.replaceChildren(visible.length < 2 ? html('p', 'fine gap', bars ? 'No complete price ranges here. Switch to Line or zoom out.' : 'Too few samples. Select a longer range or zoom out.')
-      : drawPlot(visible, {...options, type, short, weighted, comparisons:comparisons.filter(c=>c.values), study: technical ? studies : null, state}));
+      : drawPlot(visible, {...options, segment, type, short, weighted, comparisons:comparisons.filter(c=>c.values), study: technical ? studies : null, state}));
     events.replaceChildren();
     const plot = stage.querySelector('.plot');
     if (plot && type === 'line' && trades.length && state.marks) {
@@ -464,6 +492,7 @@ function drawPlot(points, options) {
   });
   for (const c of comparisons) picture.append(svg('path', {class:'beside comparison-'+c.index, d:line(c.values)}));
   picture.append(svg('path', {class: 'line', d: path}));
+  if (options.segment) picture.append(svg('path',{class:'measurement',d:line(options.segment)}));
   const hair = html('i', 'hair'), dot = html('i', 'dot');
   const place = (node, p) => { node.style.left = `${x(p) / W * 100}%`; node.style.top = `${y(p) / H * 100}%`; return node; };
   area.append(picture, place(html('i', 'mark'), high), place(html('i', 'mark'), low), hair, dot);

@@ -56,6 +56,11 @@ try {
   await page.emulateMedia({reducedMotion:'reduce'});
   for (const [i,symbol] of ['SPY','MSFT','QQQ'].entries()) await sheet.locator('#versus'+(i?'-'+i:'')).selectOption('stock:'+symbol);
   assert.equal(await sheet.locator('.beside').count(),3);
+  await click('Custom chart dates');
+  await click('Measure between chart dates');
+  assert.equal(await sheet.locator('.measurement').count(),1);
+  await click('Clear measurement');
+  assert.equal(await sheet.locator('.measurement').count(),0);
   await click('Earnings and dividend dates');
   assert.equal(await sheet.locator('.chart-event').count(),2);
   await fits(sheet);

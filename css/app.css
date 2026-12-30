@@ -589,3 +589,4 @@ html:has(.viewer.expanded) { overflow: hidden; }
 .allocation-map span { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; padding: 0 5px; font-size: .82rem; }
 @container (width < 4rem) or (height < 3rem) { .allocation-map :is(span,b) { display: none; } }
 .slices.legend { gap: 5px; }
+.chart .measurement { fill: none; stroke: var(--ink); stroke-width: 1.6; stroke-dasharray: 5 4; }
