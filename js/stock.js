@@ -161,7 +161,8 @@ function readTrade(root, error, original) {
   if (p !== null && !Number.isFinite(n * p + (fee || 0))) { error.textContent = 'The trade amount is too large.'; return null; }
   if (k === 'sell' && fee > n * p) { error.textContent = 'The fee exceeds the sale proceeds.'; return null; }
   const matchDate = k === 'dividend' && get('matchDate').checked;
-  return {k, n, p, ...(fee && {fee}), ...(matchDate && {matchDate}), d: d ?? (original?.open ? original.d : today()), ...(d === null && {open: true})};
+  const sameFill = original && k === original.k && n === original.n && p === original.p && d === original.d && (fee||0) === (original.fee||0);
+  return {k, n, p, ...(sameFill && original.net && {net:original.net}), ...(fee && {fee}), ...(matchDate && {matchDate}), d: d ?? (original?.open ? original.d : today()), ...(d === null && {open: true})};
 }
 const feeField = (id, fee) => field(id, 'Total fee in US dollars (optional)', {name: 'fee', inputmode: 'decimal'}, fee);
 let serial = 0;
@@ -208,6 +209,7 @@ function tradeForm(item, trade, done) {
     done();
   }}, el('fieldset', {class: 'choices three'}, el('legend', {}, 'What happened'), kind('buy', 'Bought'), kind('sell', 'Sold'), kind('dividend', 'Dividend')),
   hint, amount, each, fees, date, lots.element,
+  trade?.net ? el('p',{class:'fine'},'Broker total ' + money(trade.net) + '. Editing the quantity, price, fee, type or date recalculates this amount.') : null,
   store.state.cashLedger ? el('p', {class:'fine'}, 'Automatic cash includes dated activity from ' + dateName(store.state.cashLedger.start) + '.') : null,
   el('p', {class: 'fine'}, 'Enter same-day trades in execution order. Fees increase purchase costs and reduce sale proceeds.'), error, el('div', {class: 'pair-buttons'}, trade ? button('Delete', () => {
     if (store.find(item.id)?.trades !== item.trades) { error.textContent = 'Activity changed. Reopen this holding before deleting.'; return; }

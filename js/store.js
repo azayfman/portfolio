@@ -8,7 +8,7 @@ import {cleanTrades, settle, today} from './trades.js';
 // Everything the app remembers, kept on this device.
 // Keys start with "pf:" because every GitHub Pages site under one account shares the same browser storage.
 const STATE = 'pf:state', QUOTES = 'pf:quotes', HISTORY = 'pf:history', COINS = 'pf:coins', NEWS = 'pf:news', FACTS = 'pf:facts', INDEX = 'pf:index', LOG = 'pf:log', SEEN = 'pf:seen';
-export const VERSION = 5;
+export const VERSION = 6;
 
 // What a new install follows. A rule picks it, not a forecast: three broad funds, the ten largest US companies, the largest
 // company in each sector those miss, and the two largest coins. Sizes are from December 21, 2026.

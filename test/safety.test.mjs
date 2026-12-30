@@ -202,3 +202,19 @@ test('automatic cash is opt-in, rejects incomplete fills and survives edits, del
   fresh.takeOut('stock:ABC');
   assert.equal(fresh.state.cash,47);
 });
+
+test('fractional fill cash and basis use broker rounding with a verified price and amount', () => {
+  const s=createStore(memory());
+  const header='Activity Date,Process Date,Settle Date,Instrument,Description,Trans Code,Quantity,Price,Amount\n';
+  const data=header+'1/2/2025,,,ABC,Equity,Buy,0.1234,$10.00,($1.23)';
+  const found=importTrades(data,s.state,s.facts);
+  assert.ok(s.restoreBackup(found));
+  const item=s.find('stock:ABC');
+  assert.equal(item.sum.bought,1.23);
+  const out=activityCSV(activity([item],{})), other=createStore(memory());
+  assert.equal(importTrades(out,other.state,{}).items.find(i=>i.symbol==='ABC').trades[0].net,1.23);
+  assert.throws(()=>importTrades(out.replace('1.23,','1.22,'),other.state,{}));
+  const backup=JSON.parse(makeBackup(s.state));
+  backup.items.find(i=>i.symbol==='ABC').trades[0].net=10;
+  assert.equal(readBackup(JSON.stringify(backup)),null);
+});

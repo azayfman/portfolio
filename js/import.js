@@ -44,7 +44,7 @@ function brokerRow(row, index) {
   if (!Number.isFinite(diff) || diff < -.005001 || !(unit > 0) || !(net > 0)) fail();
   const fee = diff > .005001 ? Math.round(diff*100)/100 : 0;
   if (fee > gross || fee > Math.max(5,gross*.02)) fail();
-  return [date[3]+'-'+date[1].padStart(2,'0')+'-'+date[2].padStart(2,'0'),ticker,'stock',type,quantity,String(unit),String(fee)];
+  return {net, cells:[date[3]+'-'+date[1].padStart(2,'0')+'-'+date[2].padStart(2,'0'),ticker,'stock',type,quantity,String(unit),String(fee)]};
 }
 
 export function importTrades(text, state, facts) {
@@ -58,12 +58,14 @@ export function importTrades(text, state, facts) {
   const decimal = s => numeric.test(s) && Number.isFinite(+s) ? +s : NaN;
   for (const [index,line] of lines.entries()) {
     if (line.length !== names.length) throw Error('Unexpected columns on record '+(index+2)+'.');
-    let cells = broker ? brokerRow(line,index+2) : line, matchDate = true;
+    let {cells,net} = broker ? brokerRow(line,index+2) : {cells:line};
+    let matchDate = true;
     if (activity) {
       const [day,symbol,asset,label,units,price,amount,,source,fee] = line;
       if ((source === 'Estimated' && label === 'Dividend') || (source === 'Market data' && label.endsWith(' split'))) { ignored++; continue; }
-      if (!['Entered','Entered (ex-date)'].includes(source) || !['Bought','Sold','Dividend'].includes(label)) throw Error('Unsupported or undated activity on record '+(index+2)+'. Use a JSON backup for opening balances.');
+      if (!['Entered','Entered (ex-date)','Broker fill'].includes(source) || !['Bought','Sold','Dividend'].includes(label)) throw Error('Unsupported or undated activity on record '+(index+2)+'. Use a JSON backup for opening balances.');
       const action = {Bought:'buy',Sold:'sell',Dividend:'dividend'}[label];
+      if (source === 'Broker fill') net = decimal(amount);
       matchDate = source === 'Entered (ex-date)';
       cells = [day,symbol,asset,action,action === 'dividend' ? amount : units,price,fee || ''];
     }
@@ -79,7 +81,7 @@ export function importTrades(text, state, facts) {
     const item = map.get(id);
     if (item.trades.some(t => t.d === d && t.k === k && t.n === n && t.p === p && (t.fee||0) === fee))
       throw Error('Possible duplicate on row ' + (index+2) + '. Nothing imported.');
-    item.trades.push({d,k,n,p,...(fee && {fee}),...(k === 'dividend' && matchDate && {matchDate:true})});
+    item.trades.push({d,k,n,p,...(net !== undefined && {net}),...(fee && {fee}),...(k === 'dividend' && matchDate && {matchDate:true})});
     touched.add(id);
   }
   if (!touched.size) throw Error('No entered transactions in this export.');

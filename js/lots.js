@@ -1,7 +1,17 @@
 // Net proceeds or all-in purchase cost, in the units entered before splits.
 export function tradeAmount(t) {
   if (t.k === 'dividend') return t.n;
-  return t.p == null ? null : t.n * t.p + (t.k === 'buy' ? 1 : -1) * (t.fee || 0);
+  return t.net ?? (t.p == null ? null : t.n * t.p + (t.k === 'buy' ? 1 : -1) * (t.fee || 0));
+}
+
+// A broker can round the total of a fractional fill to the nearest cent.
+// Only accept this override within half a cent of the independently priced fill.
+export function validNet(t) {
+  if (t.net === undefined) return true;
+  if (t.k === 'dividend' || !Number.isFinite(t.p) || t.p < 0 ||
+      !Number.isFinite(t.net) || t.net <= 0 || t.open) return false;
+  const expected = tradeAmount({...t,net:undefined});
+  return Math.abs(t.net - expected) <= .005001;
 }
 
 // Older feeds rounded reverse splits to six decimals. Recover simple
