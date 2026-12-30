@@ -5,7 +5,7 @@ import {observations} from './journal.js';
 import {companyIndex, citedPublisher, phase} from './events.js';
 import {getJSON, companyNews} from './providers.js';
 
-export const KINDS = [['all', 'All'], ['rumors', 'Rumors'], ['updates', 'Updates'], ['mine', 'My list'], ['news', 'News'], ['video', 'Video'], ['community', 'Community'], ['official', 'Official'], ['saved', 'Saved']];
+export const KINDS = [['all', 'All'], ['rumors', 'Rumors'], ['updates', 'Updates'], ['archive', 'Archive'], ['mine', 'My list'], ['news', 'News'], ['video', 'Video'], ['community', 'Community'], ['official', 'Official'], ['saved', 'Saved']];
 const EVERY = 10 * 60_000, OWN_EVERY = 60 * 60_000, OWN_AT_ONCE = 5;
 
 // https://name.github.io/repo/ -> that repository's news-data branch. Anywhere else, a news.json beside the page.

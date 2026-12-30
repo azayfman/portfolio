@@ -287,3 +287,21 @@ test('headline archive expires at 90 days, retains old rumors outside routine re
   assert.equal(eventArchive(list.items,[],[],now+91*DAY).items.length,0);
   assert.throws(()=>eventArchive(null,[],[],now));
 });
+
+import {readArchive,searchArchive} from '../js/archive.js';
+test('the archive respects publisher, date, watchlist, event and free-reading selections',()=>{
+  const a={...article('Alpha reportedly in talks with Beta',now-31*DAY,'Bloomberg'),tags:['ABC']};
+  const b=article('Alpha denies talks with Beta',now-9*DAY,'Reuters');
+  const raw={made:new Date(now).toISOString(),items:[a,b]};
+  const file=readArchive(raw,now), state={outlets:{},items:[{name:'Alpha Inc.',symbol:'ABC'}]};
+  const find=opt=>searchArchive(file,state,{now,...opt}).map(n=>n.t);
+  assert.deepEqual(find({kind:'mine'}),[b.t,a.t]);
+  assert.deepEqual(find({kind:'adverse'}),[b.t]);
+  assert.deepEqual(find({query:'abc Bloomberg'}),[a.t]);
+  assert.deepEqual(find({age:7}),[]);
+  state.free=true;
+  assert.deepEqual(find({}),[b.t]);
+  state.outlets.reuters=false;
+  assert.deepEqual(find({}),[]);
+  assert.equal(readArchive({...raw,items:[{...a,u:'file:///host'}]},now),null);
+});

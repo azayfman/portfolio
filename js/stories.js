@@ -1,3 +1,4 @@
+import {archiveReader,searchArchive} from './archive.js';
 // The News screen.
 import {ICONS, dateName, el, link, app, button, chips, icon, news, online, searchBox, store, toast} from './core.js';
 import {KINDS, ago, bundle, headlines, isPaid, officialSource} from './news.js';
@@ -169,6 +170,26 @@ export function story(n, full = false) {
     more?.length ? el('details', {class: 'more', id: `more-${n.u}`}, el('summary', {}, `Also from ${more.length === 1 ? more[0].s : `${more.length} others`}`), el('ul', {}, more.map(m => story(m)))) : null);
 }
 
+const archive=archiveReader(location,()=>{ if (store.state.newsKind==='archive' && store.state.tab==='news') app.render(); });
+let kind='',windowDays=90;
+const archiveKind=el('select',{'aria-label':'Archive event type',onchange:e=>{kind=e.target.value;shown=40;app.render();}},
+  [['','All events'],['rumor','Rumors'],['updates','Possible updates'],['adverse','Denials and cancellations'],['mine','My list']].map(([value,name])=>el('option',{value},name)));
+const archiveDays=el('select',{'aria-label':'Archive period',onchange:e=>{windowDays=Number(e.target.value);shown=40;app.render();}},
+  [90,30,14,7].map(n=>el('option',{value:n},'Last '+n+' days')));
+function archived(query) {
+  archive.load();
+  const data=archive.data;
+  const list=data ? searchArchive(data,store.state,{query,kind,age:windowDays}) : [];
+  return [el('p',{class:'fine'},'Archived event headlines from enabled publishers. Search the headline, ticker, publisher or date (YYYY-MM-DD). Coverage grows with collection and can be incomplete.'),
+    el('div',{class:'filters'},archiveKind,archiveDays),
+    data ? el('p',{class:'fine',role:'status'},list.length+' matches · Gathered '+when(data.made),
+      data.items.length?' · Earliest saved '+dateName(data.items.at(-1).at):'',data.limited?' · Latest 6,000 records':'') : null,
+    archive.failed ? el('p',{class:'notice'},data?'Refresh failed. Showing the saved archive.':'The headline archive is unavailable.') : null,
+    archive.busy ? el('p',{class:'fine'},'Checking event archive…') : button('Refresh archive',()=>{archive.load(true);app.render();},'quiet'),
+    list.length ? el('ul',{class:'list'},list.slice(0,shown).map(n=>story(n,true))) : data ? el('p',{class:'fine'},'No archived event matches. Try another period or source.') : null,
+    list.length>shown ? button('Show more',()=>{shown+=40;app.render();}) : null];
+}
+
 export function newsView() {
   const {newsKind, free} = store.state, query = search.firstChild.value.trim().toLowerCase(), saved = store.news?.items?.length;
   const events = newsKind === 'rumors' || newsKind === 'updates';
@@ -178,7 +199,7 @@ export function newsView() {
   const none = newsKind === 'saved' ? (query ? 'No saved story matches.' : 'Tap the bookmark next to a story to keep it here.')
     : !saved ? (online() ? (news.failed ? "Headlines can't be reached right now. The app will keep trying." : 'Loading headlines.') : 'Headlines will load when you connect.')
       : query ? 'No headline matches.' : newsKind === 'mine' ? 'No recent headlines mention anything on your list.' : free ? 'Nothing free to read here right now.' : 'Nothing recent from your sources. You can turn on more in Settings.';
-  const has = k => k === 'rumors' || k === 'updates' || k === 'all' || k === 'mine' || k === 'saved' || k === newsKind || store.news?.items?.some(n => n.k === k);
+  const has = k => k === 'archive' || k === 'rumors' || k === 'updates' || k === 'all' || k === 'mine' || k === 'saved' || k === newsKind || store.news?.items?.some(n => n.k === k);
   return [search,
     !query && (newsKind === 'all' || newsKind === 'mine') ? calendar() : null,
     newsKind === 'saved' || newsKind === 'all' ? alerts() : null,
@@ -189,8 +210,8 @@ export function newsView() {
       store.news?.failedFeeds ? store.news.failedFeeds + ' feeds unavailable at last collection.' : '') : null,
     chips('Kind of news', KINDS.filter(([k]) => has(k)), newsKind, k => { store.set({newsKind: k}); shown = 40; scrollTo(0, 0); app.render(); }),
     newsKind === 'saved' ? null : el('label', {class: 'toggle bare'}, el('span', {}, 'Free to read only'), el('input', {type: 'checkbox', checked: free, onchange: e => { store.set({free: e.target.checked}); app.render(); }})),
-    events ? el('p', {class: 'fine'}, newsKind === 'rumors' ? 'Unverified reports and speculation flagged by headline wording. Check Updates for announcements or denials.' : 'Announcements, responses and canceled deals flagged by headline wording. Check the source for details.', note ? ' ' + note : '') : null,
+    ...(newsKind==='archive' ? archived(query) : [events ? el('p', {class: 'fine'}, newsKind === 'rumors' ? 'Unverified reports and speculation flagged by headline wording. Check Updates for announcements or denials.' : 'Announcements, responses and canceled deals flagged by headline wording. Check the source for details.', note ? ' ' + note : '') : null,
     list.length ? el('ul', {class: 'list'}, list.slice(0, shown).map(n => story(n, true))) : el('section', {class: 'empty low'}, el('p', {}, none)),
     list.length > shown ? button('Show more', () => { shown += 40; app.render(); }) : null,
-    note && !events && newsKind !== 'saved' ? el('p', {class: 'fine'}, note) : null];
+    note && !events && newsKind !== 'saved' ? el('p', {class: 'fine'}, note) : null])];
 }
