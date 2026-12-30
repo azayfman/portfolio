@@ -54,13 +54,15 @@ Open **Screener** to compare US-listed stocks using a common daily close. The da
 - Rebounds and trailing EPS growth have separate filters. A rebound requires RSI below 30 during the previous five sessions, a recovery to at least 30, and positive one- and five-session returns. EPS growth needs comparable fiscal periods a year apart, a positive base and sufficiently recent US dollar earnings. Missing growth stays unavailable.
 - The scan requires sector information, 200 closes aligned with SPY and recent high and volume data. It omits new listings and symbols without adequate history. Volatility describes the last 21 sessions. Scores are descriptive and have no tested probability of future gains.
 
+The historical replay in `tools/validate_screen.py` uses the same five checks across 71 dates in 2021–2026. It takes the next close as entry and compares the following 21 sessions with SPY. The 71 five-check examples occurred on only 39 dates and averaged 1.89 percentage points behind SPY before costs. The current ticker universe introduces survivorship bias. No score guarantees an increase.
+
 ### Rumors and news
 
 **Rumor outcomes** shows a rolling 90-day paper journal of detected events. It starts with a close after observation and follows the position until a matched update or five trading sessions, with SPY over the same period. Events resolved before entry are skipped. The first observed outlet may have repeated another report. These are simulated price moves and provide no verification of rumors or evidence of a profitable strategy.
 
 Under **News → Saved → Check a source**, attach an HTTPS link to a separate filing or report and record whether it supports or contradicts a bookmarked claim. These personal checks are stored locally and included in backups. The screener also links to EDGAR and flags named citations and possible syndication. Check the issuer on the filing, including when a ticker has changed.
 
-Open [Rumors](https://azayfman.github.io/portfolio/#screener-rumors) for stocks mentioned in unverified reports over the past week. Rank by publication time, distinct outlets or the usual market metrics. Related headlines appear in publication order, newest first. The timeline compares the last available close before the earliest rumor in the feed with the latest close in the scan. It cannot attribute a price change to a story. Read linked sources before relying on a headline. Repeated coverage can come from one original report.
+Open [Rumors](https://azayfman.github.io/portfolio/#screener-rumors) for stocks mentioned in unverified reports over the past week. The default order prioritizes open reports. You can also rank by publication time, distinct outlets or market metrics. Related headlines appear in publication order, newest first. The timeline compares the last available close before the earliest rumor in the feed with the latest close in the scan. It cannot attribute a price change to a story. Read linked sources before relying on a headline. Repeated coverage can come from one original report.
 
 In **More filters & saved screens**, choose **New rumor in 24h without update** or **Announcement after rumor**. Follow-ups must be newer than the latest rumor in that thread. When available, the detail view separates the move before the follow-up from the session around it, alongside SPY. Headline matches and price changes cannot establish confirmation or causation.
 
@@ -71,6 +73,8 @@ The **News** screen also covers companies outside the daily stock universe. **Up
 Choose a time range, then pinch or use **+** and **−** to zoom. Slide the time window with the bar underneath and use **Fit** to reset. Drag across the graph or use arrow keys to inspect prices. Comparisons on line charts are opt-in. Opening a different stock clears the comparison.
 
 Where open, high, low and close data are available, choose **Bars** or **Candles**. A stock's detailed history loads on demand and uses daily ranges for at least five years where available, then monthly ranges for older dates. Wider views group intervals and retain their highs and lows. Portfolio **Changes** bars show differences between sampled account values. Stock charts for **1D** use a Twelve Data key. Split markers show reported corporate actions on split-adjusted prices.
+
+On stock price lines, **Draw** keeps up to 20 freehand strokes in the current chart session. **Undo** removes the most recent stroke. Switch Draw off to scrub. **Events** groups earnings, ex-dividend dates and available SEC filings that share a date. Intraday intervals depend on asset and provider. Extended hours require an eligible Twelve Data plan.
 
 ## Holdings
 
@@ -88,6 +92,14 @@ Automatic dividends are estimates based on available ex-dividend dates and may b
 Period returns use an approximate time-weighted method with buys at the start and sales and dividends at the end of each interval. Money-weighted annual returns require at least a year and a conventional pattern of cash flows. Results exclude separate idle cash. Estimated dividends, sparse prices and missing corporate actions affect these figures. FIFO, LIFO and highest-cost-first comparisons illustrate remaining lots and realized gains. The comparisons do not change the ledger or establish a tax filing position.
 
 For a completed sale open **Buys and sales → Sold → Choose purchase lots**. Use your broker's actual fill and lot confirmation. Enter quantities in sale-date units. The recorded allocation takes effect for this symbol, with FIFO for every unassigned sale including earlier ones. Removing the last allocation restores average cost. Dated entries, prices and correct split history are required. Only JSON backups preserve these assignments. Nothing is sent to a broker.
+
+### Planning and reconciliation
+
+In **Performance, cash & goals**, use **Benchmark & risk** to save initial weights totaling 100%. The basket holds fixed shares from the first shared close. Comparisons use 12–52 completed weeks with shared prices. **Rebalance holdings** saves target weights and previews changes when opened. Unassigned weight stays in cash.
+
+**ETF holdings & overlap** reads a local CSV with the header `fund,symbol,weight_percent`. Supply one row per holding using issuer weights from a common date. The report combines direct and indirect positions, identifies the unassigned portion of each fund in aggregate and excludes crypto and cash. **Compare a broker statement** accepts `date,symbol,asset,quantity,basis_usd`. Browsers with file access can recheck an updated export without editing it. There is no brokerage login.
+
+**Capital gains tax estimate** uses selected lots and FIFO for remaining sales. Enter short- and long-term rates. Wash sales, carryovers, brackets and other filing adjustments are excluded. In **Corporate actions**, use the spin-off or mixed merger worksheet to compare issuer terms with eligible holdings. Worksheets leave transactions untouched. Only simple whole-position, all-share conversions can be recorded directly.
 
 ## What it comes with
 
@@ -147,6 +159,20 @@ On installed browsers with Periodic Background Sync, enable **Settings → Rumor
 
 The browser controls timing, can skip checks, and may delay delivery for days. The closing feed itself can lag. iPhone Safari lacks Periodic Background Sync. Regular alerts, including trailing targets, run while the app is open. No broker orders are placed.
 
+### Research sources and usage
+
+| Feature | Source and limits |
+|---|---|
+| Closing prices, corporate actions, statements and filing metadata | [DefeatBeta Yahoo Finance data](https://huggingface.co/datasets/defeatbeta/yahoo-finance-data) under [ODC-By 1.0](https://opendatacommons.org/licenses/by/1-0/). The publisher transforms and compresses these records. Retain database attribution when reusing published files. |
+| Insider and shareholder research | Links to [SEC EDGAR](https://www.sec.gov/edgar/search/) use a matched issuer identifier. Form 4 can represent awards, tax withholding or sales. Schedules 13D and 13G cover large beneficial owners. These filings provide partial coverage. |
+| Stocks and ETFs | [Finnhub](https://finnhub.io/) for quotes, company news and on-demand analyst opinion. [Twelve Data](https://twelvedata.com/) for alternate quotes, intraday and extended sessions. Entitlements, listing coverage, delays and request limits vary by plan. |
+| Options, institutional positions and short interest | Links open Nasdaq pages. Verify the listing and date. The app does not copy option chains or ownership tables. |
+| Crypto | [Coinbase Exchange](https://docs.cdp.coinbase.com/exchange/) public USD market data. |
+| News | The public feed retains titles, source names, timestamps and links, plus derived tags and event tracking. Publisher articles stay on their original sites. Keep source links and check each feed’s terms before redistributing metadata. |
+| Logos and fonts | Custom logos come from local files that the user has permission to use. DM Sans ships with its [Open Font License](fonts/OFL.txt). |
+
+Database attribution does not grant blanket rights to exchange data, publisher text, logos or API output. Confirm applicable terms before commercial use or redistribution. The app does not publish private provider responses to the shared feed.
+
 ## Working on it
 
 There is no build step or dependency. Serve the folder with any web server.
@@ -180,6 +206,8 @@ After changing an app file, run `node tools/stamp.mjs`. Without it, installed co
 With DuckDB installed, run `python -m unittest discover -s test` to check the indicator calculations used by the market publisher.
 
 CI runs the Node tests, the Python publisher tests with DuckDB 2.0.1, the offline integration suite in Chromium and mobile checks in Chromium and WebKit. After a push to main, CI uses `python tools/verify_release.py` to compare the deployed files with the repository. For local testing use Node 24, Python 3.12, and Playwright with its Chromium browser installed. See `.github/workflows/check.yml` for the installation commands.
+
+Run `python tools/check_feeds.py` to check publication times, outlet failures and agreement between SPY and the screener. For an incident, `python tools/rollback_plan.py <known-good-commit-hash>` prints a review plan without modifying files. Review account storage and new record fields, particularly encrypted portfolios, before any rollback. Retest on a separate branch and verify the eventual deployment with `python tools/verify_release.py`.
 
 ### Checking cash and reinvestments
 
