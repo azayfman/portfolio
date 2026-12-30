@@ -305,3 +305,19 @@ test('the archive respects publisher, date, watchlist, event and free-reading se
   assert.deepEqual(find({}),[]);
   assert.equal(readArchive({...raw,items:[{...a,u:'file:///host'}]},now),null);
 });
+
+import {researchList,readingOrder} from '../js/attention.js';
+test('open report ordering deflates syndication and cannot treat earlier volume as a later reaction',()=>{
+  const stocks=[{symbol:'ABC',name:'Alpha',volume:5},{symbol:'DEF',name:'Delta',volume:2}];
+  const index=companyIndex(stocks);
+  const reports=[article('Alpha in talks with Beta',now-30),article('Alpha reportedly buying Beta, Reuters reports',now-20,'CNBC'),
+    article('Delta reportedly in talks with Gamma',now-40),article('Delta denies talks with Gamma',now-10)];
+  const sorted=researchList(stocks,coverage(index,reports,now),now-32,now,index);
+  const [a,b]=stocks.map(s=>sorted.get(s.symbol)[0]);
+  assert.equal(a.groups,1);
+  assert.equal(a.awaitingClose,true);
+  assert.equal(a.unusual,false);
+  assert.equal(b.unusual,true);
+  assert.equal(b.open,false);
+  assert.ok(readingOrder(a,b)<0);
+});

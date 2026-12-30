@@ -1,3 +1,4 @@
+import {readingOrder, researchList} from './attention.js';
 import {journal,historicalReplay} from './outcomes.js';
 // One daily file for the entire market. The cache is separate from portfolios
 // and the versioned app shell, so upgrading the app keeps the last good scan.
@@ -68,6 +69,7 @@ function explainScan() {
   openSheet('How it works', el('div', {class: 'stack method'},
     section('Daily closes', 'US-listed stocks with sector data and 200 complete sessions aligned with SPY. The scan updates with the daily feed, which can lag by a trading day or more. Live keys only affect individual quotes.'),
     section('Rumors & news', 'The last seven days of available headlines are matched to company names, tags and tickers from your selected sources. Rumors include speculation and reports of negotiations. The wording can be misleading, and a mention can be incidental. Check the linked sources.'),
+    section('Rumor reading order', 'Open reports come first, followed by direct headline matches, first reports under 24 hours old, more distinct reporting groups (up to three), then volume at least 1.5 times normal at a later close. Newer reports break ties. This prioritizes what to read. It does not forecast a rise.'),
     section('Ranking', 'Newest uses publication time. Most outlets counts distinct publishers in the selected category. Several outlets may repeat one report. Different sources and wording groups shared links, similar text and named citations. This cannot prove independent reporting. Neither affects the five price checks. Updates on the same stock can refer to different events.'),
     section('Following reports', 'Open a rumor and choose Follow in News. Saved reports stay on this device. Possible follow-ups appear under News for seven days. Topic and company matches can miss updates or connect different events. Bullish and bearish describe headline wording only.'),
     section('Compare a shortlist', 'Enter multiple tickers separated by commas. Choose My watchlist under All sectors to limit the results to stocks you follow.'),
@@ -98,6 +100,7 @@ function reports(data, r) {
     const {first, updates, reports, topic} = thread;
     const i = data.days.findLastIndex(day => closeOf(day) < first.at);
     const tagged = first.tags?.includes(r.symbol) || first.t.includes('$' + r.symbol);
+    const context=priorities.get(r.symbol)?.find(p=>p.thread===thread);
     const outletCount = sourceCount(reports);
     const groups = reportingGroups(reports);
     const all = [...new Set(reports.map(n => n.s))].join(', ');
@@ -113,6 +116,8 @@ function reports(data, r) {
       el('p', {}, last ? [eventBadge(phase(last.t)), ' Possible follow-up · ', when(last.at)] : updates.length ? 'Newer rumor after an earlier update. No later response here.' : 'No matching follow-up here.'),
       el('p', {class: 'fine'}, tagged ? 'Ticker match' : 'Name or text match', ' · ', wording(first.t), ' wording · ', officialSource(first) ? 'Agency release' : first.k === 'community' ? 'Community post' : 'Media coverage'),
       el('p', {class: 'fine'}, outletCount, outletCount === 1 ? ' outlet' : ' outlets', ' · ', all, '. ', outletCount > groups.length ? 'Similar or attributed coverage may be syndicated. ' : '', 'Independent verification unknown.'),
+      context ? el('p',{class:'fine'},groups.length+' reporting '+(groups.length===1?'group':'groups')+' after checking wording, links and named sources. ',
+        context.awaitingClose ? 'Volume is from before this report.' : 'Latest session volume · '+multiple(r)+' the prior average. A volume change can have other causes.') : null,
       el('p', {}, reaction),
       last && before >= 0 ? [
         before > i && i >= 0 ? el('p', {}, 'Before follow-up · ',
@@ -224,7 +229,8 @@ const filtersBox = el('div', {class: 'scan-filters'}, signal, group);
 const minimum = select('Minimum checks met', [['', 'Any score'], ...[1, 2, 3, 4, 5].map(i => [i, i + '+ checks'])]);
 const riskFilter = select('Volatility', [['', 'Any volatility'], ['low', 'Lower'], ['moderate', 'Moderate'], ['high', 'High']]);
 const liquidity = select('Average daily dollar turnover', [['', 'Any turnover'], ['1000000', '$1M+ traded'], ['10000000', '$10M+ traded'], ['100000000', '$100M+ traded']]);
-const eventFilter = select('Event coverage', [['', 'Any coverage'], ['multi', 'Multiple rumor outlets'], ['distinct', 'Different sources and wording'], ['pending', 'Rumor without update'],
+const eventFilter = select('Event coverage', [['', 'Any coverage'], ['multi', 'Multiple rumor outlets'], ['distinct', 'Different sources and wording'],
+  ['priority', 'Fresh, open & multiple reports'], ['beforeClose','No close since first report'], ['volumeNews','Open with unusual volume'], ['named','Named in rumor headline'], ['pending', 'Rumor without update'],
   ['updated', 'Rumor with follow-up'], ['fresh', 'New rumor in 24h without update'], ['responded', 'Announcement after rumor'], ['denial', 'Denials'], ['ended', 'Talks off'], ['announcement', 'Announcements'],
   ['day', 'Reported in 24h'], ['Bullish', 'Bullish wording'], ['Bearish', 'Bearish wording']]);
 const priceBox = label => el('input', {type: 'number', min: 0, step: 'any', placeholder: label, 'aria-label': label, oninput: resetPage});
@@ -261,9 +267,13 @@ function drawPresets() {
 const advanced = el('details', {class: 'card slim', id: 'scan-more', ontoggle: e => { if (e.target.open) drawPresets(); }},
   el('summary', {}, 'More filters & saved screens'),
   el('div', {class: 'stack'}, el('div', {class: 'scan-filters'}, ...additional), presets));
-function eventMatch(group, choice) {
+function eventMatch(group, choice, ranked=[]) {
   if (!choice) return true;
   if (!group) return false;
+  if (choice === 'priority') return ranked.some(t=>t.open && t.named && t.fresh && t.groups>1);
+  if (choice === 'beforeClose') return ranked.some(t=>t.open && t.awaitingClose);
+  if (choice === 'volumeNews') return ranked.some(t=>t.open && t.unusual);
+  if (choice === 'named') return ranked.some(t=>t.named);
   if (choice === 'distinct') return group.threads.some(t => reportingGroups(t.reports).length > 1);
   if (choice === 'multi') return group.threads.some(t => sourceCount(t.reports) > 1);
   if (choice === 'pending') return group.threads.some(t => !t.followUp);
@@ -287,12 +297,14 @@ function compareResults(list) {
 }
 
 const pageSize = 25;
+let priorities = new Map();
 let mode = 'stocks', byStock = new Map(), indexNews, lastNews, lastOutlets, lastFree, lastItems, minute;
 const newsSorts = [['newest', 'Newest'], ['sources', 'Most outlets']];
 function chooseMode(value) {
   const prior = order.value;
   mode = value;
-  order.replaceChildren(...(mode === 'stocks' ? sorts : [...newsSorts, ...sorts]).map(option));
+  const ranked=mode==='rumors' ? [['attention','Open reports first']] : [];
+  order.replaceChildren(...(mode === 'stocks' ? sorts : [...ranked,...newsSorts, ...sorts]).map(option));
   if (prior !== 'score' && [...order.options].some(o => o.value === prior)) order.value = prior;
 }
 const sourceCount = list => new Set(list.map(n => outletOf(n.s) === 'other' ? n.s.toLowerCase() : outletOf(n.s))).size;
@@ -300,12 +312,16 @@ const inMode = group => mode === 'rumors' ? group.rumors : group.all;
 function about(r) {
   const group = byStock.get(r.symbol);
   if (!group || (mode === 'stocks' && !group.rumors.length)) return null;
-  const list = mode === 'stocks' ? group.rumors : inMode(group), n = list[0], count = sourceCount(list);
+  const context=mode==='rumors' && order.value==='attention' ? priorities.get(r.symbol)?.[0] : null;
+  const list = context?.thread.reports ?? (mode === 'stocks' ? group.rumors : inMode(group)), n = list[0], count = sourceCount(list);
   const update = group.threads.find(t => t.reports.includes(n))?.followUp;
   const later = mode !== 'all' && update?.at > n.at;
   return el('span', {class: 'scan-news'},
     el('span', {class: 'byline'}, eventBadge(phase(n.t)), n.s, ' · ', ago(n.at), count > 1 ? ` · ${count} outlets` : null),
     el('span', {class: 'headline'}, n.t),
+    context ? el('span',{class:'byline'},context.open ? context.fresh ? 'New · No update' : 'No update' : context.status==='caution' ? 'Check for a denial' : 'Follow-up found',
+      context.named?'':' · Tag only', ' · ',context.groups>1 ? context.groups+' reporting groups' : 'One reporting group',
+      context.awaitingClose ? ' · No later close' : context.unusual ? ' · High volume' : '') : null,
     later ? el('span', {class: 'follow-up'}, eventBadge(phase(update.t)), 'Possible follow-up · ', update.t) : null);
 }
 function feedStatus() {
@@ -420,6 +436,7 @@ export function screenerView() {
   const clock = Math.floor(Date.now() / 60_000);
   if (store.news !== lastNews || store.state.outlets !== lastOutlets || lastFree !== store.state.free || lastItems !== store.state.items || minute !== clock) {
     byStock = coverage(indexNews, headlines(store, 'all', null, {sources: true, free: store.state.free}));
+    priorities=researchList(scan.stocks,byStock,closeOf(scan.at),Date.now(),indexNews);
     lastNews = store.news;
     lastOutlets = store.state.outlets;
     lastFree = store.state.free;
@@ -435,13 +452,14 @@ export function screenerView() {
   const state = JSON.stringify([options, news.personalFailed, mine, [...watched], limit, failed, mode, online(), news.failed]);
   if (previous === state) return view;
   previous = state;
-  const universe = options.coverage ? scan.stocks.filter(r => eventMatch(byStock.get(r.symbol), options.coverage)) : scan.stocks;
+  const universe = options.coverage ? scan.stocks.filter(r => eventMatch(byStock.get(r.symbol), options.coverage, priorities.get(r.symbol))) : scan.stocks;
   let list = matches(universe, options);
   const covered = list.filter(r => byStock.has(r.symbol));
   const rumors = covered.filter(r => byStock.get(r.symbol).rumors.length);
   if (mode !== 'stocks') {
     list = mode === 'rumors' ? rumors : covered;
     const stories = r => inMode(byStock.get(r.symbol));
+    if (options.sort === 'attention') list.sort((a,b)=>readingOrder(priorities.get(a.symbol)[0],priorities.get(b.symbol)[0]));
     if (options.sort === 'newest' || options.sort === 'sources') {
       list.sort((a, b) => (options.sort === 'sources' && sourceCount(stories(b)) - sourceCount(stories(a))) || stories(b)[0].at - stories(a)[0].at);
     }
