@@ -22,6 +22,17 @@ try {
   });
   await page.addInitScript(()=>{
     window.pulses = [];
+    const localFiles=[];
+    window.showDirectoryPicker=async()=>({
+      name:'test',values:()=>localFiles.values(),
+      async getFileHandle(name){
+        let content;
+        const file={name,kind:'file',getFile:async()=>new Blob(content?[content]:[]),
+          createWritable:async()=>({write:async bytes=>{content=bytes;},close:async()=>{}})};
+        localFiles.push(file);
+        return file;
+      }
+    });
     let reads=0;
     window.showOpenFilePicker=async()=>[{getFile:async()=>new File([
       'date,symbol,asset,quantity,basis_usd\n'+new Date().toISOString().slice(0,10)+',AAPL,stock,'+(reads++?5:6)+','
@@ -228,6 +239,22 @@ try {
     await page.locator('#set-backup input[type=file]').setInputFiles({name:'holding.json',mimeType:'application/json',
       buffer:Buffer.from(JSON.stringify({app:'portfolio',v:4,items:[{symbol:'PRIVTEST',type:'stock',trades:[]}]}))});
     await page.getByText(/Restored 1 symbol/).waitFor();
+    await page.getByText('Protected backup',{exact:true}).click();
+    await page.getByText('Use a synced folder',{exact:true}).click();
+    await click('Choose synced folder',page);
+    await page.getByLabel('Backup password',{exact:true}).fill(secret);
+    await page.getByLabel('Confirm backup password').fill(secret);
+    page.once('dialog',d=>d.accept());
+    await click('Save new snapshot',page);
+    await page.getByText(/Verified the local file/).waitFor();
+    await page.getByLabel('Backup password',{exact:true}).fill(secret);
+    const prompt=page.waitForEvent('dialog');
+    const review=click('Review selected snapshot',page);
+    const ask=await prompt;
+    assert.match(ask.message(),/Replace 1 symbol/);
+    await ask.dismiss();
+    await review;
+    await click('Disconnect folder',page);
     await page.waitForFunction(()=>document.querySelector('#vault-status')?.hidden);
     assert.equal(await page.evaluate(()=>JSON.stringify(localStorage).includes('PRIVTEST')),false);
     await page.reload();

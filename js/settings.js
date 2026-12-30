@@ -1,7 +1,8 @@
+import {readSnapshot,writeSnapshot,snapshots} from './snapshots.js';
 import {rumorAlerts} from './background.js';
 import {lockSettings} from './lock.js';
 // The Settings screen.
-import {$, el, app, backfill, chips, dayName, link, online, store, sync, wake} from './core.js';
+import {$, el, button, app, backfill, chips, dayName, link, online, store, sync, wake} from './core.js';
 import {columns, importTrades} from './import.js';
 import {accounts, account, switchTo, addPortfolio, addEncryptedPortfolio} from './accounts.js';
 import {protect, unlock} from './vault.js';
@@ -114,6 +115,73 @@ function restore(found, said) {
   sync.wake();
 }
 
+function folderSync(password,again,said) {
+  if (typeof window.showDirectoryPicker!=='function') return null;
+  const result=el('p',{role:'status',class:'fine'});
+  const pick=el('select',{'aria-label':'Saved snapshot'});
+  const clear=()=>{password.value=again.value='';};
+  let directory,files=[];
+  async function list() {
+    files=await snapshots(directory);
+    pick.replaceChildren(...files.map((file,i)=>el('option',{value:String(i)},
+      new Date(Number(file.name.slice(10,23))).toLocaleString()+' · '+file.name.slice(24,30))));
+    pull.disabled=pick.disabled=!files.length;
+  }
+  const connect=button('Choose synced folder',async()=>{
+    try {
+      directory=await window.showDirectoryPicker({mode:'readwrite'});
+      await list();
+      result.textContent=directory.name+' · '+files.length+' encrypted snapshots';
+      actions.hidden=false;
+      connect.hidden=true;
+    } catch(e) {
+      if(e.name!=='AbortError') result.textContent='Folder access unavailable. Use an encrypted file instead.';
+    }
+  });
+  const push=button('Save new snapshot',async()=>{
+    const key=password.value;
+    if (key.length<12 || key!==again.value) {
+      result.textContent='Enter matching backup passwords of at least 12 characters above.';
+      return;
+    }
+    if (!confirm('Write a new encrypted snapshot to '+directory.name+'? Your folder provider may upload it.')) return;
+    clear();
+    const changed=store.state.changed;
+    actions.disabled=true;
+    try {
+      await writeSnapshot(directory,makeBackup(store.state),key);
+      await list();
+      store.set({backedUp:{at:Date.now(),changed}});
+      result.textContent='Verified the local file. Check your folder provider for upload status.';
+    } catch {result.textContent='Could not verify the new snapshot. Keep your earlier files.';}
+    finally {actions.disabled=false;}
+  });
+  const pull=button('Review selected snapshot',async()=>{
+    const key=password.value;
+    if (!key) {result.textContent='Enter the backup password above.';return;}
+    clear();
+    actions.disabled=true;
+    const changed=store.state.changed;
+    try {
+      const text=await readSnapshot(files[Number(pick.value)],key);
+      if (!actions.isConnected || store.state.changed!==changed || store.outdated()) {
+        result.textContent='Portfolio changed. Review the snapshot again.';
+        return;
+      }
+      result.textContent='';
+      restore(readBackup(text),said);
+    } catch {result.textContent='Could not unlock this snapshot. Check the password and file.';}
+    finally {actions.disabled=false;}
+  });
+  const actions=el('fieldset',{class:'stack',hidden:true},push,pick,pull,button('Disconnect folder',()=>{
+    directory=null;files=[];pick.replaceChildren();clear();
+    actions.hidden=true;connect.hidden=false;result.textContent='';
+  },'quiet'));
+  return el('details',{},el('summary',{},'Use a synced folder'),el('div',{class:'inside stack'},
+    el('p',{class:'fine'},'Choose a dedicated folder that your device syncs. Use one folder per portfolio. Enter the backup password above twice to save, once to restore. Every save creates a separate file. Restore replaces this portfolio after confirmation. Changes do not merge.'),
+    connect,actions,result));
+}
+
 function backupControls(said) {
   const password = el('input', {type: 'password', autocomplete: 'new-password', placeholder: 'At least 12 characters', 'aria-label': 'Backup password'});
   const again = el('input', {type: 'password', autocomplete: 'new-password', placeholder: 'Repeat to export', 'aria-label': 'Confirm backup password'});
@@ -151,7 +219,7 @@ function backupControls(said) {
         const key = password.value;
         password.value = again.value = '';
         saveBackup(said, key);
-      }))),
+      }),folderSync(password,again,said))),
     action('Recover previous portfolio', () => {
       const copy = store.recovery;
       if (copy?.app !== 'portfolio') { said.textContent = 'No earlier restore available on this device.'; return; }
