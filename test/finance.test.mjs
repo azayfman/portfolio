@@ -53,7 +53,7 @@ test('fees are counted once in spend, basis, proceeds, gains, activity and backu
   const rows = activity([item], {});
   assert.deepEqual(activityTotals(rows), {buy: 202, sell: 149, profit: 48});
   assert.match(activityCSV(rows), /149.00,48.00,Entered,1/);
-  const store = createStore({getItem() {}, setItem() {}});
+  const store = createStore({getItem(k) { return this[k] ?? null; }, setItem(k, v) { this[k] = v; }});
   store.replace([]);
   store.add('stock', 'ABC', {shares: 2, cost: 100, fee: 2, day: day(1)});
   assert.equal(readBackup(makeBackup(store.state)).items[0].cost, 101);

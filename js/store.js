@@ -171,9 +171,15 @@ export function createStore(storage) {
   }
   const failed = new Set();
   function write(key, value) {
-    try { storage.setItem(key, JSON.stringify(value)); failed.delete(key); }
+    let serialized;
+    try {
+      serialized = JSON.stringify(value);
+      storage.setItem(key, serialized);
+      failed.delete(key);
+    }
     catch { failed.add(key); }
     store.saveFailed = failed.size > 0;
+    return failed.has(key) ? null : serialized;
   }
   // Prices are kept packed, because the space on the device is shared and small.
   function readHistory() {
@@ -289,35 +295,40 @@ export function createStore(storage) {
       }
       if (patch.screens || patch.saved || patch.outlets) patch.changed ??= store.state.changed + 1;
       const prior = patch.changed && store.state.archive ? makeBackup(store.state) : null;
+      // Do not show, or inadvertently save later, a failed purchase.
+      // Masking must still take effect locally if storage is unavailable.
+      const saved = write(STATE, {...store.state, ...patch});
+      if (!saved) {
+        if (patch.hidden) store.state.hidden = patch.hidden;
+        store.onSaveError?.();
+        return false;
+      }
       Object.assign(store.state, patch);
-      write(STATE, store.state);
-      if (!failed.has(STATE)) {
-        last = source();
-        if (prior) {
-          const copies = store.archives();
-          if (!copies.length || copies[0].split('T')[0] !== prior.split('T')[0]) {
-            try { storage.setItem('pf:archives', JSON.stringify([prior, ...copies].slice(0, 5))); store.archiveFailed = false; }
-            catch { store.archiveFailed = true; }
-          }
+      last = saved;
+      if (patch.changed) store.onEditSaved?.();
+      if (prior) {
+        const copies = store.archives();
+        if (!copies.length || copies[0].split('T')[0] !== prior.split('T')[0]) {
+          try { storage.setItem('pf:archives', JSON.stringify([prior, ...copies].slice(0, 5))); store.archiveFailed = false; }
+          catch { store.archiveFailed = true; }
         }
       }
-      return !failed.has(STATE);
+      return true;
     },
     // The user's own list changed, which is what a backup is for.
-    setItems(items) { store.set({items, changed: store.state.changed + 1}); },
+    setItems(items) { return store.set({items, changed: store.state.changed + 1}); },
     add(type, symbol, {name, shares, cost, day, fee} = {}) {
       const existing = store.find(idOf(type, symbol));
       if (existing) {
-        if (shares) store.edit(existing.id, {trades: cleanTrades([...existing.trades, ...purchase(shares, cost, day, fee)])});
+        if (shares && !store.edit(existing.id, {trades: cleanTrades([...existing.trades, ...purchase(shares, cost, day, fee)])})) return null;
         return store.find(existing.id);
       }
       const item = work(makeItem(type, symbol, name, {trades: purchase(shares, cost, day, fee)}), store.facts[idOf(type, symbol)]);
-      store.setItems([...store.state.items, item]);
-      return item;
+      return store.setItems([...store.state.items, item]) ? item : null;
     },
     missingStarters: () => STARTERS.filter(([type, symbol]) => !store.find(idOf(type, symbol))).length,
-    addStarters() { store.setItems([...store.state.items, ...STARTERS.map(s => makeItem(...s)).filter(i => !store.find(i.id))]); },
-    edit(id, patch) { store.setItems(store.state.items.map(i => i.id === id ? work({...i, ...patch}, store.facts[id]) : i)); },
+    addStarters() { return store.setItems([...store.state.items, ...STARTERS.map(s => makeItem(...s)).filter(i => !store.find(i.id))]); },
+    edit(id, patch) { return !!store.find(id) && store.setItems(store.state.items.map(i => i.id === id ? work({...i, ...patch}, store.facts[id]) : i)); },
     // Moves an item to just before another, or to the end.
     move(id, before) {
       const item = store.find(id), rest = store.state.items.filter(i => i.id !== id), at = before ? rest.findIndex(i => i.id === before) : rest.length;
@@ -326,10 +337,10 @@ export function createStore(storage) {
     // Removes an item and returns a function that puts it back where it was, saved prices included.
     takeOut(id) {
       const at = store.state.items.findIndex(i => i.id === id), item = store.state.items[at], quote = store.quotes[id], past = store.history[id], facts = store.facts[id];
-      store.replace(store.state.items.filter(i => i.id !== id));
+      if (at < 0 || !store.replace(store.state.items.filter(i => i.id !== id))) return null;
       return () => {
         if (store.find(id)) return;
-        store.setItems([...store.state.items.slice(0, at), item, ...store.state.items.slice(at)]);
+        if (!store.setItems([...store.state.items.slice(0, at), item, ...store.state.items.slice(at)])) return;
         if (quote) store.saveQuote(id, quote);
         if (facts) { store.facts[id] = facts; write(FACTS, store.facts); }
         if (past) store.saveHistory(id, past.points, past.fetchedAt, past.long);
@@ -338,12 +349,13 @@ export function createStore(storage) {
     // Swaps the whole list and drops saved prices nothing uses any more.
     replace(items) {
       if (store.damaged || store.outdated()) return false;
-      store.setItems(items.map(i => work(i, store.facts[i.id])));
+      if (!store.setItems(items.map(i => work(i, store.facts[i.id])))) return false;
       for (const id of Object.keys(store.quotes)) if (!store.find(id)) delete store.quotes[id];
       for (const kept of [store.history, store.facts]) for (const id of Object.keys(kept)) if (!store.needsHistory(id)) delete kept[id];
       write(QUOTES, store.quotes);
       write(FACTS, store.facts);
       writeHistory();
+      return true;
     },
     saveQuote(id, quote) {
       const old = store.quotes[id];
@@ -367,7 +379,7 @@ export function createStore(storage) {
       write(FACTS, store.facts);
       if (!got) return;
       // New splits and dividends change what is held.
-      store.set({items: store.state.items.map(i => i.id === id ? work(i, store.facts[id]) : i)});
+      store.state.items = store.state.items.map(i => i.id === id ? work(i, store.facts[id]) : i);
       const old = store.history[id], last = got.points.at(-1)[0];
       store.history[id] = {points: join(got.points, (old?.points ?? []).filter(p => p[0] > last)), fetchedAt: old?.fetchedAt ?? 0, long: true};
       writeHistory();
@@ -378,7 +390,7 @@ export function createStore(storage) {
     saveLog(log) { store.log = log; write(LOG, log); },
     markSeen(url) { if (!store.seen.includes(url)) { store.seen = [...store.seen, url].slice(-400); write(SEEN, store.seen); } },
     // A target was reached. Not a change of the person's own, so it doesn't count toward a backup.
-    mark(id, hit) { store.set({items: store.state.items.map(i => i.id === id ? {...i, hit} : i)}); },
+    mark(id, hit) { return store.set({items: store.state.items.map(i => i.id === id ? {...i, hit} : i)}); },
     saveNews(news) { store.news = news; write(NEWS, news); },
     saveCoins(list, fetchedAt) { store.coins = {list, fetchedAt}; write(COINS, store.coins); },
   };

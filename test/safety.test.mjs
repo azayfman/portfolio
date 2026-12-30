@@ -150,3 +150,24 @@ test('another tab changing the open symbol, cash, or storage format still blocks
     assert.equal(b.conflict,true);
   }
 });
+
+test('a failed edit cannot leak into the next save or remove cached data', () => {
+  const disk = memory(), s = createStore(disk), write = disk.setItem;
+  const id = 'stock:AAPL';
+  s.add('stock','AAPL',{shares:1,cost:10});
+  s.saveQuote(id,{price:12,at:5});
+  const before = s.state.changed;
+  disk.setItem = (k,v) => { if (k === 'pf:state') throw Error('storage full'); write(k,v); };
+  assert.equal(s.add('stock','AAPL',{shares:1,cost:20}),null);
+  assert.equal(s.add('stock','TEST'),null);
+  assert.equal(s.takeOut(id),null);
+  assert.equal(s.state.changed,before);
+  assert.equal(s.find(id).shares,1);
+  assert.equal(s.quotes[id].price,12);
+  assert.equal(s.set({hidden:'all'}),false);
+  assert.equal(s.state.hidden,'all');
+  disk.setItem = write;
+  assert.ok(s.set({tab:'news'}));
+  assert.equal(createStore(disk).find(id).shares,1);
+  assert.equal(createStore(disk).find('stock:TEST'),undefined);
+});

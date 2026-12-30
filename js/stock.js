@@ -180,7 +180,7 @@ function tradeForm(item, trade, done) {
     }
     const trades = cleanTrades(trade ? item.trades.map(t => t === trade ? next : t) : [...item.trades, ...additions]);
     if (settle(trades, store.facts[item.id]).short) { error.textContent = `That sells more than you owned on ${dateName(next.d)}.`; return; }
-    store.edit(item.id, {trades});
+    if (!store.edit(item.id, {trades})) { error.textContent = 'Activity was not saved. Check device storage and retry.'; return; }
     done();
   }}, el('fieldset', {class: 'choices three'}, el('legend', {}, 'What happened'), kind('buy', 'Bought'), kind('sell', 'Sold'), kind('dividend', 'Dividend')),
   hint, amount, each, fees, date,
@@ -189,7 +189,7 @@ function tradeForm(item, trade, done) {
     if (!confirm('Delete this entry from your activity?')) return;
     const before = item.trades, trades = before.filter(t => t !== trade);
     if (settle(trades, store.facts[item.id]).short) { error.textContent = 'A later sale depends on this. Delete that first.'; return; }
-    store.edit(item.id, {trades});
+    if (!store.edit(item.id, {trades})) { error.textContent = 'Activity was not saved. Check device storage and retry.'; return; }
     done({before, trades, label: KINDS[trade.k]});
   }) : null, el('button', {class: 'primary'}, 'Save')));
   function words() {
@@ -253,7 +253,10 @@ function tidySection(item, redraw) {
     if (q && above && above <= q.price) { error.textContent = `It is already above ${price(above)}.`; return; }
     if (q && below && below >= q.price) { error.textContent = `It is already below ${price(below)}.`; return; }
     if (store.find(item.id)?.trail && !confirm('Replace the trailing alert with these fixed targets?')) return;
-    store.edit(item.id, {above: above || null, below: below || null, trail:null, trailAt:null, targetAt: Date.now(), hit: null});
+    if (!store.edit(item.id, {above: above || null, below: below || null, trail:null, trailAt:null, targetAt: Date.now(), hit: null})) {
+      said.textContent = 'Targets were not saved.';
+      return;
+    }
     targets.parentElement.querySelector('summary').textContent = targetLabel(above, below);
     said.textContent = above || below ? 'Saved. The app checks this whenever it is open.' : 'Targets cleared.';
     app.render();
@@ -320,7 +323,7 @@ export function openItem(id, side = 0, back = null) {
               undoArea.textContent = 'Activity changed. No entries were overwritten.';
               return;
             }
-            store.edit(id, {trades: deleted.before});
+            if (!store.edit(id, {trades: deleted.before})) return;
             undoArea.replaceChildren();
             mine.replaceChildren();
             app.render();
@@ -396,15 +399,19 @@ export function openAdd() {
         found.replaceChildren();
         form.elements.n.focus();
       }}, el('b', {}, m.symbol), el('small', {}, tidyName(m.name))),
-      el('button', {type: 'button', class: 'plus', disabled: !!has, 'aria-label': has ? `${m.symbol} is on your list` : `Add ${m.symbol}`, onclick: e => { put(m.symbol, m.name); e.currentTarget.disabled = true; }}, icon(ICONS.plus)));
+      el('button', {type: 'button', class: 'plus', disabled: !!has, 'aria-label': has ? `${m.symbol} is on your list` : `Add ${m.symbol}`, onclick: e => { e.currentTarget.disabled = put(m.symbol, m.name); }}, icon(ICONS.plus)));
     }));
   }
   function put(symbol, name, more = {}) {
-    store.add(type(), symbol, {name: tidyName(name), ...more});
+    if (!store.add(type(), symbol, {name: tidyName(name), ...more})) {
+      error.textContent = 'Could not save this symbol. Check device storage and retry.';
+      return false;
+    }
     added.push(symbol);
     done.textContent = `Added ${listed(added)}.`;
     app.render();
     wake();
+    return true;
   }
   // Finds what a symbol belongs to. Null means it couldn't be checked. {near} means there is no such thing, with what comes close.
   async function check(symbol) {
@@ -441,7 +448,10 @@ export function openAdd() {
     if (!bare() && !trade) return;
     if (existing) {
       if (existing.trades.length && !confirm(`Record ${count(trade.n, existing)} as an additional purchase of ${symbol}?`)) return;
-      store.add(kind, symbol, {shares: trade.n, cost: trade.p, fee: trade.fee, day: trade.open ? null : trade.d});
+      if (!store.add(kind, symbol, {shares: trade.n, cost: trade.p, fee: trade.fee, day: trade.open ? null : trade.d})) {
+        error.textContent = 'Purchase was not saved. Check device storage and retry.';
+        return;
+      }
       closeSheet();
       app.render();
       return;
@@ -458,7 +468,7 @@ export function openAdd() {
       return;
     }
     if (!match && sure !== symbol) { error.textContent = `${symbol} can't be checked right now. Tap Add again to add it anyway.`; sure = symbol; return; }
-    put(symbol, match?.name, trade ? {shares: trade.n, cost: trade.p, fee: trade.fee, day: trade.open ? null : trade.d} : {});
+    if (!put(symbol, match?.name, trade ? {shares: trade.n, cost: trade.p, fee: trade.fee, day: trade.open ? null : trade.d} : {})) return;
     closeSheet();
   }
   async function several(names) {
@@ -473,7 +483,7 @@ export function openAdd() {
       matches = [];
       const match = await check(symbol);
       if (!form.isConnected || kind !== type() || input !== $('symbol').value) return;
-      if (match && !match.near) put(symbol, match.name); else missed.push(symbol);
+      if (match && !match.near) { if (!put(symbol, match.name)) return; } else missed.push(symbol);
     }
     error.textContent = missed.length ? `${listed(missed)} couldn't be found.` : '';
     $('symbol').value = missed.join(', ');
@@ -492,7 +502,10 @@ export function openCash(reveal = false) {
     event.preventDefault();
     const cash = cleanAmount($('cash').value);
     if (cash === undefined) { error.textContent = 'Use a plain number, such as 2500.'; return; }
-    store.set({cash: cash || null, changed: store.state.changed + 1});
+    if (!store.set({cash: cash || null, changed: store.state.changed + 1})) {
+      error.textContent = 'Cash was not saved. Check device storage and retry.';
+      return;
+    }
     closeSheet();
     app.render();
   }}, field('cash', 'Cash in your account, in US dollars', {inputmode: 'decimal', placeholder: '0'}, store.state.cash), error, el('button', {class: 'primary'}, 'Save')));

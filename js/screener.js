@@ -163,7 +163,7 @@ function openResult(data, list, index, side = 0) {
       ? button('Open stock on watchlist', () => app.openItem(id), 'secondary')
       : button('Add to watchlist', () => {
         if (!store.find(id)) {
-          store.add('stock', r.symbol, {name: r.name});
+          if (!store.add('stock', r.symbol, {name: r.name})) return;
           store.saveQuote(id, {price: r.close, prev: r.closes.at(-2), at: closeOf(data.at), fetchedAt: Date.now(), closing: true});
           app.render();
           wake();
@@ -242,7 +242,7 @@ function drawPresets() {
     if (existing.some(s => s.name === name) && !confirm('Replace the saved screen “' + name + '”?')) return;
     const screens = existing.filter(s => s.name !== name);
     if (screens.length >= 20) { toast('Remove a saved screen to make space.'); return; }
-    store.set({screens: [...screens, {name, mode, values: fields.map(f => f.value)}]});
+    if (!store.set({screens: [...screens, {name, mode, values: fields.map(f => f.value)}]})) return;
     screenName.value = '';
     drawPresets();
   };

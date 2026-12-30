@@ -15,6 +15,8 @@ function keyForm(id, label, value, save) {
     const key = input.value.trim();
     said.textContent = !key ? 'Key removed.' : online() ? 'Checking the key.' : 'Saved. It will be used when you connect.';
     const result = await save(key);
+    if (result === false) { said.textContent = 'Could not save the change. Check device storage and retry.'; return; }
+    if (!form.isConnected) return;
     if (key && online()) said.textContent = result;
     const state = form.closest('.setting').querySelector('summary small');
     state.textContent = !key ? 'Off' : /refused/.test(result) ? 'Key refused' : 'Key added';
@@ -24,7 +26,7 @@ function keyForm(id, label, value, save) {
 }
 
 async function saveQuoteKey(key) {
-  store.set({key});
+  if (!store.set({key})) return false;
   sync.problems = {};
   await wake();
   const stocks = store.state.items.filter(i => i.type === 'stock').map(i => sync.problems[i.id]);
@@ -36,7 +38,7 @@ async function saveQuoteKey(key) {
 }
 
 async function saveChartKey(chartKey) {
-  store.set({chartKey});
+  if (!store.set({chartKey})) return false;
   backfill.reset();
   await backfill.run();
   if (backfill.problem === 'key') return 'Twelve Data refused this key. Check that all of it was copied.';
@@ -143,7 +145,7 @@ function outletPicker() {
       el('input', {type: 'checkbox', checked: outletOn(store.state.outlets, o.id), onchange: event => {
         const outlets = {...store.state.outlets};
         if (event.target.checked === o.on) delete outlets[o.id]; else outlets[o.id] = event.target.checked;
-        store.set({outlets});
+        if (!store.set({outlets})) event.target.checked = !event.target.checked;
         label();
       }})))),
     el('button', {type: 'button', class: 'secondary', onclick: () => { store.set({outlets: {}}); draw(); label(); }}, 'Use the recommended sources'));
@@ -166,7 +168,7 @@ function starterList() {
   const missing = store.missingStarters();
   return [el('p', {}, 'Three broad funds, the ten largest US companies, the largest in each other sector, and the two largest coins. They were picked by size, not as a forecast of what will do best.'),
     missing ? el('button', {type: 'button', class: 'secondary', onclick: event => {
-      store.addStarters();
+      if (!store.addStarters()) return;
       event.target.replaceWith(el('p', {class: 'fine', role: 'status'}, `Added ${missing} to your list.`));
       wake();
     }}, `Add the ${missing} you don't have`) : null];
@@ -184,7 +186,7 @@ export function settingsView() {
   const missing = store.missingStarters(), group = (title, ...settings) => el('section', {}, el('h2', {class: 'over'}, title), el('div', {class: 'list'}, settings));
   const preference = (label, key) => el('label', {class: 'toggle'}, label,
     el('input', {type: 'checkbox', checked: store.state[key], onchange: e => {
-      store.set({[key]: e.target.checked});
+      if (!store.set({[key]: e.target.checked})) e.target.checked = !e.target.checked;
       applyTheme();
       app.render();
     }}));

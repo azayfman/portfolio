@@ -78,7 +78,7 @@ test('failing quotes rotate to the back without falsely reporting success', asyn
 
 test('only failed symbols are retried before the next regular refresh', async t => {
   t.mock.timers.enable({apis: ['setTimeout']});
-  const calls = [], store = createStore({getItem() {}, setItem() {}});
+  const calls = [], store = createStore({getItem(k) { return this[k] ?? null; }, setItem(k, v) { this[k] = v; }});
   store.replace(store.state.items.filter(i => i.type === 'crypto'));
   const sync = createSync({store, isOnline: () => true, isVisible: () => true, onChange() {},
     getQuote: async i => {
@@ -94,7 +94,7 @@ test('only failed symbols are retried before the next regular refresh', async t 
 });
 
 test('a failing coin does not block stocks and explicit refresh rechecks the daily revision', async () => {
-  const store = createStore({getItem() {}, setItem() {}});
+  const store = createStore({getItem(k) { return this[k] ?? null; }, setItem(k, v) { this[k] = v; }});
   store.replace(store.state.items.filter(i => ['BTC', 'SPY'].includes(i.symbol)));
   store.set({chartKey: 'test'});
   let checks = 0;
@@ -113,7 +113,7 @@ test('a failing coin does not block stocks and explicit refresh rechecks the dai
 
 test('after hours a late fetch cannot make a prior session look settled', async () => {
   const close = Date.parse('2026-12-24T18:00Z'), now = close + 60 * 60_000;
-  const store = createStore({getItem() {}, setItem() {}});
+  const store = createStore({getItem(k) { return this[k] ?? null; }, setItem(k, v) { this[k] = v; }});
   store.replace(store.state.items.filter(i => ['AAPL', 'SPY'].includes(i.symbol)));
   store.set({key: 'test'});
   store.saveQuote('stock:AAPL', {price: 10, at: close, fetchedAt: now});

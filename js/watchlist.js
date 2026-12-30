@@ -98,7 +98,7 @@ export function checkTargets() {
     // Old saves lack a target date. Start tracking splits at their last known quote.
     const fix = !i.targetAt ? {targetAt: q.at} : adjustTargets(i, store.facts[i.id]?.splits);
     if (fix) {
-      store.edit(i.id, fix);
+      if (!store.edit(i.id, fix)) continue;
       if (i.targetAt) toast(`${i.symbol} targets adjusted for a split`);
     }
     if (i.type === 'stock' && looksSplit(q, store.history[i.id]?.points)) continue;
@@ -110,7 +110,7 @@ export function checkTargets() {
     const hits = crossedTargets(trail ? {...current,...trail} : current, q);
     if (!hits.length) continue;
     const [first, other] = i.hit ? [i.hit, hits[0]] : hits;
-    store.mark(i.id, other ? {...first, other} : first);
+    if (!store.mark(i.id, other ? {...first, other} : first)) continue;
     const logged = !store.conflict && !store.damaged && recordAlerts(i.id, hits);
     const {side, target} = hits[0];
     const message = hits.length > 1 ? 'crossed both targets' :

@@ -138,6 +138,21 @@ function warnConflict() {
   dialog.showModal();
 }
 store.onBlocked = warnConflict;
+store.onEditSaved = () => $('save-error')?.remove();
+store.onSaveError = () => {
+  const message = 'Change not saved. Check device storage and try again.';
+  const sheet = $('sheet');
+  if (!sheet.open) { toast(message); return; }
+  let note = $('save-error');
+  if (!note) {
+    note = document.createElement('p');
+    note.id = 'save-error';
+    note.className = 'error';
+    note.setAttribute('role','alert');
+    sheet.querySelector('.sheet-top').after(note);
+  }
+  note.textContent = message;
+};
 addEventListener('storage', e => {
   if (e.key !== accountKey('pf:state') || !store.outdated()) return;
   const sheet = $('sheet'), editing = sheet.open ? sheet.itemId : null;
