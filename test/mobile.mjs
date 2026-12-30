@@ -235,6 +235,10 @@ try {
     await page.locator('#privacy-cover').waitFor({state:'hidden'});
     await click('Watchlist',page);
     await view.getByText('PRIVTEST',{exact:true}).waitFor();
+    await page.evaluate(()=>window.dispatchEvent(new Event('pagehide')));
+    await cover.getByLabel('Portfolio password').fill(secret);
+    await click('Unlock portfolio',cover);
+    await cover.waitFor({state:'hidden'});
   }
   assert.deepEqual(errors,[]);
   console.log(engine+' mobile checks passed');

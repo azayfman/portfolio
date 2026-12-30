@@ -39,14 +39,14 @@ export function lockSettings() {
     } catch(err) {message.textContent=err.message;}
     finally {submit.disabled=false;}
   }},el('p',{},record?'Screen lock is on.':'Screen lock is off.'),
-    el('p',{class:'fine'},'Requires a password on launch and after switching away. Applies to all portfolios in this browser. This hides the screen only. Anyone with browser storage access can read the data or remove the lock.'),
+    el('p',{class:'fine'},'Requires a password on launch and after switching away. Encrypted portfolios always use their own password instead. This hides the screen only. Anyone with browser storage access can read the data or remove the lock.'),
     el('p',{class:'fine'},'Keep a protected backup. No password recovery is available in the app.'),
     first,second,submit,message);
   return form;
 }
 
-export function screenLock(dialog) {
-  const password=field('Screen password');
+export function screenLock(dialog,verify) {
+  const password=field(verify?'Portfolio password':'Screen password');
   const status=el('p',{role:'status',class:'fine'});
   const submit=el('button',{class:'primary'},'Unlock portfolio');
   const form=el('form',{class:'stack pad',onsubmit:async e=>{
@@ -54,7 +54,7 @@ export function screenLock(dialog) {
     const value=password.lastChild.value;
     password.lastChild.value='';
     submit.disabled=true;
-    const ok=await correct(value,saved());
+    const ok=verify?await verify(value):await correct(value,saved());
     submit.disabled=false;
     if (!form.isConnected || document.hidden) return;
     if (ok) {dialog.close();dialog.remove();}

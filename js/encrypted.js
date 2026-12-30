@@ -32,6 +32,17 @@ export async function openVault(id,password,storage,locks,status) {
   const bytes=await crypto.subtle.decrypt(parameters(id,iv),key,decode(file.data));
   const data=JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(bytes));
   if (!Array.isArray(JSON.parse(data['pf:state']).items)) throw Error('Invalid portfolio');
+  // Re-authenticate after backgrounding without retaining the password or
+  // depending on storage being available when resuming an unsaved edit.
+  const challenge=parameters(id,crypto.getRandomValues(new Uint8Array(12)));
+  const proof=await crypto.subtle.encrypt(challenge,key,utf8.encode('resume'));
+  async function verify(secret) {
+    try {
+      const check=await fileKey(secret,salt);
+      await crypto.subtle.decrypt(challenge,check,proof);
+      return true;
+    } catch {return false;}
+  }
   const memory=new Map(Object.entries(data));
   let dirty=false, failure='', pending=null;
   async function save() {
@@ -70,6 +81,7 @@ export async function openVault(id,password,storage,locks,status) {
     if (persist) schedule();
   }
   return {
+    verify,
     getItem:k=>memory.get(k)??null,
     setItem, removeItem:k=>setItem(k,null),
     get unsaved(){return !!pending || dirty;},

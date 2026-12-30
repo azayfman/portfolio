@@ -1,5 +1,5 @@
 import {hasLock,screenLock,watchLock} from './lock.js';
-import {account, accountKey} from './accounts.js';
+import {account, accountKey, disk} from './accounts.js';
 import {openInsights} from './insights.js';
 // Starts the app: the frame around the screens, moving between them, and catching up when a connection returns.
 import {$, app, backfill, line, news, online, statusText, store, sync, toast, visible, wake} from './core.js';
@@ -165,11 +165,11 @@ addEventListener('storage', e => {
 // A separate top-layer dialog also covers temporarily revealed sheets and
 // expanded charts. Leave unsaved forms intact through backgrounding.
 function cover() {
-  const locked=hasLock();
+  const locked=!!disk.verify || hasLock();
   if (!store.state.cover && !locked) return;
   const existing=$('privacy-cover');
   if (existing) {
-    if (locked) screenLock(existing);
+    if (locked) screenLock(existing,disk.verify);
     return;
   }
   const dialog = document.createElement('dialog');
@@ -180,14 +180,15 @@ function cover() {
   resume.textContent = 'Return to portfolio';
   resume.onclick = () => { dialog.close(); dialog.remove(); };
   dialog.addEventListener('cancel',e=>e.preventDefault());
-  if (locked) screenLock(dialog);
+  if (locked) screenLock(dialog,disk.verify);
   else dialog.append(resume);
   document.body.append(dialog);
   dialog.showModal();
 }
 document.addEventListener('visibilitychange',()=>{ if (!visible()) cover(); });
 addEventListener('pagehide',cover);
-watchLock(cover);
+if (!disk.verify) watchLock(cover);
+else if (!visible()) cover();
 if (store.damaged) { tab = 'settings'; unfold('backup'); }
 if (store.state.autoHide && !store.damaged) store.set({hidden: 'all'});
 applyTheme();

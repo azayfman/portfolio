@@ -255,8 +255,9 @@ export function settingsView() {
     group('Look',
       el('div', {class: 'setting pad', id: 'set-look'}, themePicker(), preference('Compact lists', 'compact'), preference('Hide figures on launch', 'autoHide'),
         preference('Hide quantities in percentage view','hideUnits'),
-        preference('Cover app when switching away','cover'),
-        el('p',{class:'fine'},'The cover keeps open forms in place until you tap to return. It does not authenticate you or encrypt device storage.'))),
+        account?.encrypted ? el('p',{class:'fine'},'This encrypted portfolio requires its password after switching away.') :
+        [preference('Cover app when switching away','cover'),
+          el('p',{class:'fine'},'The cover keeps open forms in place until you tap to return. It does not authenticate you or encrypt device storage.')])),
     group('Your data',
       setting('journal-alerts','Rumor notifications','Background checks',rumorAlerts()),
       setting('lock','Screen lock','Password',lockSettings()),
