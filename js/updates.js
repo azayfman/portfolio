@@ -11,7 +11,10 @@ export function createLine(node, wait = 350) {
     fill.style.transform = 'scaleX(.04)';
     fill.offsetWidth; // applies the jump back to the start before movement is switched on again
     fill.style.transition = '';
-    timer = setTimeout(() => node.setAttribute('data-on', ''), wait);
+    timer = setTimeout(() => {
+      node.removeAttribute('aria-hidden');
+      node.setAttribute('data-on', '');
+    }, wait);
   }
   return (part, label, worked) => {
     if (part === null) {
@@ -19,6 +22,7 @@ export function createLine(node, wait = 350) {
       on = false;
       clearTimeout(timer);
       if (worked) fill.style.transform = 'none';
+      node.setAttribute('aria-hidden','true');
       node.removeAttribute('data-on');
       return;
     }

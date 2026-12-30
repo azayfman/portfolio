@@ -606,7 +606,7 @@ const bar = page.locator('#load');
 lag = 900;
 broken = true; // a download that fails leaves quietly, with no offer to reload
 await look();
-await page.locator('#load[data-on][aria-label^="Downloading"]').waitFor();
+await page.locator('#load[data-on]:not([aria-hidden=true])[aria-label^="Downloading"]').waitFor();
 await page.locator('#load:not([data-on])').waitFor({state: 'attached'});
 await page.waitForTimeout(1000);
 assert.equal(await page.locator('#note').isVisible(), false);
@@ -614,7 +614,7 @@ broken = false;
 await writeFile(html, (await readFile(html, 'utf8')) + '\n');
 stamp();
 await look();
-await page.locator('#load[data-on][aria-label^="Downloading"]').waitFor();
+await page.locator('#load[data-on]:not([aria-hidden=true])[aria-label^="Downloading"]').waitFor();
 await page.waitForFunction(() => Number(document.querySelector('#load').ariaValueNow) >= 40);
 await shot('7b-updating');
 assert.ok(Number(await bar.getAttribute('aria-valuenow')) < 100);
