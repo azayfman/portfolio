@@ -7,7 +7,7 @@ import {openActivity} from './activity.js';
 import {looksSplit, sameMoney, spending} from './trades.js';
 import MODEL from './outlook-model.js';
 import {isBondFund} from './outlook.js';
-import {change, dayOf, dayReturn, tradeSeries, gainText, holdingsSeries, isHeld, maskedPercent, money, moved, percent, position, price, rough, slices, sortHeld, tone, totals, when} from './math.js';
+import {change, dayOf, dayReturn, tradeSeries, gainText, holdingsSeries, isHeld, maskedPercent, money, moved, percent, position, price, rough, allocationMap, slices, sortHeld, tone, totals, when} from './math.js';
 
 export function removeSymbol(item) {
   if (item.trades.length && !confirm(`Remove ${item.symbol} and all its activity from your portfolio and watchlist? To keep your history, record a sale instead.`)) return null;
@@ -69,14 +69,26 @@ function breakdown(items) {
   const field = slices(items, store.quotes, sectorName, cash).find(s => s.share >= .4 && !['Funds', 'Bond funds', 'Cash', 'Sector not known'].includes(s.name));
   const warning = big ? `${big.name} is ${Math.round(big.share * 100)}% of everything here. If it falls by half, so does ${Math.round(big.share * 50)}% of your total.`
     : field ? `${Math.round(field.share * 100)}% is in ${field.name === 'Crypto' ? 'crypto' : field.name.toLowerCase()}, so one bad stretch there would be felt across your portfolio.` : null;
+  const rows = [...top, ...(rest.length ? [{name: rest.length + ' more', share: other}] : [])];
+  const weight = s => s.share < .01 ? 'Under 1%' : Math.round(s.share * 100) + '%';
+  const map = store.state.treemap === true;
+  const missing = items.some(i => isHeld(i) && !position(i, store.quotes[i.id]));
+  const tiles = map && el('div', {class:'allocation-map', 'aria-hidden':'true'}, allocationMap(rows).map(s => {
+    const tile = el('div', {}, el('span', {}, s.name), el('b', {}, weight(s)));
+    Object.assign(tile.style, {left:s.x+'%', top:s.y+'%', width:s.w+'%', height:s.h+'%'});
+    return tile;
+  }));
   return el('section', {class: 'card'}, el('h2', {}, 'Your position'),
     chips('Split by', [['company', 'Holding'], ['sector', 'Sector'], ['type', 'Type']], way, v => { store.set({split: v}); app.render(); }),
-    el('ul', {class: 'slices'}, [...top, ...(rest.length ? [{name: `${rest.length} more`, share: other}] : [])].map(s => {
+    chips('Allocation layout', [['bars','Bars'],['map','Treemap']], map ? 'map' : 'bars', v => { store.set({treemap:v === 'map'}); app.render(); }),
+    missing ? el('p', {class:'fine'}, 'Weights exclude holdings with missing prices.') : null,
+    tiles || null,
+    el('ul', {class: map ? 'slices legend' : 'slices'}, rows.map(s => {
       const bar = el('i', {});
       bar.style.width = `${Math.max(1, s.share * 100)}%`;
-      return el('li', {}, el('span', {}, s.name), el('b', {}, s.share < .01 ? 'Under 1%' : `${Math.round(s.share * 100)}%`), el('span', {class: 'track'}, bar));
+      return el('li', {}, el('span', {}, s.name), el('b', {}, weight(s)), map ? null : el('span', {class: 'track'}, bar));
     })),
-    warning ? el('p', {class: 'notice'}, warning) : null);
+    warning && !missing ? el('p', {class: 'notice'}, warning) : null);
 }
 
 function backupNudge() {

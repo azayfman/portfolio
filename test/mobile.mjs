@@ -35,7 +35,11 @@ try {
   const sheet = page.locator('#sheet'), view = page.locator('#view');
   const click = (name,root=sheet)=>root.getByRole('button',{name,exact:true}).click();
   const fits = async root=>assert.ok(await root.evaluate(el=>el.scrollWidth<=el.clientWidth+1),'horizontal overflow');
+  await click('Treemap',view);
+  await view.locator('.allocation-map').waitFor();
+  await fits(view);
   await click('Hide amounts',view);
+  assert.equal(await view.locator('.allocation-map').count(),0);
   await click('Show percentages',view);
   assert.doesNotMatch(await view.locator('.position').innerText(),/6 shares/);
   await view.locator('.position').click();

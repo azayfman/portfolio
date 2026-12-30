@@ -581,3 +581,11 @@ html:has(.viewer.expanded) { overflow: hidden; }
 .sector-map .heat-cell { padding:12px 6px;min-height:102px;line-height:1.2;gap:6px; }
 .sector-map strong { font-size:1.15rem; }
 .sector-map small { color:var(--ink); }
+
+.allocation-map { position: relative; aspect-ratio: 1.45; border-radius: 14px; overflow: hidden; }
+.allocation-map > div { position: absolute; container-type: size; overflow: hidden; display: grid; align-content: center; text-align: center; background: var(--mint); border: 1px solid var(--surface); }
+.allocation-map > div:nth-child(3n+1) { background: var(--action); color: var(--on-accent); }
+.allocation-map > div:nth-child(3n) { background: var(--sunk); }
+.allocation-map span { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; padding: 0 5px; font-size: .82rem; }
+@container (width < 4rem) or (height < 3rem) { .allocation-map :is(span,b) { display: none; } }
+.slices.legend { gap: 5px; }

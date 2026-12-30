@@ -246,3 +246,19 @@ export function alongside(points, other) {
   const run = [[start, from[1]], ...other.filter(p => p[0] > start && p[0] <= points.at(-1)[0])];
   return run.length > 1 ? run.map(([t, v]) => [t, v * points[0][1] / from[1]]) : null;
 }
+
+// Split the longer edge near half the weight. Each rectangle covers its share of the map.
+export function allocationMap(rows) {
+  const sum = items => items.reduce((n, item) => n + item.share, 0);
+  function partition(items, x, y, w, h) {
+    if (items.length < 2) return items.map(row => ({...row, x, y, w, h}));
+    const total = sum(items);
+    let i = 1, weight = items[0].share;
+    while (i < items.length - 1 && weight + items[i].share / 2 < total / 2) weight += items[i++].share;
+    const fraction = weight / total, left = items.slice(0, i), right = items.slice(i);
+    return w >= h
+      ? partition(left, x, y, w*fraction, h).concat(partition(right, x+w*fraction, y, w*(1-fraction), h))
+      : partition(left, x, y, w, h*fraction).concat(partition(right, x, y+h*fraction, w, h*(1-fraction)));
+  }
+  return partition(rows.filter(r => Number.isFinite(r.share) && r.share > 0), 0, 0, 100, 100);
+}

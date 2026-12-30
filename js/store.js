@@ -52,7 +52,7 @@ const openAmount = (shares, cost, day = today()) => shares ? [{k: 'buy', d: day,
 const purchase = (shares, cost, day, fee) => shares ? cleanTrades([{k: 'buy', d: day ?? today(), n: shares, p: cost ?? null, open: day == null, fee}]) : [];
 
 function defaults() {
-  return {v: VERSION, items: STARTERS.map(s => makeItem(...s)), key: '', chartKey: '', tab: 'watchlist', sort: 'added', holdSort: 'value', split: 'company', group: '', range: '1Y', horizon: 2, oddsSort: 'added', newsKind: 'all', free: false, outlets: {}, saved: [], screens: [], goal: null, flows: [], cash: null, theme: 'auto', hidden: false, autoHide: false, archive: false, compact: false, syncedAt: null, backedUp: null, changed: 0};
+  return {v: VERSION, items: STARTERS.map(s => makeItem(...s)), key: '', chartKey: '', tab: 'watchlist', sort: 'added', holdSort: 'value', split: 'company', treemap: false, group: '', range: '1Y', horizon: 2, oddsSort: 'added', newsKind: 'all', free: false, outlets: {}, saved: [], screens: [], goal: null, flows: [], cash: null, theme: 'auto', hidden: false, autoHide: false, archive: false, compact: false, syncedAt: null, backedUp: null, changed: 0};
 }
 
 // Older saves are upgraded here when the shape changes: add a step per version.
@@ -97,7 +97,7 @@ const choices = {theme: ['auto','dark','light'], sort: ['added','up','down','nam
   holdSort: ['value','today','gain'], split: ['company','type','sector'], oddsSort: ['added','calm','risky']};
 
 // Keys are left out of backups on purpose: a backup file is easy to pass around.
-const CHOICES = ['sort', 'holdSort', 'split', 'range', 'horizon', 'oddsSort', 'free', 'outlets', 'saved', 'cash', 'theme', 'goal', 'flows', 'screens'];
+const CHOICES = ['sort', 'holdSort', 'split', 'treemap', 'range', 'horizon', 'oddsSort', 'free', 'outlets', 'saved', 'cash', 'theme', 'goal', 'flows', 'screens'];
 export const makeBackup = state => JSON.stringify({app: 'portfolio', v: VERSION, saved: new Date().toISOString(),
   items: state.items.map(({id, sum, hit, ...i}) => i), settings: Object.fromEntries(CHOICES.map(k => [k, state[k]]))}, null, 2);
 export function readBackup(text) {

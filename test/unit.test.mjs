@@ -706,3 +706,14 @@ test('bar data preserves extremes, rejects broken dates and stays compatible wit
   assert.deepEqual(unpack(pack([bars[0].slice(0, 5), saved[1]])), [bars[0].slice(0, 5), saved[1]]);
   assert.deepEqual(unpack({d: [1, 1], p: [8, 9]}), [[d, 8], [2*d, 9]]);
 });
+
+test('allocation rectangles preserve weights without overlaps or gaps', async () => {
+  const {allocationMap} = await import('../js/math.js');
+  const tiles = allocationMap([47,25,13,10,3,2,0].map(share => ({share})));
+  assert.equal(tiles.length,6);
+  for (const [i,t] of tiles.entries()) {
+    assert.ok(Math.abs(t.w*t.h - t.share*100) < 1e-8);
+    assert.ok(t.x>=0 && t.y>=0 && t.x+t.w<=100.00001 && t.y+t.h<=100.00001);
+    for (const u of tiles.slice(0,i)) assert.ok(t.x>=u.x+u.w || u.x>=t.x+t.w || t.y>=u.y+u.h || u.y>=t.y+t.h);
+  }
+});
