@@ -36,7 +36,7 @@ export function row(item, held = null) {
   const quote = store.quotes[item.id], p = held && position(item, quote), note = rowNote(item, quote), move = moved(quote);
   const {hidden} = store.state;
   const share = hidden !== 'all' && p && held.total ? `${Math.round(p.value / held.total * 100)}% of total` : null;
-  const under = held ? [hidden === 'all' ? null : count(item.shares, item), share].filter(Boolean).join(', ') || store.nameOf(item)
+  const under = held ? [hidden === 'all' || (hidden && store.state.hideUnits) ? null : count(item.shares, item), share].filter(Boolean).join(', ') || store.nameOf(item)
     : store.nameOf(item) ?? (item.type === 'crypto' ? 'Crypto' : 'Stock or ETF');
   const points = held ? null : past(item), gain = held?.show === 'gain';
   const [amount, base] = gain ? [p?.gain, p?.paid] : held ? [p?.day, p?.dayBase] : [move, 1];
@@ -141,7 +141,7 @@ export function purchaseFacts(items, portfolio = false, hidden = store.state.hid
 
 function privacyButton(hidden) {
   const [label, next] = !hidden ? ['Hide amounts', 'all']
-    : hidden === 'all' ? ['Show % & shares', 'dollars'] : ['Show amounts', false];
+    : hidden === 'all' ? [store.state.hideUnits ? 'Show percentages' : 'Show % & shares', 'dollars'] : ['Show amounts', false];
   return button(label, () => { store.set({hidden: next}); app.render(); }, 'quiet');
 }
 

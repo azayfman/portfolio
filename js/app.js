@@ -140,6 +140,24 @@ store.onBlocked = warnConflict;
 addEventListener('storage', e => {
   if (e.key === accountKey('pf:state') && store.outdated()) warnConflict();
 });
+// A separate top-layer dialog also covers temporarily revealed sheets and
+// expanded charts. Leave unsaved forms intact through backgrounding.
+function cover() {
+  if (!store.state.cover || $('privacy-cover')) return;
+  const dialog = document.createElement('dialog');
+  dialog.id = 'privacy-cover';
+  dialog.setAttribute('aria-label','Portfolio hidden');
+  const resume = document.createElement('button');
+  resume.className = 'primary';
+  resume.textContent = 'Return to portfolio';
+  resume.onclick = () => { dialog.close(); dialog.remove(); };
+  dialog.addEventListener('cancel',e=>e.preventDefault());
+  dialog.append(resume);
+  document.body.append(dialog);
+  dialog.showModal();
+}
+document.addEventListener('visibilitychange',()=>{ if (!visible()) cover(); });
+addEventListener('pagehide',cover);
 if (store.damaged) { tab = 'settings'; unfold('backup'); }
 if (store.state.autoHide && !store.damaged) store.set({hidden: 'all'});
 applyTheme();

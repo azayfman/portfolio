@@ -574,3 +574,6 @@ html:has(.viewer.expanded) { overflow: hidden; }
 .chart-event { position:absolute;bottom:0;transform:translateX(-50%);font:600 .65rem/16px system-ui;background:var(--sunk);color:var(--ink);width:16px;border-radius:50%;text-align:center;pointer-events:none; }
 .event-dates { max-height:140px;overflow:auto; }
 .readout .versus { display:inline-block;max-width:100%; }
+#privacy-cover { width:100%;height:100%;max-width:none;max-height:none;margin:0;border:0;background:var(--ground);color:var(--ink); }
+#privacy-cover[open] { display:grid;place-items:center; }
+#privacy-cover::backdrop { background:var(--ground); }

@@ -195,7 +195,7 @@ function ownSection(item, hidden, reveal, redraw) {
   const colored = (n, text) => { const node = el('span', {class: tone(n)}, text); return node; };
   box.append(el('dl', {class: 'facts'},
     p && fact('Worth now', amount(money(p.value))), p && t.value ? fact('Share of portfolio', hidden === 'all' ? maskedPercent : `${Math.round(p.value / t.value * 100)}%`) : null,
-    held ? fact('You have', hidden === 'all' ? '••••' : count(item.shares, item)) : null, held ? fact('Average cost', item.cost === null ? 'Not given' : amount(price(item.cost))) : null,
+    held ? fact('You have', hidden === 'all' || (hidden && store.state.hideUnits) ? '••••' : count(item.shares, item)) : null, held ? fact('Average cost', item.cost === null ? 'Not given' : amount(price(item.cost))) : null,
     p && p.gain !== null ? fact('Gain so far', colored(p.gain, gainText(p.gain, p.paid, hidden))) : null,
     s.sales ? fact('Realized gain', s.missingSales ? 'Incomplete' : colored(s.realized, amount(change(s.realized)))) : null,
     s.dividends ? fact(item.trades.some(t => t.k === 'dividend') ? 'Dividends' : 'Dividends, before tax', amount(money(s.dividends))) : null));
