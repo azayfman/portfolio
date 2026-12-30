@@ -1,7 +1,7 @@
 // The files in the market-data branch: closing prices and facts for the most traded US stocks, prepared once a day by
 // .github/workflows/market.yml. They need no key, and are usually a day or two old.
 import {closeOf} from './market.js';
-import {validBar} from './bars.js';
+import {hasVolume, validBar} from './bars.js';
 import {getJSON} from './providers.js';
 
 const DAY = 86_400_000;
@@ -11,12 +11,35 @@ export function dailyURL({hostname, pathname}) {
 }
 
 // Day numbers are stored as steps from the one before, which keeps them short.
-export const unpack = ({d, p, b}) => { let day = 0; return d.map((step, i) => [(day += step) * DAY, p[i], ...(b?.[i] ?? [])]); };
+export function unpack({d, p, b}) {
+  let day = 0;
+  return d.map((step, i) => {
+    const at = (day += step) * DAY, row = [at, p[i]];
+    const range = b?.[i];
+    if (!Array.isArray(range) || !validBar([...row,...range])) return row;
+    row.push(...range.slice(0,3));
+    if (range.length >= 4) {
+      const from = range[3] ?? at;
+      if (!Number.isSafeInteger(from) || from > at || from < -8.64e15) return row;
+      row.push(from);
+      if (Number.isFinite(range[4]) && range[4] > 0) row.push(range[4]);
+    }
+    return row;
+  });
+}
 export function pack(points) {
   let day = 0;
   const d = points.map(([t]) => { const n = Math.round(t / DAY), step = n - day; day = n; return step; });
   const file = {d, p: points.map(x => x[1])};
-  if (points.some(x => x.length >= 5)) file.b = points.map(x => x.length >= 5 ? x.slice(2, 5) : null);
+  if (points.some(validBar)) file.b = points.map(x => {
+    if (!validBar(x)) return null;
+    const range = x.slice(2,5);
+    // Null means the bar opens on the same date. Older three-field ranges
+    // and close-only histories still unpack without creating fake volume.
+    if (x.length >= 6) range.push(x[5] === x[0] ? null : x[5]);
+    if (hasVolume(x)) range.push(x[6]);
+    return range;
+  });
   return file;
 }
 

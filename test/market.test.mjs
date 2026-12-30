@@ -169,3 +169,18 @@ test('reject malformed or future daily data and isolate invalid cached fields', 
   assert.deepEqual(s.facts,{z:{splits:[[1,2]]}});
   assert.equal(s.saveQuote('stock:AAPL',{at:Date.now()+86400000,price:8}),false);
 });
+
+import {pack, unpack} from '../js/daily.js';
+import {weightedPrices} from '../js/bars.js';
+test('reopening offline retains volume, VWAP and the start of aggregated ranges', () => {
+  const D=86400000;
+  const points=[[D,5,5,6,4,D,7],[3*D,10,9,11,8,2*D,41]];
+  const disk=new Map(), source={getItem:k=>disk.get(k),setItem:(k,v)=>disk.set(k,v)};
+  const s = createStore(source);
+  s.saveHistory('crypto:BTC',points,4*D);
+  const actual = createStore(source).history['crypto:BTC'].points;
+  assert.deepEqual(actual,points);
+  assert.deepEqual(weightedPrices(actual),weightedPrices(points));
+  assert.deepEqual(unpack(pack([[D,5,5,6,4],[2*D,9]])),[[D,5,5,6,4],[2*D,9]]);
+  assert.deepEqual(unpack({d:[1],p:[5],b:[[5,2,4]]}),[[D,5]]);
+});
