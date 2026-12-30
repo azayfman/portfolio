@@ -160,3 +160,20 @@ test('sector heatmap gives each stock equal weight and ignores missing returns',
   assert.equal(rows[1].up,1);
   assert.equal(rows[1].count,2);
 });
+
+import {citedPublisher} from '../js/events.js';
+import {reportingGroups, officialSource} from '../js/news.js';
+test('a reported deal attributed to another outlet stays unverified and syndicated claims group together', () => {
+  assert.equal(phase('SMFG to acquire Yes Bank, Nikkei reports'),'rumor');
+  assert.equal(citedPublisher('SMFG to acquire Yes Bank, Nikkei reports'),'Nikkei');
+  assert.equal(citedPublisher('Apple reports quarterly earnings'),null);
+  assert.equal(phase('Apple reports quarterly earnings'),'news');
+  const a={s:'Reuters',t:'Alpha reportedly in talks with Beta',u:'https://reuters.com/1',at:1};
+  const b={s:'CNBC',t:'Possible bid under review, Reuters reports',u:'https://cnbc.com/1',at:2};
+  const c={s:'BBC',t:'Bid proposal considered, according to Reuters',u:'https://bbc.com/1',at:2};
+  const d={s:'Other',t:'Rumor of industry consolidation',u:'https://example.org/4',at:3};
+  assert.equal(reportingGroups([a,b,c,d]).length,2);
+  assert.equal(reportingGroups([a,{...d,t:a.t}]).length,1);
+  assert.ok(officialSource({k:'official',u:'https://www.sec.gov/news'}));
+  assert.ok(!officialSource({k:'official',u:'https://sec.gov.example.com/news'}));
+});

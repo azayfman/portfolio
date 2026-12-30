@@ -1,7 +1,7 @@
 // Headlines. Most news sites do not let another web page read their feeds, so tools/publish_news.mjs gathers them on
 // GitHub every half hour. With a Finnhub key, the phone also asks for news about the stocks on the list. That request goes
 // straight from the phone, so the list itself is never published.
-import {companyIndex, phase} from './events.js';
+import {companyIndex, citedPublisher, phase} from './events.js';
 import {getJSON, companyNews} from './providers.js';
 
 export const KINDS = [['all', 'All'], ['rumors', 'Rumors'], ['updates', 'Updates'], ['mine', 'My list'], ['news', 'News'], ['video', 'Video'], ['community', 'Community'], ['official', 'Official'], ['saved', 'Saved']];
@@ -136,6 +136,31 @@ export function bundle(list) {
     if (same) same.all.push(n); else out.push({words, type, k: n.k, at: n.at, all: [n]});
   }
   return out.map(({all}) => { const lead = all.find(n => !isPaid(n)) ?? all[0]; return {...lead, more: all.filter(n => n !== lead)}; });
+}
+
+// Conservative grouping. Similar headlines, the same URL or a shared
+// attribution can collapse several publishers into one possible report.
+export function reportingGroups(list) {
+  const groups = [];
+  const source = s => outletOf(s) === 'other' ? String(s).toLowerCase().trim() : outletOf(s);
+  for (const n of list) {
+    const from = source(citedPublisher(n.t) ?? n.s);
+    const matches = groups.filter(g => g.some(other =>
+      (n.u && other.u === n.u) || source(citedPublisher(other.t) ?? other.s) === from ||
+      plain(n.t) === plain(other.t) || bundle([n,other]).length === 1));
+    for (const group of matches) groups.splice(groups.indexOf(group),1);
+    groups.push([n,...matches.flat()]);
+  }
+  return groups;
+}
+
+export function officialSource(n) {
+  if (n.k !== 'official') return false;
+  try {
+    const url = new URL(n.u);
+    return url.protocol === 'https:' && !url.username && !url.password &&
+      /^(?:www\.)?(?:sec|federalreserve)\.gov$/.test(url.hostname);
+  } catch { return false; }
 }
 
 export function ago(ms, now = Date.now()) {

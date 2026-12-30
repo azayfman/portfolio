@@ -9,7 +9,7 @@ import {sectorMoves, DAY, matches, readScan} from './signals.js';
 import {percent, price, rough, tone, when} from './math.js';
 import {lineChart, sparkline} from './chart.js';
 import {companyIndex, coverage, phase, wording} from './events.js';
-import {ago, bundle, headlines, outletOn, outletOf} from './news.js';
+import {ago, headlines, outletOn, outletOf, officialSource, reportingGroups} from './news.js';
 import {eventBadge, timeline, followButton} from './stories.js';
 import {loadRanges} from './history.js';
 import {closeSheet, openSheet} from './sheet.js';
@@ -67,7 +67,7 @@ function explainScan() {
   openSheet('How it works', el('div', {class: 'stack method'},
     section('Daily closes', 'US-listed stocks with sector data and 200 complete sessions aligned with SPY. The scan updates with the daily feed, which can lag by a trading day or more. Live keys only affect individual quotes.'),
     section('Rumors & news', 'The last seven days of available headlines are matched to company names, tags and tickers from your selected sources. Rumors include speculation and reports of negotiations. The wording can be misleading, and a mention can be incidental. Check the linked sources.'),
-    section('Ranking', 'Newest uses publication time. Most outlets counts distinct publishers in the selected category. Several outlets may repeat one report. Neither affects the five price checks. Updates on the same stock can refer to different events.'),
+    section('Ranking', 'Newest uses publication time. Most outlets counts distinct publishers in the selected category. Several outlets may repeat one report. Different sources and wording groups shared links, similar text and named citations. This cannot prove independent reporting. Neither affects the five price checks. Updates on the same stock can refer to different events.'),
     section('Following reports', 'Open a rumor and choose Follow in News. Saved reports stay on this device. Possible follow-ups appear under News for seven days. Topic and company matches can miss updates or connect different events. Bullish and bearish describe headline wording only.'),
     section('Compare a shortlist', 'Enter multiple tickers separated by commas. Choose My watchlist under All sectors to limit the results to stocks you follow.'),
     section('Five checks', 'Each match counts once. Ties favor higher average dollars traded over 20 sessions. The count describes past price action. It gives no probability of future gains.'),
@@ -98,7 +98,7 @@ function reports(data, r) {
     const i = data.days.findLastIndex(day => closeOf(day) < first.at);
     const tagged = first.tags?.includes(r.symbol) || first.t.includes('$' + r.symbol);
     const outletCount = sourceCount(reports);
-    const sources = new Set(reports.map(n => n.s)).size;
+    const groups = reportingGroups(reports);
     const all = [...new Set(reports.map(n => n.s))].join(', ');
     const last = thread.followUp;
     const before = last && data.days.findLastIndex(day => closeOf(day) < last.at);
@@ -110,8 +110,8 @@ function reports(data, r) {
     return el('div', {class: 'reaction'},
       el('b', {}, topic ?? 'Unclassified report', ' · ', when(first.at)),
       el('p', {}, last ? [eventBadge(phase(last.t)), ' Possible follow-up · ', when(last.at)] : updates.length ? 'Newer rumor after an earlier update. No later response here.' : 'No matching follow-up here.'),
-      el('p', {class: 'fine'}, tagged ? 'Ticker match' : 'Name or text match', ' · ', wording(first.t), ' wording · ', first.k === 'official' ? 'Official release' : first.k === 'community' ? 'Community post' : 'Media coverage'),
-      el('p', {class: 'fine'}, outletCount, outletCount === 1 ? ' outlet' : ' outlets', ' · ', all, '. ', sources > 1 && bundle(reports).length < reports.length ? 'Similar coverage may be syndicated. ' : '', 'Independent verification unknown.'),
+      el('p', {class: 'fine'}, tagged ? 'Ticker match' : 'Name or text match', ' · ', wording(first.t), ' wording · ', officialSource(first) ? 'Agency release' : first.k === 'community' ? 'Community post' : 'Media coverage'),
+      el('p', {class: 'fine'}, outletCount, outletCount === 1 ? ' outlet' : ' outlets', ' · ', all, '. ', outletCount > groups.length ? 'Similar or attributed coverage may be syndicated. ' : '', 'Independent verification unknown.'),
       el('p', {}, reaction),
       last && before >= 0 ? [
         before > i && i >= 0 ? el('p', {}, 'Before follow-up · ',
@@ -223,7 +223,7 @@ const filtersBox = el('div', {class: 'scan-filters'}, signal, group);
 const minimum = select('Minimum checks met', [['', 'Any score'], ...[1, 2, 3, 4, 5].map(i => [i, i + '+ checks'])]);
 const riskFilter = select('Volatility', [['', 'Any volatility'], ['low', 'Lower'], ['moderate', 'Moderate'], ['high', 'High']]);
 const liquidity = select('Average daily dollar turnover', [['', 'Any turnover'], ['1000000', '$1M+ traded'], ['10000000', '$10M+ traded'], ['100000000', '$100M+ traded']]);
-const eventFilter = select('Event coverage', [['', 'Any coverage'], ['multi', 'Multiple rumor outlets'], ['pending', 'Rumor without update'],
+const eventFilter = select('Event coverage', [['', 'Any coverage'], ['multi', 'Multiple rumor outlets'], ['distinct', 'Different sources and wording'], ['pending', 'Rumor without update'],
   ['updated', 'Rumor with follow-up'], ['fresh', 'New rumor in 24h without update'], ['responded', 'Announcement after rumor'], ['denial', 'Denials'], ['ended', 'Talks off'], ['announcement', 'Announcements'],
   ['day', 'Reported in 24h'], ['Bullish', 'Bullish wording'], ['Bearish', 'Bearish wording']]);
 const priceBox = label => el('input', {type: 'number', min: 0, step: 'any', placeholder: label, 'aria-label': label, oninput: resetPage});
@@ -263,6 +263,7 @@ const advanced = el('details', {class: 'card slim', id: 'scan-more', ontoggle: e
 function eventMatch(group, choice) {
   if (!choice) return true;
   if (!group) return false;
+  if (choice === 'distinct') return group.threads.some(t => reportingGroups(t.reports).length > 1);
   if (choice === 'multi') return group.threads.some(t => sourceCount(t.reports) > 1);
   if (choice === 'pending') return group.threads.some(t => !t.followUp);
   if (choice === 'updated') return group.threads.some(t => t.followUp);

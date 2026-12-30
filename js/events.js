@@ -11,9 +11,28 @@ const stopped = /\b(talks? (?:have |are )?(?:off|end(?:s|ed)?|collaps\w*|break d
 const report = /\b(rumou?rs?|rumou?red|rumblings|reportedly|unconfirmed|said to|sources? (?:say|says|said|tell|told)|according to (?:people|sources)|people familiar|report says|reports? suggest|(?:deal|takeover|merger|buyout|market) (?:chatter|speculation|buzz)|(?:merger|buyout|takeover) talk|(?:potential|possible) (?:takeover|buyout|merger|bid)|(?:in|holds?|held|enters?|opens?|resumes?) (?:early |preliminary |advanced |exclusive |merger |sale )*talks|(?:weighs?|explores?|consider(?:s|ing)?|nears?|mulls?) (?:\w+ ){0,4}(?:sale|bid|deal|offer|investment|acquisition|takeover|buyout|merger|ipo|selling|buying)|(?:leaked|leak reveals) (?:plans?|images?|details?|design|specs?))\b|^report:|[,–—-]\s*(?:sources?|report)$/i;
 const announcement = /\b(announces?|announced|confirms?|confirmed|unveils?|agrees? to (?:buy|acquire|sell|merge|invest)|signs? (?:a |an )?(?:definitive |merger )?(?:agreement|deal|contract)|(?:completes?|closes?) (?:\w+ ){0,3}(?:acquisition|merger|deal|takeover)|receives? (?:\w+ ){0,3}(?:bid|offer)|launches?)\b/i;
 
+// An attributed report about an announcement is still second-hand. Only
+// recognize a named publisher in a citation, never the issuer in "X reports".
+const publisher = "(Reuters|Bloomberg|Nikkei(?: Asia)?|Valor(?: Econômico)?|WSJ|(?:The )?Wall Street Journal|FT|Financial Times|CNBC|AP News|Associated Press|Axios|The Information|Semafor|The New York Times|NYT)";
+const attribution = [
+  new RegExp('(?:according to|citing|via|as reported by) (?:a report (?:from|by) )?' + publisher + '\\b', 'i'),
+  new RegExp('(?:^|[,;:–—-]\\s*)' + publisher + '(?:\\s+(?:reports?|says|has reported)\\b|\\s*:|\\s*$)', 'i'),
+];
+export function citedPublisher(title) {
+  for (const pattern of attribution) {
+    const name = pattern.exec(title)?.[1];
+    if (name) return /^(?:the )?wall street journal|^wsj$/i.test(name) ? 'WSJ'
+      : /^FT$|^financial times$/i.test(name) ? 'Financial Times'
+      : /^nyt$|^the new york times$/i.test(name) ? 'The New York Times'
+      : /^nikkei/i.test(name) ? 'Nikkei' : /^valor/i.test(name) ? 'Valor' : name;
+  }
+  return null;
+}
+
 export function phase(title) {
   if (/\b(transfer rumou?rs?|nfl|nba|mlb|nhl|trade deadline|draft pick|free agency|peace talks|ceasefire|talks to (?:cnbc|bloomberg|reuters))\b/i.test(title)) return 'news';
   const relevant = subject.test(title);
+  if (relevant && citedPublisher(title) && (report.test(title) || announcement.test(title) || stopped.test(title) || /\b(?:to (?:acquire|merge|buy|sell)|plans?|deal|stake|takeover|bid)\b/i.test(title))) return 'rumor';
   // Qualifiers apply even when the headline also contains a definitive verb.
   const tentative = /\b(could|might|may|expected to|would|set to|to announce|to confirm)\b|\?/i.test(title);
   if (/\b(reportedly|unconfirmed|said to|sources? (say|says|said|tell|told)|according to (people|sources)|people familiar|report says)\b|^report:|[,–—-]\s*(sources?|report)$/i.test(title)) return 'rumor';

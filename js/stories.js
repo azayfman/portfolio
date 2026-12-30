@@ -1,7 +1,7 @@
 // The News screen.
 import {ICONS, dateName, el, app, button, chips, icon, news, online, searchBox, store, toast} from './core.js';
-import {KINDS, ago, bundle, headlines, isPaid} from './news.js';
-import {eventKey, labels, phase, wording, WEEK} from './events.js';
+import {KINDS, ago, bundle, headlines, isPaid, officialSource} from './news.js';
+import {citedPublisher, eventKey, labels, phase, wording, WEEK} from './events.js';
 import {when} from './math.js';
 import {marketDay} from './market.js';
 
@@ -83,9 +83,9 @@ const search = searchBox('Search headlines', () => { shown = 40; app.render(); }
 export const eventBadge = type => el('span', {class: 'event-badge ' + type}, labels[type]);
 const byline = (n, exact) => [n.s, n.k === 'video' ? ' video' : '', ' · ', el('time', {datetime: new Date(n.at).toISOString(), title: when(n.at)}, exact ? when(n.at) : ago(n.at)), isPaid(n) ? el('i', {class: 'paid'}, 'Subscription') : null];
 function open(n, exact = false) {
-  const type = phase(n.t);
+  const type = phase(n.t), cited = citedPublisher(n.t);
   return el('a', {class: `story${store.seen.includes(n.u) ? ' seen' : ''}`, href: n.u, target: '_blank', rel: 'noopener', onclick: e => { store.markSeen(n.u); e.currentTarget.classList.add('seen'); }},
-    el('small', {}, type !== 'news' ? [eventBadge(type), ' ', eventKey(n.t) ?? '', ' · ', wording(n.t), ' wording · '] : null, byline(n, exact)), el('b', {}, n.t));
+    el('small', {}, type !== 'news' ? [eventBadge(type), ' ', eventKey(n.t) ?? '', ' · ', wording(n.t), ' wording · '] : null, byline(n, exact), officialSource(n) ? ' · Agency source' : cited && cited.toLowerCase() !== n.s.toLowerCase() ? ' · Cites ' + cited : null), el('b', {}, n.t));
 }
 
 // Always include the earliest rumor still in the feed, even for a busy ticker.
