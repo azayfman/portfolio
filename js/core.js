@@ -96,6 +96,7 @@ export function chips(label, options, current, pick) {
     pick(value);
     const next = [...root.querySelectorAll('.chips')].find(g => g.getAttribute('aria-label') === label), on = next?.querySelector('[aria-pressed=true]');
     if (!on) return;
+    if (event.detail===0) on.focus({preventScroll:true});
     next.scrollLeft = left;
     next.scrollTo({left: on.offsetLeft - (next.clientWidth - on.offsetWidth) / 2, behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth'});
     glide(on, from);

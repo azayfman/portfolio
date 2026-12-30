@@ -58,7 +58,10 @@ app.render = function render() {
   const slid = new Map([...view.querySelectorAll('.chips')].map(g => [g.getAttribute('aria-label'), g.scrollLeft])), unfolded = same ? [...view.querySelectorAll('details[id][open]')].map(d => d.id) : [];
   $('title').textContent = account && tab === 'portfolio' ? account.name : TITLES[tab];
   $('add').hidden = tab === 'settings' || tab === 'news' || tab === 'screener';
-  for (const b of bar.children) b.toggleAttribute('aria-current', b.dataset.tab === tab);
+  for (const b of bar.children) {
+    if (b.dataset.tab===tab) b.setAttribute('aria-current','page');
+    else b.removeAttribute('aria-current');
+  }
   view.dataset.screen = tab;
   place(view, VIEWS[tab]().filter(Boolean));
   if (tab === "portfolio") {
