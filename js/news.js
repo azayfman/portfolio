@@ -34,7 +34,13 @@ export function createNews({store, url, onChange, now = Date.now}) {
       const made = Date.parse(feed.made);
       if (!Number.isFinite(made) || made > now() + 300_000 || made < (old.made ?? 0) ||
           !list.length || list.length !== feed.items.length || list.some(n => n.at > made + 300_000)) throw new Error('Invalid or older news');
-      next = {...old, items: list, sources: Array.isArray(feed.sources) ? feed.sources.length : 0,
+      const journal = Array.isArray(feed.journal) ? feed.journal.filter(r =>
+        typeof r?.symbol === 'string' && typeof r.topic === 'string' && typeof r.source === 'string' &&
+        Number.isFinite(r.seen) && r.seen > 0 && r.seen <= made &&
+        (!r.done || ['skipped','missing'].includes(r.done) ||
+          (['announcement','denial','ended','timeout'].includes(r.done) && [r.entry,r.exit,r.move,r.spy].every(Number.isFinite) &&
+            r.entry > r.seen && r.exit > r.entry && r.exit <= made))).slice(-3000) : [];
+      next = {...old, journal, items: list, sources: Array.isArray(feed.sources) ? feed.sources.length : 0,
         failedFeeds: Number.isInteger(feed.failedFeeds) ? feed.failedFeeds : 0, made};
       news.failed = false;
     } catch { news.failed = true; }

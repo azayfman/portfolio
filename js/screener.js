@@ -9,7 +9,7 @@ import {DAY, matches, readScan} from './signals.js';
 import {percent, price, rough, tone, when} from './math.js';
 import {lineChart, sparkline} from './chart.js';
 import {companyIndex, coverage, phase, wording} from './events.js';
-import {ago, bundle, headlines, outletOf} from './news.js';
+import {ago, bundle, headlines, outletOn, outletOf} from './news.js';
 import {eventBadge, timeline, followButton} from './stories.js';
 import {loadRanges} from './history.js';
 import {openSheet} from './sheet.js';
@@ -301,6 +301,38 @@ function about(r) {
     el('span', {class: 'headline'}, n.t),
     later ? el('span', {class: 'follow-up'}, eventBadge(phase(update.t)), 'Possible follow-up · ', update.t) : null);
 }
+function journal() {
+  const rows = (store.news?.journal ?? []).filter(r => outletOn(store.state.outlets, outletOf(r.source)));
+  const closed = rows.filter(r => Number.isFinite(r.move) && Number.isFinite(r.spy));
+  const counts = type => rows.filter(r => r.done === type).length;
+  const mean = (list,key) => list.reduce((s,row)=>s+row[key],0)/list.length;
+  const outlets = new Map();
+  for (const r of closed) {
+    if (!outlets.has(r.source)) outlets.set(r.source,[]);
+    outlets.get(r.source).push(r);
+  }
+  const result = (label,list) => el('div', {class:'reaction'},
+    el('b', {}, label, ' · ', list.length, ' completed'),
+    el('p', {}, 'Mean ', gain(mean(list,'move')), ' vs SPY ', gain(mean(list,'spy'))),
+    el('p', {class:'fine'}, list.filter(r=>r.move>r.spy).length, ' beat SPY · ',list.filter(r=>r.move>0).length,' positive'));
+  const reasons = {announcement:'Announcement',denial:'Denial',ended:'Talks off',timeout:'Five sessions',missing:'Missing prices',skipped:'Response before entry'};
+  return el('details', {class:'card'},el('summary', {}, 'Rumor outcomes · 90 days'),
+    el('div', {class:'stack inside'},
+      el('p', {class:'fine'}, 'Paper observations from enabled publishers across the daily stock scan. The journal starts when collection begins. Personal feeds and screen filters are excluded.'),
+      el('p', {}, closed.length+' completed · '+rows.filter(r=>!r.done).length+' pending · '+counts('skipped')+' skipped · '+counts('missing')+' missing'),
+      closed.length ? result('All sources',closed) : el('p', {}, 'Waiting for completed observations.'),
+      el('details', {},el('summary', {}, 'How the simulation works'),
+        el('p', {class:'fine'}, 'For a new company and topic, use the first close after detection. Exit at the first close after a possible announcement, denial or cancellation seen within a week, or after five sessions, whichever comes first. Skip if already answered at entry. Repeat topics have a seven-day cooldown.'),
+        el('p', {class:'fine'}, 'Price changes exclude fees, dividends, slippage and publication delays. Matches may be unrelated. Overlapping examples and missing stocks can skew results. This is neither a portfolio return nor a measure of publisher accuracy.')),
+      closed.length ? el('details', {},el('summary', {}, 'By first observed outlet'),
+        [...outlets].sort((a,b)=>b[1].length-a[1].length).map(([name,list])=>result(name,list))) : null,
+      rows.length ? el('details', {},el('summary', {}, 'Recent observations'),
+        rows.slice(-50).reverse().map(r=>el('div',{class:'reaction'},
+          el('b',{}, r.symbol, ' · ',r.topic),
+          el('p',{class:'fine'},r.source, ' · Detected ',when(r.seen),' · ',reasons[r.done] ?? 'Pending'),
+          Number.isFinite(r.move) ? el('p',{},dateName(r.entry),' – ',dateName(r.exit),' · ',gain(r.move),' vs SPY ',gain(r.spy)) : null))) : null));
+}
+
 function feedStatus() {
   if (!store.news?.made) return online() ? news.failed ? 'Headlines unavailable. Tap the status above to retry.' : 'Loading headlines…' : 'No offline headlines saved.';
   return `${!online() ? 'Offline · ' : news.failed ? 'Refresh failed · ' : ''}Gathered ${when(store.news.made)} · Up to 7 days of coverage. ` +
@@ -415,6 +447,7 @@ export function screenerView() {
   view = [chips('Screen', [['stocks', 'All stocks'], ['rumors', `Rumors ${rumors.length}`], ['all', `News ${covered.length}`]], mode, value => { chooseMode(value); resetPage(); }),
     mode === 'stocks' ? summary(scan, options.signal ? matches(universe, {...options, signal: ''}) : list) : el('p', {class: 'fine feed-status'}, feedStatus()),
     failed ? el('p', {class: 'notice'}, 'Refresh failed. Showing the last saved scan.') : null,
+    mode === 'rumors' ? journal() : null,
     query, filtersBox, advanced,
     options.priceMin > options.priceMax ? el('p', {class: 'notice'}, 'Minimum price is above maximum price.') : null,
     list.length > 1 ? button('Compare top ' + Math.min(8, list.length), () => compareResults(list)) : null,
