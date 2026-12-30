@@ -99,7 +99,7 @@ function figures(item, q, points, redraw) {
   q ? el('p', {class: 'fine'}, q.closing ? `Closing price from ${dayName(q.at)}` : `Price as of ${when(q.at)}`) : null];
 }
 
-// ---- what you own ----
+// ---- your position ----
 const inDay = day => new Date(day).toISOString().slice(0, 10);
 function readTrade(root, error, original) {
   const get = name => root.querySelector(`[name=${name}]`), k = root.querySelector('[name=kind]:checked')?.value ?? 'buy';
@@ -178,7 +178,7 @@ function ownSection(item, hidden, reveal, redraw) {
     box.append(details);
     return box;
   }
-  box.append(el('h3', {}, held ? 'What you own' : 'Past activity'));
+  box.append(el('h3', {}, held ? 'Your position' : 'Past activity'));
   const p = held ? position(item, q) : null, t = totals(store.state.items, store.quotes, store.state.cash);
   const colored = (n, text) => { const node = el('span', {class: tone(n)}, text); return node; };
   box.append(el('dl', {class: 'facts'},

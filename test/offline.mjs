@@ -352,7 +352,7 @@ await page.getByText('Add a purchase').click();
 await page.getByLabel('How many BTC').fill('0,5');
 await page.getByLabel('Date (optional)').fill('');
 await page.getByRole('button', {name: 'Save', exact: true}).click();
-await see('What you own');
+await see('Your position');
 await see('$23,500.00');
 // Selling more than is owned is refused, and a sale's profit is counted.
 await page.getByText('Buys and sales (1)').click();

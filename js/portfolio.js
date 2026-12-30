@@ -69,7 +69,7 @@ function breakdown(items) {
   const field = slices(items, store.quotes, sectorName, cash).find(s => s.share >= .4 && !['Funds', 'Bond funds', 'Cash', 'Sector not known'].includes(s.name));
   const warning = big ? `${big.name} is ${Math.round(big.share * 100)}% of everything here. If it falls by half, so does ${Math.round(big.share * 50)}% of your total.`
     : field ? `${Math.round(field.share * 100)}% is in ${field.name === 'Crypto' ? 'crypto' : field.name.toLowerCase()}, so one bad stretch there would be felt across your portfolio.` : null;
-  return el('section', {class: 'card'}, el('h2', {}, 'What you own'),
+  return el('section', {class: 'card'}, el('h2', {}, 'Your position'),
     chips('Split by', [['company', 'Holding'], ['sector', 'Sector'], ['type', 'Type']], way, v => { store.set({split: v}); app.render(); }),
     el('ul', {class: 'slices'}, [...top, ...(rest.length ? [{name: `${rest.length} more`, share: other}] : [])].map(s => {
       const bar = el('i', {});
