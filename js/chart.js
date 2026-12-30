@@ -29,7 +29,11 @@ function plot(points, w, h, pad, more = [], log = false) {
   const transform = log ? Math.log : v => v;
   const values = [...points.map(p => p[1]), ...more].map(transform), low = Math.min(...values), high = Math.max(...values), t0 = points[0][0], span = points.at(-1)[0] - t0 || 1;
   const x = p => (p[0] - t0) / span * w, y = p => high === low ? h / 2 : pad + (high - transform(p[1])) / (high - low) * (h - 2 * pad);
-  return {x, y, line: list => list.map((p, i) => `${i ? 'L' : 'M'}${x(p).toFixed(2)} ${y(p).toFixed(2)}`).join('')};
+  const inverse = (px,py) => {
+    const v=high-(py-pad)*(high-low)/(h-2*pad);
+    return [t0+px*span/w,log?Math.exp(v):v];
+  };
+  return {x, y, inverse, line: list => list.map((p, i) => `${i ? 'L' : 'M'}${x(p).toFixed(2)} ${y(p).toFixed(2)}`).join('')};
 }
 
 // Each SVG owns its gradient. Resolving fragment IDs against another
@@ -129,6 +133,12 @@ export function lineChart(points, options) {
     choice('log', 'Log', 'Logarithmic price scale');
     choice('rsi', 'RSI', 'RSI (14)');
     choice('macd', 'MACD', 'MACD (12, 26, 9)');
+  }
+  const undo=control('Undo','Undo last drawing',()=>{state.strokes?.pop();paint();});
+  const refreshDrawing=()=>{undo.hidden=!state.strokes?.length || root.dataset.type!=='line';};
+  if (!portfolio) {
+    choice('drawing','Draw','Draw on price chart');
+    analysis.append(undo);
   }
   let studies;
   const title = html('div', 'line');
@@ -236,6 +246,7 @@ export function lineChart(points, options) {
     const shown = state.size === null && !state.offset ? points : history.slice(end - size(), end);
     const type = types.some(([id]) => id === state.type) ? state.type : 'line';
     root.dataset.type = type;
+    refreshDrawing();
     for (const [name, b] of selectors) {
       b.hidden = type !== 'line' && !(name === 'volume' && type !== 'changes');
       b.setAttribute('aria-pressed', String(!!state[name]));
@@ -257,6 +268,7 @@ export function lineChart(points, options) {
       complete.length < shown.length ? 'Missing ranges omitted.' : ''].filter(Boolean).join(' ')
       : type === 'changes' ? 'Change between displayed values. Zoom in for detail.' : '';
     const notes = [hint];
+    if (state.drawing && type==='line') notes.push('Draw with one finger. Turn Draw off to scrub. Keeps the last 20 strokes in this session.');
     let segment = null;
     if (measure && type === 'line') {
       const [a,b] = measure;
@@ -288,7 +300,7 @@ export function lineChart(points, options) {
     caption.textContent = notes.filter(Boolean).join(' ');
     caption.hidden = !caption.textContent;
     stage.replaceChildren(visible.length < 2 ? html('p', 'fine gap', bars ? 'No complete price ranges here. Switch to Line or zoom out.' : 'Too few samples. Select a longer range or zoom out.')
-      : drawPlot(visible, {...options, segment, type, short, weighted, comparisons:comparisons.filter(c=>c.values), study: technical ? studies : null, state}));
+      : drawPlot(visible, {...options, refreshDrawing, segment, type, short, weighted, comparisons:comparisons.filter(c=>c.values), study: technical ? studies : null, state}));
     events.replaceChildren();
     const plot = stage.querySelector('.plot');
     if (plot && type === 'line' && trades.length && state.marks) {
@@ -461,6 +473,57 @@ function drawColumns(points, {type, label, hours, short = price, format, onIdle,
 
 // Drag, or use the arrow keys, to read any point. onIdle runs when the finger lifts, so the page can catch up on redraws.
 // other = {name, points} draws a second line. level = {name, value} draws a flat one, such as an average cost.
+// Keep marks in data coordinates so zoom and axis changes preserve their meaning.
+function annotate(area,picture,state,line,inverse,onIdle,refresh) {
+  const layer=svg('svg',{viewBox:'0 0 300 120',preserveAspectRatio:'none','aria-hidden':'true'});
+  layer.style.overflow='hidden';
+  layer.style.pointerEvents='none';
+  picture.after(layer);
+  function path() {
+    const node=svg('path',{class:'sketch',fill:'none','stroke-linecap':'round','stroke-linejoin':'round'});
+    node.style.stroke='var(--ink, #738aff)';
+    layer.append(node);
+    return node;
+  }
+  for (const stroke of state.strokes??[]) path().setAttribute('d',line(stroke));
+  if (!state.drawing) return;
+  let pointer,stroke,node;
+  const sample=e=>{
+    const box=picture.getBoundingClientRect();
+    const x=Math.max(0,Math.min(W,W*(e.clientX-box.left)/box.width));
+    const y=Math.max(PAD,Math.min(H-PAD,H*(e.clientY-box.top)/box.height));
+    const point=inverse(x,y);
+    if (stroke.length>=800) return;
+    stroke.push(point);
+    node.setAttribute('d',line(stroke));
+  };
+  const handle=e=>{
+    e.stopImmediatePropagation();
+    if (e.type==='pointerdown' && pointer==null && e.button===0) {
+      pointer=e.pointerId;
+      area.setPointerCapture(pointer);
+      area.closest('.chart').dataset.busy='';
+      stroke=[];
+      node=path();
+      sample(e);
+    } else if (pointer===e.pointerId) {
+      if (e.type==='pointermove') return sample(e);
+      if (e.type==='pointerup') {
+        sample(e);
+        state.strokes??=[];
+        state.strokes.push(stroke);
+        if (state.strokes.length>20) {state.strokes.shift(); layer.firstChild.remove();}
+        refresh();
+      } else node.remove();
+      pointer=null;
+      delete area.closest('.chart').dataset.busy;
+      onIdle?.();
+    }
+  };
+  for (const event of ['pointerdown','pointermove','pointerup','pointercancel','lostpointercapture'])
+    area.addEventListener(event,handle,true);
+}
+
 function drawPlot(points, options) {
   if (options.type !== 'line') return drawColumns(points, options);
   const {format, short = format, formatPercent = percent, label, onIdle, comparisons, level, hours = false, cumulative = false} = options;
@@ -476,7 +539,7 @@ function drawPlot(points, options) {
   const overlays = [...weighted.map(p=>p[1]),...comparisons.flatMap(c=>c.values.map(p=>p[1])), ...(flat ? [flat.value] : []),
     ...averages.flat().map(p => p[1]), ...bands.flat().map(p => p[1])];
   const logarithmic = state.log && [...values, ...overlays].every(v => v > 0);
-  const {x, y, line} = plot(points, W, H, PAD, overlays, logarithmic);
+  const {x, y, line, inverse} = plot(points, W, H, PAD, overlays, logarithmic);
   const name = (ms, long) => hours ? clock(ms) : day(ms, long), long = last[0] - first[0] > 330 * DAY;
   const picture = svg('svg', {viewBox: `0 0 ${W} ${H}`, preserveAspectRatio: 'none', 'aria-hidden': 'true'});
   root.dataset.move = tone(last[1] - first[1]);
@@ -496,6 +559,7 @@ function drawPlot(points, options) {
   const hair = html('i', 'hair'), dot = html('i', 'dot');
   const place = (node, p) => { node.style.left = `${x(p) / W * 100}%`; node.style.top = `${y(p) / H * 100}%`; return node; };
   area.append(picture, place(html('i', 'mark'), high), place(html('i', 'mark'), low), hair, dot);
+  if (state.drawing || state.strokes?.length) annotate(area,picture,state,line,inverse,onIdle,options.refreshDrawing);
   if (flat) { const tag = html('span', y([0, flat.value]) > H * .75 ? 'tag over-line' : 'tag', flat.name); tag.style.top = `${y([0, flat.value]) / H * 100}%`; area.append(tag); }
   for (const p of high[1] === low[1] ? [high] : [high, low]) {
     const tag = html('span', '', short(p[1]));
