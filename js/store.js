@@ -68,7 +68,9 @@ const openAmount = (shares, cost, day = today()) => shares ? [{k: 'buy', d: day,
 const purchase = (shares, cost, day, fee, fx) => shares ? cleanTrades([{k: 'buy', d: day ?? today(), n: shares, p: cost ?? null, open: day == null, fee, fx}]) : [];
 
 function defaults() {
-  return {v: VERSION, items: STARTERS.map(s => makeItem(...s)), key: '', chartKey: '', tab: 'watchlist', sort: 'added', holdSort: 'value', split: 'company', treemap: false, group: '', range: '1Y', horizon: 2, oddsSort: 'added', newsKind: 'all', free: false, outlets: {}, saved: [], screens: [], goal: null, flows: [], cash: null, cashLedger: null, theme: 'auto', hidden: false, autoHide: false, archive: false, compact: false, syncedAt: null, backedUp: null, changed: 0};
+  return {v: VERSION, items: STARTERS.map(s => makeItem(...s)), key: '', chartKey: '', tab: 'watchlist', sort: 'added', holdSort: 'value', split: 'company', treemap: false, group: '', range: '1Y', horizon: 2, oddsSort: 'added', newsKind: 'all', free: false, outlets: {}, saved: [], screens: [], goal: null, flows: [], cash: null, cashLedger: null, theme: 'auto', hidden: false, autoHide: false, archive: false, compact: false,
+    landing:'', chartFirst:false, hideBreakdown:false, hideBreadth:false, hideSpy:false,
+    hideMovers:false, hideRumors:false, syncedAt: null, backedUp: null, changed: 0};
 }
 
 // Older saves are upgraded here when the shape changes: add a step per version.
@@ -113,12 +115,14 @@ function cleanItems(list, day) {
 const record = v => v !== null && typeof v === 'object' && !Array.isArray(v);
 const story = n => typeof n?.t === 'string' && typeof n.s === 'string' && typeof n.u === 'string' &&
   /^https:\/\//i.test(n.u) && Number.isFinite(n.at) && (!n.tags || Array.isArray(n.tags)) && (n.check == null || validCheck(n.check));
-const choices = {theme: ['auto','dark','light'], sort: ['added','up','down','name','move'],
+const choices = {landing:['','portfolio','watchlist','screener','news','outlook'], theme: ['auto','dark','light'], sort: ['added','up','down','name','move'],
   range: ['1D','1W','1M','3M','6M','YTD','1Y','5Y','All'], horizon: [0,1,2],
   holdSort: ['value','today','gain'], split: ['company','type','sector'], oddsSort: ['added','calm','risky']};
 
 // Keys are left out of backups on purpose: a backup file is easy to pass around.
-const CHOICES = ['sort', 'holdSort', 'split', 'treemap', 'range', 'horizon', 'oddsSort', 'free', 'outlets', 'saved', 'cash', 'theme', 'goal', 'flows', 'cashLedger', 'screens'];
+// Keep device privacy, authentication and vibration preferences local.
+const CHOICES = ['landing','compact','chartFirst','hideBreakdown','hideBreadth','hideSpy','hideMovers','hideRumors',
+  'sort', 'holdSort', 'split', 'treemap', 'range', 'horizon', 'oddsSort', 'free', 'outlets', 'saved', 'cash', 'theme', 'goal', 'flows', 'cashLedger', 'screens'];
 export const makeBackup = state => JSON.stringify({app: 'portfolio', v: VERSION, saved: new Date().toISOString(),
   items: state.items.map(({id, sum, hit, ...i}) => i), settings: Object.fromEntries(CHOICES.map(k => [k, state[k]]))}, null, 2);
 export function readBackup(text) {

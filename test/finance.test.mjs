@@ -408,3 +408,11 @@ test('ETF exposure counts direct and indirect holdings once and leaves missing w
   assert.equal(list[1].value,90);
   for (const bad of ['X,A,20','Z,A,30','Y,C,1','X,X,1','X,C,-1']) assert.throws(()=>fundExposure(text+'\n'+bad,held));
 });
+
+test('dashboard layout travels with the portfolio but device privacy stays local',()=>{
+  const layout={compact:true,hideSpy:true,chartFirst:true,landing:'news'};
+  const file=makeBackup({items:[],...layout,cover:false,autoHide:false,key:'private'});
+  assert.deepEqual(readBackup(file).settings,layout);
+  assert.equal(readBackup(file.replace('"news"','"invalid"')),null);
+  assert.equal(readBackup(file.replace('"hideSpy": true','"hideSpy": 1')),null);
+});
