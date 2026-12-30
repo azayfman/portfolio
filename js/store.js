@@ -145,6 +145,15 @@ export function readBackup(text) {
   return {items, settings};
 }
 
+// Keep the original object for an unchanged symbol. Open trade forms and
+// undo actions use that identity to detect an intervening edit.
+function itemRecord({shares, cost, sum, ...record}) {
+  return JSON.stringify(record);
+}
+function preferences({items, tab, range, syncedAt, changed, ...settings}) {
+  return JSON.stringify(settings);
+}
+
 // The market each estimate is measured against. Its past prices are kept even when it is not on the list.
 export const MARKET = {stock: makeItem('stock', 'SPY'), crypto: makeItem('crypto', 'BTC')};
 
@@ -207,6 +216,31 @@ export function createStore(storage) {
     outdated() {
       const current = source();
       return last !== current && signature(last) !== signature(current);
+    },
+    // Called on a storage event, before accepting further edits here.
+    // Only adopt independent watchlist/holding changes. Settings, imports
+    // with different balances and an edit to the open symbol need review.
+    acceptItems(editing = null) {
+      if (store.damaged || store.conflict || failed.has(STATE)) return false;
+      const current = source();
+      try {
+        const input = JSON.parse(current);
+        if (input?.v !== VERSION || !Array.isArray(input.items)) return false;
+        const next = restore(input);
+        if (preferences(next) !== preferences(store.state) || next.items.length !== input.items.length ||
+            !Number.isSafeInteger(next.changed) || next.changed < store.state.changed) return false;
+        const prior = new Map(store.state.items.map(i => [i.id, i]));
+        const items = next.items.map((i,j) => {
+          if (!Array.isArray(input.items[j].trades) || i.trades.length !== input.items[j].trades.length) throw Error('Incomplete record');
+          const old = prior.get(i.id);
+          return old && itemRecord(old) === itemRecord(i) ? old : work(i, store.facts[i.id]);
+        });
+        if (editing && (!prior.has(editing) || !items.includes(prior.get(editing)))) return false;
+        if (current !== source()) return false;
+        Object.assign(store.state, {items, changed: next.changed});
+        last = current;
+        return true;
+      } catch { return false; }
     },
     archives() {
       const snapshots = read('pf:archives');

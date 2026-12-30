@@ -346,7 +346,7 @@ export function openItem(id, side = 0, back = null) {
       closeSheet();
       app.render();
       toast(`${first.symbol} removed`, 'Undo', () => { undo(); app.render(); });
-    }}, `Remove ${first.symbol}`)], {redraw: draw, step, side});
+    }}, `Remove ${first.symbol}`)], {redraw: draw, step, side, itemId: id});
 }
 
 // ---- adding ----

@@ -139,7 +139,13 @@ function warnConflict() {
 }
 store.onBlocked = warnConflict;
 addEventListener('storage', e => {
-  if (e.key === accountKey('pf:state') && store.outdated()) warnConflict();
+  if (e.key !== accountKey('pf:state') || !store.outdated()) return;
+  const sheet = $('sheet'), editing = sheet.open ? sheet.itemId : null;
+  const previous = new Set(store.state.items.map(i => i.id));
+  if ((sheet.open && !editing) || tab === 'settings' || $('view').querySelector('[data-busy]') ||
+      !store.acceptItems(editing)) return warnConflict();
+  app.render();
+  if (store.state.items.some(i => !previous.has(i.id) && !store.quotes[i.id]) && visible()) wake();
 });
 // A separate top-layer dialog also covers temporarily revealed sheets and
 // expanded charts. Leave unsaved forms intact through backgrounding.

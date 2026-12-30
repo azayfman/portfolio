@@ -10,10 +10,11 @@ let live = null;
 export const refreshSheet = () => live?.();
 
 // step(-1 or 1) moves to the neighbour in the list, by button or by swiping.
-export function openSheet(title, content, {redraw = null, step = null, side = 0} = {}) {
+export function openSheet(title, content, {redraw = null, step = null, side = 0, itemId = null} = {}) {
   const body = el('div', {class: 'sheet-body'}, content);
   live = redraw;
   sheet.step = step;
+  sheet.itemId = itemId;
   sheet.replaceChildren(el('div', {class: 'sheet-top'}, el('h2', {id: 'sheet-title', tabindex: -1}, title),
     step && el('span', {class: 'steps'}, el('button', {type: 'button', class: 'step', 'aria-label': 'Previous', onclick: () => step(-1)}, icon(ICONS.back)), el('button', {type: 'button', class: 'step', 'aria-label': 'Next', onclick: () => step(1)}, icon(ICONS.next))),
     el('button', {type: 'button', class: 'close', 'aria-label': 'Close', onclick: close})), body);

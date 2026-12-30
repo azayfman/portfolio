@@ -116,3 +116,37 @@ test('dated Activity CSV reimports fees and precise ex-date dividends without ma
   assert.equal(actual[1].matchDate,true);
   assert.equal(result.ignored,1);
 });
+
+test('independent tab changes preserve the active symbol, order and unsaved form identity', () => {
+  const disk = memory(), first = createStore(disk), second = createStore(disk);
+  const opened = second.find('stock:AAPL');
+  first.add('stock','TEST',{shares:3,cost:45});
+  first.move('stock:TEST','stock:SPY');
+  assert.ok(second.acceptItems(opened.id));
+  assert.equal(second.find(opened.id), opened);
+  assert.equal(second.state.items[0].symbol,'TEST');
+  second.edit(opened.id, {note:'draft'});
+  assert.equal(createStore(disk).find('stock:TEST').shares,3);
+  assert.ok(first.acceptItems('stock:TEST'));
+  assert.equal(first.find(opened.id).note,'draft');
+  first.takeOut('stock:AAPL');
+  assert.equal(second.acceptItems(opened.id), false);
+  assert.equal(second.acceptItems(),true);
+  assert.equal(second.find(opened.id),undefined);
+});
+
+test('another tab changing the open symbol, cash, or storage format still blocks editing', () => {
+  for (const mutate of [
+    s=>s.edit('stock:AAPL',{note:'different'}),
+    s=>s.set({cash:50}),
+    s=>s.set({hidden:'all'}),
+    s=>s.set({v:100}),
+    (_,disk)=>disk.setItem('pf:state','invalid')
+  ]) {
+    const disk = memory(), a = createStore(disk), b = createStore(disk);
+    mutate(a,disk);
+    assert.equal(b.acceptItems('stock:AAPL'),false);
+    assert.equal(b.set({tab:'portfolio'}),false);
+    assert.equal(b.conflict,true);
+  }
+});
