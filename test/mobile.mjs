@@ -22,6 +22,10 @@ try {
   });
   await page.addInitScript(()=>{
     window.pulses = [];
+    let reads=0;
+    window.showOpenFilePicker=async()=>[{getFile:async()=>new File([
+      'date,symbol,asset,quantity,basis_usd\n'+new Date().toISOString().slice(0,10)+',AAPL,stock,'+(reads++?5:6)+','
+    ],'export.csv')}];
     Object.defineProperty(navigator,'vibrate',{value:ms=>window.pulses.push(ms)});
     const day = 86400000, end = Math.floor(Date.now()/day)*day;
     const symbols = ['AAPL','MSFT','QQQ','SPY'];
@@ -108,6 +112,13 @@ try {
   await click('Close');
   await click('Show amounts',view);
   await page.getByText('Performance, cash & goals').click();
+  await sheet.getByText('Compare a broker statement').click();
+  await click('Link positions file');
+  await sheet.getByText(/1 matched · 0 to check/).waitFor();
+  await click('Recheck selected file');
+  await sheet.getByText(/0 matched · 1 to check/).waitFor();
+  await click('Disconnect file');
+  assert.equal(await sheet.getByText(/0 matched · 1 to check/).count(),0);
   await sheet.getByText('ETF holdings & overlap').click();
   const funds=sheet.locator('details').filter({has:page.locator('summary',{hasText:'ETF holdings & overlap'})});
   await funds.locator('input[type=file]').setInputFiles({name:'weights.csv',mimeType:'text/csv',

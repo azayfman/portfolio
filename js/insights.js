@@ -355,14 +355,53 @@ function exposureReport() {
 function statementCheck() {
   const result = el('div',{class:'stack','aria-live':'polite'});
   const show = (v,type) => v == null ? '—' : type==='cash' ? money(v) : v.toLocaleString('en-US',{maximumFractionDigits:12});
-  const input = el('input',{type:'file',accept:'.csv,text/csv',hidden:true,onchange:async()=>{
-    const file = input.files[0];
+  let linked=null, request=0;
+  const input = el('input',{type:'file',accept:'.csv,text/csv',hidden:true,onchange:()=>{
+    const file=input.files[0];
     input.value='';
+    if (!file) return;
+    disconnect();
+    check(file,++request);
+  }});
+  function disconnect() {
+    request++;
+    linked=null;
+    linkedControls.hidden=true;
+    result.replaceChildren();
+  }
+  async function refresh() {
+    const id=++request;
+    try {
+      const file=await linked.getFile();
+      if (id===request) await check(file,id);
+    } catch {
+      if (id===request) {
+        disconnect();
+        result.replaceChildren(note('File access ended. Select the statement again.'));
+      }
+    }
+  }
+  const linkedControls=el('div',{class:'stack',hidden:true},
+    note('Read-only file selected. Recheck after your export changes. Closing this report releases the file.'),
+    button('Recheck selected file',refresh),button('Disconnect file',disconnect,'quiet'));
+  const connect=typeof window.showOpenFilePicker==='function' ? button('Link positions file',async()=>{
+    const id=++request;
+    try {
+      const [handle]=await window.showOpenFilePicker({multiple:false,types:[{description:'Positions CSV',accept:{'text/csv':['.csv']}}]});
+      if (id!==request || !input.isConnected || store.state.hidden) return;
+      linked=handle;
+      linkedControls.hidden=false;
+      await refresh();
+    } catch(e) {
+      if (id===request && e.name!=='AbortError') result.replaceChildren(note('Use Check positions CSV to select a file instead.'));
+    }
+  }):null;
+  async function check(file,id) {
     if (!file) return;
     try {
       if (file.size > 4_000_000) throw Error('Use a positions CSV under 4 MB.');
       const parsed = readStatement(await file.text());
-      if (!input.isConnected || store.state.hidden) return;
+      if (id!==request || !input.isConnected || store.state.hidden) return;
       const {matching,differences} = statementComparison(parsed,store.state,store.facts);
       result.replaceChildren(note(dateName(parsed.date) + ' · ' + matching.length + ' matched · ' + differences.length + ' to check'));
       const more = button('Show more differences',append,'quiet');
@@ -377,14 +416,14 @@ function statementCheck() {
         if (differences.length) result.append(more);
       }
       append();
-    } catch (e) { result.replaceChildren(note(e.message)); }
-  }});
-  return el('details',{},el('summary',{},'Compare a broker statement'),el('div',{class:'inside stack'},
+    } catch (e) { if (id===request) result.replaceChildren(note(e.message)); }
+  }
+  return el('details',{ontoggle:e=>{if (!e.target.open) disconnect();}},el('summary',{},'Compare a broker statement'),el('div',{class:'inside stack'},
     note('Check all positions on one closing date. This reads a CSV on this device and leaves your records unchanged.'),
     el('code',{class:'csv-example'},statementHeader),el('code',{class:'csv-example'},'2025-12-31,AAPL,stock,2,400'),el('code',{class:'csv-example'},'2025-12-31,USD,cash,750,'),
     note('Use stock, crypto or cash. Combine lots into one row per symbol. Total cost basis in USD and cash are optional. Use plain decimals. Earlier balances require automatic cash.'),
     note('Verify differences against your fills. Split coverage and how your broker assigns lots or adjusts tax basis can affect the result.'),
-    input,button('Check positions CSV',()=>input.click()),result));
+    input,button('Check positions CSV',()=>input.click()),connect,linkedControls,result));
 }
 
 function cashHistory(history) {
