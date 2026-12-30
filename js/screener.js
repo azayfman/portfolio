@@ -83,7 +83,7 @@ function explainScan() {
   const section = (title, text) => el('div', {}, el('h3', {}, title), el('p', {}, text));
   openSheet('How it works', el('div', {class: 'stack method'},
     section('Daily closes', 'US-listed stocks with sector data and 200 complete sessions aligned with SPY. The scan updates with the daily feed, which can lag by a trading day or more. Live keys only affect individual quotes.'),
-    section('Rumors & news', 'The last seven days of available headlines are matched to company names, tags and tickers from your selected sources. Rumors include speculation and reports of negotiations. The wording can be misleading, and a mention can be incidental. Check the linked sources.'),
+    section('Rumors & news', 'The last seven days of available headlines are matched to company names, tags and tickers from your selected sources. Company events require a name or ticker in the headline. Open rumors also require an identifiable topic. The wording can be misleading, and a mention can be incidental. Check the linked sources.'),
     section('Rumor reading order', 'Open reports come first, followed by direct headline matches, first reports under 24 hours old, more distinct reporting groups (up to three), then volume at least 1.5 times normal at a later close. Newer reports break ties. The 1h and 6h filters use the earliest report in current coverage. A repeated headline does not restart the clock. This prioritizes what to read. It does not forecast a rise.'),
     section('Ranking', 'Newest uses publication time. Most outlets counts distinct publishers in the selected category. Several outlets may repeat one report. Different sources and wording groups shared links, similar text and named citations. This cannot prove independent reporting. Neither affects the five price checks. Updates on the same stock can refer to different events.'),
     section('Following reports', 'Open a rumor and choose Follow in News. Saved reports stay on this device. Possible follow-ups appear under News for seven days. Topic and company matches can miss updates or connect different events. Bullish and bearish describe headline wording only.'),
@@ -328,7 +328,7 @@ function about(r) {
   return el('span', {class: 'scan-news'},
     el('span', {class: 'byline'}, eventBadge(phase(n.t)), n.s, ' · ', ago(n.at), count > 1 ? ` · ${count} outlets` : null),
     el('span', {class: 'headline'}, n.t),
-    context ? el('span',{class:'byline'},context.open ? context.fresh ? 'New · No update found here' : 'No update found here' : context.status==='caution' ? 'Check for a denial' : 'Follow-up found',
+    context ? el('span',{class:'byline'},context.open ? context.fresh ? 'New · No update found here' : 'No update found here' : context.status==='caution' ? context.thread.topic ? 'Check for a denial or nonresponse' : 'Topic unclear' : 'Follow-up found',
       context.named?'':' · Tag only', ' · ',context.groups>1 ? context.groups+' reporting groups' : 'One reporting group',
       context.awaitingClose ? ' · No later close' : context.unusual ? ' · High volume' : '') : null,
     later ? el('span', {class: 'follow-up'}, eventBadge(phase(update.t)), 'Possible follow-up · ', update.t) : null);

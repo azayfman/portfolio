@@ -418,3 +418,30 @@ test('a repeated rumor does not reset the one-hour or six-hour filters',()=>{
   assert.equal(filteredThreads(data,'hour','attention').size,0);
   assert.equal(filteredThreads(data,'sixHours','attention').size,1);
 });
+
+test('reader recommendations do not become takeovers, but corporate purchases still qualify',()=>{
+  for(const t of ['2 high-quality S&P 500 stocks to consider buying in January',
+    'Should you consider buying Alpha?', 'Alpha shares you should consider buying'])
+    assert.equal(phase(t),'news');
+  assert.equal(phase('Alpha considers buying Beta'),'rumor');
+});
+
+test('publisher peer tags cannot open or resolve a stock rumor',()=>{
+  const index=companyIndex([{symbol:'AAA',name:'Alpha'},{symbol:'BBB',name:'Bravo'}]);
+  const first={...article('Alpha reportedly in talks with Delta',now-30),tags:['BBB']};
+  const denial={...article('Bravo denies talks with Delta',now-10),tags:['AAA']};
+  const groups=coverage(index,[first,denial],now);
+  assert.equal(groups.get('AAA').threads[0].followUp,null);
+  assert.equal(groups.get('BBB').rumors.length,0);
+  assert.ok(index(first).has('BBB'));
+  assert.equal(coverage(index,[{...first,t:'$BBB in talks with Delta'}],now).get('BBB').rumors.length,1);
+});
+
+test('unclassified reports and secondhand nonresponses stay readable outside open leads',()=>{
+  const stocks=[{symbol:'AAA',name:'Alpha'}],index=companyIndex(stocks);
+  for(const title of ['Alpha reportedly hired a photographer','Alpha reportedly refuses to comment on acquisition',
+    'Alpha reportedly rejects takeover rumors','Alpha reportedly will not buy Beta']){
+    const byStock=coverage(index,[article(title)],now);
+    assert.equal(researchList(stocks,byStock,now,now,index).get('AAA')[0].open,false);
+  }
+});

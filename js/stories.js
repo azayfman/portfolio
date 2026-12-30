@@ -5,7 +5,7 @@ import {ICONS, dateName, el, link, app, button, chips, icon, news, online, searc
 import {lateBulletin, KINDS, ago, bundle, headlines, isPaid, officialSource} from './news.js';
 import {openSheet, closeSheet} from './sheet.js';
 import {filingURL} from './daily.js';
-import {checks, validCheck, citedPublisher, eventKey, labels, phase, wording, WEEK} from './events.js';
+import {companyIndex, checks, validCheck, citedPublisher, eventKey, labels, phase, wording, WEEK} from './events.js';
 import {when} from './math.js';
 import {marketDay} from './market.js';
 
@@ -101,7 +101,9 @@ function alerts() {
   for (const original of tracked) {
     if (original.at < now - WEEK) continue;
     const only = {symbol: original.follow, name: original.followName || store.find('stock:' + original.follow)?.name};
+    const named = companyIndex([only]);
     for (const n of headlines(store, 'all', only, {free: store.state.free})) {
+      if (!named({t:n.t}).has(only.symbol)) continue;
       if (n.at <= original.at || n.at > now || n.u === original.u || phase(n.t) === 'news' || eventKey(n.t) !== eventKey(original.t)) continue;
       if (!store.seen.includes(n.u)) updates.set(n.u, n);
     }

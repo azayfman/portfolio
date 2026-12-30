@@ -3,22 +3,22 @@ export default {
   "all": {
     "best": 0.462127,
     "better": 27,
-    "candidates": 1934,
+    "candidates": 1925,
     "dates": 368,
-    "dayExcess": -0.000812,
+    "dayExcess": -0.0004334,
     "fixed": -0.0057805,
-    "hits": 708,
-    "issuers": 547,
+    "hits": 703,
+    "issuers": 545,
     "matched": 57,
-    "mean": 0.0016761,
-    "median": 0.0015143,
-    "n": 1436,
-    "positive": 739,
+    "mean": 0.0018809,
+    "median": 0.0015491,
+    "n": 1427,
+    "positive": 736,
     "reasons": {
       "announcement": 50,
       "denial": 3,
       "ended": 4,
-      "timeout": 1379
+      "timeout": 1370
     },
     "response": 0.0056642,
     "skips": {
@@ -28,29 +28,29 @@ export default {
       "sameDay": 32,
       "thin": 77
     },
-    "spy": 0.0025387,
-    "stress": 0.0016761,
+    "spy": 0.002597,
+    "stress": 0.0018809,
     "worst": -0.4456951
   },
-  "classifierHash": "c3edd6f3ab3d2efa4cca5063c13497181d384d0b0d29b739ba412ff18e27f596",
+  "classifierHash": "48d2d7e4855f613b95d5a30ba75b0929e3fbac66ba5b65cbb6153f7d8d2d1d6c",
   "early": {
     "best": 0.462127,
     "better": 13,
-    "candidates": 1032,
+    "candidates": 1028,
     "dates": 251,
-    "dayExcess": -0.0019263,
+    "dayExcess": -0.0020013,
     "fixed": -0.0069127,
-    "hits": 388,
-    "issuers": 428,
+    "hits": 386,
+    "issuers": 425,
     "matched": 20,
-    "mean": 0.0028179,
-    "median": 0.0011592,
-    "n": 838,
-    "positive": 428,
+    "mean": 0.0028655,
+    "median": 0.0012536,
+    "n": 834,
+    "positive": 427,
     "reasons": {
       "announcement": 19,
       "denial": 1,
-      "timeout": 818
+      "timeout": 814
     },
     "response": 0.0141448,
     "skips": {
@@ -59,8 +59,8 @@ export default {
       "sameDay": 9,
       "thin": 45
     },
-    "spy": 0.0044932,
-    "stress": 0.0028179,
+    "spy": 0.0045527,
+    "stress": 0.0028655,
     "worst": -0.2940909
   },
   "headlineHash": "838441c8eb247583eb39cdc4d958552ac5f37b2d08b7039e3413e66d5fbb2351",
@@ -68,22 +68,22 @@ export default {
   "late": {
     "best": 0.3276209,
     "better": 14,
-    "candidates": 902,
+    "candidates": 897,
     "dates": 117,
-    "dayExcess": 0.0015786,
+    "dayExcess": 0.0029302,
     "fixed": -0.0051685,
-    "hits": 320,
-    "issuers": 244,
+    "hits": 317,
+    "issuers": 241,
     "matched": 37,
-    "mean": 7.61e-05,
-    "median": 0.002806,
-    "n": 598,
-    "positive": 311,
+    "mean": 0.0004961,
+    "median": 0.0028285,
+    "n": 593,
+    "positive": 309,
     "reasons": {
       "announcement": 31,
       "denial": 2,
       "ended": 4,
-      "timeout": 561
+      "timeout": 556
     },
     "response": 0.0010802,
     "skips": {
@@ -92,8 +92,8 @@ export default {
       "sameDay": 23,
       "thin": 32
     },
-    "spy": -0.0002003,
-    "stress": 7.61e-05,
+    "spy": -0.0001535,
+    "stress": 0.0004961,
     "worst": -0.4456951
   },
   "namesHash": "e4ae236e513653dbcc0dfd364c0f4923cc86d0c783a7cffd797ecb1bfe339071",

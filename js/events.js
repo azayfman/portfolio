@@ -31,6 +31,9 @@ export function citedPublisher(title) {
 
 export function phase(title) {
   if (/\b(transfer rumou?rs?|nfl|nba|mlb|nhl|trade deadline|draft pick|free agency|peace talks|ceasefire|talks to (?:cnbc|bloomberg|reuters))\b/i.test(title)) return 'news';
+  // Recommendations to retail readers are not corporate acquisitions.
+  if (/\b(?:stocks?|shares?|etfs?|funds?|investments?)\s+(?:you\s+(?:should|could|might)|to)\s+(?:consider|think about)\s+buying\b/i.test(title) ||
+      /\b(?:should you|why (?:i|you) (?:would|should)|why investors should) consider buying\b/i.test(title)) return 'news';
   const relevant = subject.test(title);
   if (relevant && citedPublisher(title) && (report.test(title) || announcement.test(title) || stopped.test(title) || /\b(?:to (?:acquire|merge|buy|sell)|plans?|deal|stake|takeover|bid)\b/i.test(title))) return 'rumor';
   // Qualifiers apply even when the headline also contains a definitive verb.
@@ -51,8 +54,8 @@ export function phase(title) {
 // A report of a denial, failed negotiation or no comment may be worth
 // reading. It is not a fresh lead for the paper entry rule.
 export function rumorLead(title) {
-  return phase(title)==='rumor' && !denial.test(title) && !stopped.test(title) &&
-    !/\b(?:no comment|declin(?:es?|ed) to comment|cools? (?:takeover|merger) talk|denials?|debunked|false rumou?rs?)\b/i.test(title);
+  return phase(title)==='rumor' && !!eventKey(title) && !denial.test(title) && !stopped.test(title) &&
+    !/\b(?:no comment|declin(?:es?|ed) to comment|refuses? to comment|won['’]t comment|neither confirms? nor denies?|rejects? (?:\w+ ){0,3}(?:rumou?rs?|reports?)|cools? (?:takeover|merger) talk|denials?|debunked|false rumou?rs?)\b/i.test(title);
 }
 
 export const aliases = {GOOGL: 'Google', GOOG: 'Google', XOM: 'Exxon', NEE: 'NextEra', 'BRK.B': 'Berkshire', LLY: 'Lilly',
@@ -149,7 +152,9 @@ export function coverage(index, list, now = Date.now()) {
   for (const n of [...list].sort((a, b) => b.at - a.at)) {
     if (n.at <= now - WEEK || n.at > now) continue;
     const type = phase(n.t);
-    for (const symbol of index(n)) {
+    // A feed tag can name a competitor. Never open or close a ticker's
+    // event from a peer tag alone. General News still includes tagged items.
+    for (const symbol of index(type === 'news' ? n : {t:n.t})) {
       if (!map.has(symbol)) map.set(symbol, {all: [], rumors: [], updates: []});
       const group = map.get(symbol);
       group.all.push(n);
