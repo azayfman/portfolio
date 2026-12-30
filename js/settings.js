@@ -76,7 +76,9 @@ function restore(found, said) {
   const list = n => n + (n === 1 ? ' symbol' : ' symbols');
   const trades = found.items.reduce((n, item) => n + item.trades.length, 0);
   const prompt = found.count ? (found.ignored ? 'Skipped '+found.ignored+' estimates or market events. ' : '') +
-      (found.broker ? 'Robinhood USD equity fills only. Check same-day execution order. Fees inferred from net amounts. ' : '') + 'Append ' + found.count + ' transactions in file order? ' + (store.state.cashLedger ? 'Automatic cash will update. ' : 'Cash stays separate. ') + 'A recovery copy will be kept.' : 'Replace ' + list(store.state.items.length) + ' and settings with ' + list(found.items.length) +
+      (found.broker ? 'Robinhood USD activity. Check same-day execution order. Fees inferred from net amounts. ' : '') +
+      (found.payments ? 'CDIV uses the payment date and turns off dividend estimates for each affected symbol. ' : '') +
+      (found.reinvested ? 'Includes completed reinvestments. ' : '') + 'Append ' + found.count + ' transactions in file order? ' + (store.state.cashLedger ? 'Automatic cash will update. ' : 'Cash stays separate. ') + 'A recovery copy will be kept.' : 'Replace ' + list(store.state.items.length) + ' and settings with ' + list(found.items.length) +
       (store.state.hidden ? '' : ' and ' + trades + ' activity entries') + '? A local recovery copy will be kept.';
   if (!confirm(prompt)) return;
   if (!store.restoreBackup(found)) { said.textContent = 'Restore stopped. Reload if another tab changed your data, or free device storage.'; return; }
@@ -113,7 +115,7 @@ function backupControls(said) {
     el('details', {}, el('summary', {}, 'Import trade CSV'), el('div', {class:'inside'},
       el('p',{class:'fine'},'Use these seven columns in order. Enter transactions oldest first, with YYYY-MM-DD dates, stock or crypto, buy or sell, and USD prices. For dividend enter the amount as quantity and leave price and fee blank.'),
       el('code',{class:'csv-example'},columns+'\n2025-03-10,AAPL,stock,buy,2,210,0'),
-      el('p',{class:'fine'},'Also accepts dated Activity exports and Robinhood activity CSVs filtered to USD stock Buy and Sell records. Keep the original nine columns. Sort same-day fills in execution order. Estimates and splits in Activity exports are skipped. Duplicate or unsupported transactions stop the import.'),
+      el('p',{class:'fine'},'Also accepts dated Activity exports and Robinhood activity CSVs with USD stock Buy, Sell and CDIV records. Include both the CDIV payment and any filled DRIP or Dividend Reinvestment buy within seven days for the same amount. Keep the original nine columns. Sort same-day fills in execution order. Estimates and splits in Activity exports are skipped. Duplicate or unsupported transactions stop the import.'),
       action('Choose trade CSV',()=>picker.click()))),
     el('details', {}, el('summary', {}, 'Protected backup'), el('div', {class: 'inside'},
       el('p', {class: 'fine'}, 'Enter a password twice to encrypt a new file. To open a protected file, enter it once and tap Restore a backup. Lost passwords cannot be recovered.'),

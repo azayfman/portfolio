@@ -23,7 +23,7 @@ function entry(t, back, hidden) {
     el('span', {}, el('b', {}, t.symbol + ' · Stock split'), el('small', {}, dateName(t.d))),
     el('span', {}, el('b', {}, splitLabel(t.ratio)), el('small', {}, 'Cost unchanged')),
   ], () => app.openItem(t.id, 0, back), 'trade split-entry'));
-  const title = t.open ? 'Opening balance' : t.automatic ? 'Est. dividend' : KINDS[t.k];
+  const title = t.open ? 'Opening balance' : t.automatic ? 'Est. dividend' : t.drip ? 'Reinvested' : KINDS[t.k];
   const detail = t.k !== 'dividend' && hidden !== 'all' && !(hidden && store.state.hideUnits)
     ? el('small', {}, count(t.n, t), hidden || t.p === null ? '' : ` at ${price(t.p)}`, t.fee && !hidden ? ` · fee ${money(t.fee)}` : '') : null;
   return el('li', {}, button([

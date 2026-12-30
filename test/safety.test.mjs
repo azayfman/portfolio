@@ -218,3 +218,29 @@ test('fractional fill cash and basis use broker rounding with a verified price a
   backup.items.find(i=>i.symbol==='ABC').trades[0].net=10;
   assert.equal(readBackup(JSON.stringify(backup)),null);
 });
+
+test('only actual broker dividend reinvestment fills are paired, in either file order, with no extra cash', () => {
+  const s=createStore(memory());
+  s.set({cashLedger:{start:Date.UTC(2025,0,1),opening:50}});
+  const header='Activity Date,Process Date,Settle Date,Instrument,Description,Trans Code,Quantity,Price,Amount\n';
+  const credit='1/3/2025,,,ABC,Cash Dividend,CDIV,,,$1.23';
+  const fill='1/5/2025,,,ABC,Dividend Reinvestment,Buy,0.1234,$10.00,($1.23)';
+  const load = rows => importTrades(header+rows.join('\n'),s.state,s.facts);
+  assert.throws(()=>load([fill]),/single matching/);
+  assert.throws(()=>load([credit.replace('ABC','XYZ'),fill]));
+  assert.throws(()=>load([credit,fill.replace('1/5','1/14')]));
+  assert.throws(()=>load([credit.replace('$1.23','($1.23)')]));
+  assert.equal(load([credit]).reinvested,0);
+  assert.equal(load([credit,fill.replace('Dividend Reinvestment','Apple')]).reinvested,0);
+  const found=load([fill,credit]);
+  assert.equal(found.payments,1);
+  assert.equal(found.reinvested,1);
+  assert.ok(s.restoreBackup(found));
+  assert.equal(s.state.cash,50);
+  const item=s.find('stock:ABC');
+  assert.equal(item.trades[0].matchDate,undefined);
+  assert.equal(item.trades[1].drip,true);
+  assert.equal(item.shares,.1234);
+  const out=activityCSV(activity([item],{})), other=createStore(memory());
+  assert.equal(importTrades(out,other.state,{}).items.find(i=>i.symbol==='ABC').trades[1].drip,true);
+});

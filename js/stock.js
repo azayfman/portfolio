@@ -162,7 +162,7 @@ function readTrade(root, error, original) {
   if (k === 'sell' && fee > n * p) { error.textContent = 'The fee exceeds the sale proceeds.'; return null; }
   const matchDate = k === 'dividend' && get('matchDate').checked;
   const sameFill = original && k === original.k && n === original.n && p === original.p && d === original.d && (fee||0) === (original.fee||0);
-  return {k, n, p, ...(sameFill && original.net && {net:original.net}), ...(fee && {fee}), ...(matchDate && {matchDate}), d: d ?? (original?.open ? original.d : today()), ...(d === null && {open: true})};
+  return {k, n, p, ...(original?.drip && k === 'buy' && d!=null && p>0 && {drip:true}), ...(sameFill && original.net && {net:original.net}), ...(fee && {fee}), ...(matchDate && {matchDate}), d: d ?? (original?.open ? original.d : today()), ...(d === null && {open: true})};
 }
 const feeField = (id, fee) => field(id, 'Total fee in US dollars (optional)', {name: 'fee', inputmode: 'decimal'}, fee);
 let serial = 0;
@@ -263,7 +263,7 @@ function ownSection(item, hidden, reveal, redraw) {
   if (hidden) { box.append(button('Show amounts', reveal)); return box; }
   const history = el('details', {}, el('summary', {}, `Buys and sales (${item.trades.length})`)), rows = el('div', {class: 'inside plain'});
   const show = editing => rows.replaceChildren(...item.trades.toReversed().map(trade => trade === editing ? tradeForm(item, trade, redraw)
-    : el('button', {type: 'button', class: 'trade', onclick: () => show(trade)}, el('span', {}, el('b', {}, trade.k === 'dividend' ? `Dividend ${money(trade.n)}` : `${trade.open ? 'Owned' : trade.lots ? 'Sold · selected lots' : KINDS[trade.k]} ${count(trade.n, item)}`),
+    : el('button', {type: 'button', class: 'trade', onclick: () => show(trade)}, el('span', {}, el('b', {}, trade.k === 'dividend' ? `Dividend ${money(trade.n)}` : `${trade.open ? 'Owned' : trade.drip ? 'Reinvested' : trade.lots ? 'Sold · selected lots' : KINDS[trade.k]} ${count(trade.n, item)}`),
       el('small', {}, trade.open ? `No purchase date. Entered ${dateName(trade.d)}` : dateName(trade.d))), el('span', {}, trade.p === null ? '' : `at ${price(trade.p)}${trade.fee ? ' · fee ' + money(trade.fee) : ''}`))),
     editing === 'new' ? tradeForm(item, null, redraw) : button('Add another', () => show('new')));
   show();

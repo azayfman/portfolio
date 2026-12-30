@@ -9,9 +9,9 @@ export const today = (now = Date.now()) => { const d = new Date(now); return Dat
 
 export function cleanTrades(list) {
   if (!Array.isArray(list)) return [];
-  return list.filter(t => t && validNet(t) && validLotFields(t) && Object.hasOwn(KINDS, t.k) && Number.isFinite(t.d) && Math.abs(t.d) <= 8.64e15 && t.n > 0 && Number.isFinite(t.n))
+  return list.filter(t => t && (t.drip === undefined || (t.drip === true && t.k === 'buy' && t.p > 0 && !t.open)) && validNet(t) && validLotFields(t) && Object.hasOwn(KINDS, t.k) && Number.isFinite(t.d) && Math.abs(t.d) <= 8.64e15 && t.n > 0 && Number.isFinite(t.n))
     .map(t => ({k: t.k, d: Math.floor(t.d / DAY) * DAY, n: t.n, p: t.k !== 'dividend' && Number.isFinite(t.p) && t.p >= 0 && t.p !== null ? t.p : null, ...(t.open && {open: true}),
-      ...(t.net && {net:t.net}), ...(t.lotId && {lotId:t.lotId}), ...(t.lots && {lots:t.lots.map(({id,n}) => ({id,n}))}),
+      ...(t.drip && {drip:true}), ...(t.net && {net:t.net}), ...(t.lotId && {lotId:t.lotId}), ...(t.lots && {lots:t.lots.map(({id,n}) => ({id,n}))}),
       ...(t.k !== 'dividend' && Number.isFinite(t.p) && t.p >= 0 && t.fee > 0 && Number.isFinite(t.fee) &&
         (t.k === 'buy' || t.fee <= t.n * t.p) && {fee: t.fee}),
       ...(t.k === 'dividend' && t.matchDate === true && {matchDate: true})}))
@@ -159,7 +159,7 @@ export function activityCSV(rows) {
   const header = 'Date,Symbol,Asset,Activity,Quantity,Unit price USD,Amount USD,Realized gain USD,Source' + (fees ? ',Fee USD' : '');
   const dollars = n => n == null ? '' : n.toFixed(2);
   return [header, ...rows.map(t => [
-    t.open ? '' : new Date(t.d).toISOString().slice(0, 10), t.symbol, t.type, t.k === 'split' ? splitLabel(t.ratio) + ' split' : t.open ? 'Opening balance' : KINDS[t.k],
+    t.open ? '' : new Date(t.d).toISOString().slice(0, 10), t.symbol, t.type, t.k === 'split' ? splitLabel(t.ratio) + ' split' : t.open ? 'Opening balance' : t.drip ? 'Reinvested' : KINDS[t.k],
     t.k === 'dividend' ? '' : t.n, t.p, t.k === 'dividend' && !t.automatic ? t.n : t.net ?? dollars(t.amount), dollars(t.profit), t.k === 'split' ? 'Market data' : t.automatic ? 'Estimated' : t.net ? 'Broker fill' : t.matchDate ? 'Entered (ex-date)' : 'Entered', ...(fees ? [t.fee ?? ''] : []),
   ].join(','))].join('\r\n') + '\r\n';
 }
@@ -171,5 +171,5 @@ export function reinvestment(dividend, units, date) {
       !Number.isFinite(date) || date < dividend.d || date > today()) return null;
   const price = dividend.n / units;
   if (!Number.isFinite(price) || price <= 0 || !Number.isFinite(price * units)) return null;
-  return {k:'buy', d:date, n:units, p:price};
+  return {k:'buy', d:date, n:units, p:price, drip:true};
 }

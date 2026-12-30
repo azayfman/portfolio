@@ -5,7 +5,7 @@ import {quoteHealth} from './market.js';
 import {MARKET} from './store.js';
 import {sparkline, inRange} from './chart.js';
 import {openActivity} from './activity.js';
-import {today, looksSplit, sameMoney, spending} from './trades.js';
+import {tradeAmount, today, looksSplit, sameMoney, spending} from './trades.js';
 import MODEL from './outlook-model.js';
 import {isBondFund} from './outlook.js';
 import {accountSeries, change, dayOf, dayReturn, tradeSeries, gainText, holdingsSeries, isHeld, maskedPercent, money, moved, percent, portfolioQuotes, position, price, rough, allocationMap, slices, sortHeld, tone, totals, when} from './math.js';
@@ -141,6 +141,7 @@ export function purchaseFacts(items, portfolio = false, hidden = store.state.hid
     el('dd', {}, value === null ? 'Incomplete' : own(money(value), hidden)));
   const title = portfolio ? 'Total spent on stocks & ETFs' : 'Total spent';
   const sales = items.some(i => i.sum.sales);
+  const reinvested = items.reduce((sum,i) => sum + i.trades.reduce((v,t) => v + (t.drip ? tradeAmount(t) : 0),0),0);
   const fees = items.reduce((sum, i) => sum + i.trades.reduce((v, t) => v + (t.fee || 0), 0), 0);
   const noun = items[0].type === 'crypto' ? 'units' : 'shares';
   const hideCounts = hidden === 'all';
@@ -150,6 +151,7 @@ export function purchaseFacts(items, portfolio = false, hidden = store.state.hid
     el('dl', {class: 'facts'},
       field(missing ? 'Known purchases' + (portfolio ? ' · Stocks & ETFs' : '') : title, buys === missing ? null : gross),
       sales ? [field('After sales', net), field('Remaining cost basis', basis)] : null,
+      reinvested ? field('Of which reinvested', reinvested) : null,
       fees ? field('Fees included (buys & sales)', fees) : null),
     missing ? el('p', {class: 'fine'}, hideCounts ? 'Add missing purchase prices for an exact total.' : `${missing} purchase${missing === 1 ? ' needs a price' : 's need prices'} for an exact total.`) : null,
     sales || splitCount ? el('p', {class: 'fine'},
