@@ -2,8 +2,10 @@
 //   node tools/publish_news.mjs <output.json> [previous.json]
 // Only headlines, sources, times and links are kept. The reading happens on the publisher's own site.
 // A source that fails keeps its earlier headlines, so one outage never empties the list.
-import {readFileSync, writeFileSync} from 'node:fs';
+import {existsSync, readFileSync, writeFileSync} from 'node:fs';
 import {pathToFileURL} from 'node:url';
+import {trials} from './rumor_trials.mjs';
+import {readScan} from '../js/signals.js';
 import {phase, WEEK} from '../js/events.js';
 import {outletOf} from '../js/news.js';
 
@@ -151,9 +153,9 @@ async function load([source, kind, url], place) {
   return list;
 }
 
-async function main(output, previousFile) {
-  let previous = [];
-  try { previous = JSON.parse(readFileSync(previousFile, 'utf8')).items ?? []; } catch {}
+async function main(output, previousFile, scanFile) {
+  const prior = previousFile && existsSync(previousFile) ? JSON.parse(readFileSync(previousFile, 'utf8')) : {};
+  const previous = prior.items ?? [];
   const results = await Promise.allSettled(SOURCES.map(load));
   results.forEach((r, i) => console.log(`${SOURCES[i][0]} (${SOURCES[i][1]}): ${r.status === 'fulfilled' ? r.value.length : 'FAILED ' + r.reason.message}`));
   const failedFeeds = results.filter(r => r.status === 'rejected').length;
@@ -161,7 +163,14 @@ async function main(output, previousFile) {
   const items = merge(results.map(r => r.status === 'fulfilled' ? r.value : null), previous);
   if (!items.length) throw new Error('Nothing to publish');
   const sources = [...new Set(items.map(n => SOURCES[n.from][0]))];
-  writeFileSync(output, JSON.stringify({made: new Date().toISOString(), sources, failedFeeds, items}));
+  let journal = prior.journal ?? [];
+  if (scanFile && existsSync(scanFile)) {
+    try {
+      const scan = readScan(JSON.parse(readFileSync(scanFile, 'utf8')));
+      journal = trials(journal, items, scan, Date.now());
+    } catch (err) { console.warn('Keeping previous rumor journal', err.message); }
+  }
+  writeFileSync(output, JSON.stringify({journal, made: new Date().toISOString(), sources, failedFeeds, items}));
   console.log(`${items.length} headlines from ${sources.length} sources`);
 }
 if (import.meta.url === pathToFileURL(process.argv[1]).href) await main(...process.argv.slice(2));

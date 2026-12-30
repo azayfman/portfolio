@@ -5,7 +5,7 @@ on:
   workflow_dispatch:
   push:
     branches: [main]
-    paths: [.github/workflows/news.yml, tools/publish_news.mjs, js/events.js, js/news.js, js/providers.js, js/bars.js]
+    paths: [.github/workflows/news.yml, tools/publish_news.mjs, tools/rumor_trials.mjs, js/events.js, js/news.js, js/providers.js, js/bars.js]
 permissions:
   contents: write
 concurrency:
@@ -23,7 +23,8 @@ jobs:
             git fetch --depth=1 origin news-data
             git show FETCH_HEAD:latest.json > "$RUNNER_TEMP/previous.json"
           fi
-          node tools/publish_news.mjs "$RUNNER_TEMP/latest.json" "$RUNNER_TEMP/previous.json"
+          curl -fsSL --max-time 30 --retry 2 "https://raw.githubusercontent.com/${{ github.repository }}/market-data/s/_screen.json" -o "$RUNNER_TEMP/scan.json" || echo 'Market scan unavailable'
+          node tools/publish_news.mjs "$RUNNER_TEMP/latest.json" "$RUNNER_TEMP/previous.json" "$RUNNER_TEMP/scan.json"
       # The news-data branch holds this one file and a single commit, so the repository does not grow every half hour.
       - name: Publish to the news-data branch
         run: |

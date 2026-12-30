@@ -103,3 +103,26 @@ test('forecast evaluation pairs original baseline odds and disjoint windows with
   assert.equal(r.paired.baseline,.25);
   assert.ok(Math.abs(r.paired.model-.34)<1e-10);
 });
+
+import {trials} from '../tools/rumor_trials.mjs';
+import {closeOf} from '../js/market.js';
+test('paper journal enters only after detection, exits after observed response, and freezes results', () => {
+  const days = [2,5,6,7,8,9,12,13].map(d=>Date.UTC(2026,0,d));
+  const scan = {days,spy:[100,100,101,102,103,104,105,106],
+    stocks:[{symbol:'ABC',name:'Alpha Inc.',closes:[80,100,105,110,110,110,120,120]}]};
+  const start = closeOf(days[0])+100;
+  const first = article('Alpha reportedly in talks with Beta', start-200);
+  const news = article('Alpha denies talks with Beta',closeOf(days[1])+100);
+  const open = trials([], [first],scan,start);
+  assert.equal(open.length,1);
+  assert.equal(open[0].done,undefined);
+  const updated = trials(open,[news],scan,closeOf(days[2])+1);
+  const result = trials(updated,[],scan,closeOf(days[3])+1);
+  assert.equal(result[0].done,'denial');
+  assert.equal(result[0].entry,closeOf(days[1]));
+  assert.ok(Math.abs(result[0].move-.1)<1e-10);
+  assert.deepEqual(trials(result,[],{...scan, stocks:[]},closeOf(days[4])),result);
+  assert.equal(trials(open,[],scan,closeOf(days[6]))[0].done,'timeout');
+  assert.equal(trials(trials(open,[{...news,at:start+100}],scan,start+200),[],scan,closeOf(days[1])+1)[0].done,'skipped');
+  assert.equal(trials(result,[],scan,start+91*DAY).length,0);
+});
