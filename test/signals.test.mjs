@@ -225,3 +225,20 @@ test('paper observations link the initial report and first possible response wit
   assert.equal(citation(first,now-4000),null);
   assert.equal(observations([{...r,done:'timeout',entry:now-500,exit:now,move:-2,spy:0}],now).length,0);
 });
+
+import {nextClose,laterSession} from '../tools/rumor_trials.mjs';
+test('rumor outcomes use real sessions, leave a decision window and ignore publisher-only tickers and reported denials',()=>{
+  const early=Date.UTC(2026,10,27), close=closeOf(early), following=Date.UTC(2026,10,30);
+  assert.equal(nextClose(close-16*60000),early);
+  assert.equal(nextClose(close-14*60000),following);
+  const scan={days:[],spy:[],stocks:[{symbol:'ABC',name:'Alpha Inc',closes:[]},{symbol:'DEF',name:'Delta Corp',closes:[]}]};
+  const news={...article('Alpha in talks with Beta',close-10*60000),tags:['DEF']};
+  const start=close-9*60000;
+  const rows=trials([], [news],scan,start);
+  assert.deepEqual(rows.map(r=>r.symbol),['ABC']);
+  assert.equal(trials([], [{...news,t:'Alpha reportedly denies a takeover'}],scan,start).length,0);
+  const exit=laterSession(following,5);
+  const late={...scan,days:[early,laterSession(following,1),exit],spy:[1,1,1],stocks:[{symbol:'ABC',closes:[1,1,2]}]};
+  assert.equal(trials(rows,[],late,closeOf(exit))[0].done,undefined);
+  assert.equal(trials(rows,[],late,start+22*DAY)[0].done,'missing');
+});

@@ -48,6 +48,13 @@ export function phase(title) {
   return 'news';
 }
 
+// A report of a denial, failed negotiation or no comment may be worth
+// reading. It is not a fresh lead for the paper entry rule.
+export function rumorLead(title) {
+  return phase(title)==='rumor' && !denial.test(title) && !stopped.test(title) &&
+    !/\b(?:no comment|declin(?:es?|ed) to comment|cools? (?:takeover|merger) talk|denials?|debunked|false rumou?rs?)\b/i.test(title);
+}
+
 export const aliases = {GOOGL: 'Google', GOOG: 'Google', XOM: 'Exxon', NEE: 'NextEra', 'BRK.B': 'Berkshire', LLY: 'Lilly',
   ETH: 'Ether', TM: 'Toyota', HMC: 'Honda', JD: 'JD', TSM: 'TSMC', DIS: 'Disney', SMFG: 'SMFG', F: 'Ford',
   IBM: 'IBM', AMD: 'AMD', JPM: 'JPMorgan', APO: 'Apollo', BAC: 'Bank of America', GS: 'Goldman Sachs', PEP: 'Pepsi', UNH: 'UnitedHealth'};

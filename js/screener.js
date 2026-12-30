@@ -335,14 +335,14 @@ function journal() {
       el('p', {}, closed.length+' completed · '+rows.filter(r=>!r.done).length+' pending · '+counts('skipped')+' skipped · '+counts('missing')+' missing'),
       closed.length ? result('All sources',closed) : el('p', {}, 'Waiting for completed observations.'),
       el('details', {},el('summary', {}, 'How the simulation works'),
-        el('p', {class:'fine'}, 'For a new company and topic, use the first close after detection. Exit at the first close after a possible announcement, denial or cancellation seen within a week, or after five sessions, whichever comes first. Skip if already answered at entry. Repeat topics have a seven-day cooldown.'),
+        el('p', {class:'fine'}, 'New entries require a company name or ticker in the headline. Use the first close more than 15 minutes after detection. Exit at the first close more than 15 minutes after a possible announcement, denial or cancellation seen within a week, or after five sessions, whichever comes first. Earlier observations used the next close without the 15-minute delay. Skip if already answered at entry. Repeat topics have a seven-day cooldown.'),
         el('p', {class:'fine'}, 'Price changes exclude fees, dividends, slippage and publication delays. Matches may be unrelated. Overlapping examples and missing stocks can skew results. This is neither a portfolio return nor a measure of publisher accuracy.')),
       closed.length ? el('details', {},el('summary', {}, 'By first observed outlet'),
         [...outlets].sort((a,b)=>b[1].length-a[1].length).map(([name,list])=>result(name,list))) : null,
       rows.length ? el('details', {},el('summary', {}, 'Recent observations'),
         rows.slice(-50).reverse().map(r=>el('div',{class:'reaction'},
           el('b',{}, r.symbol, ' · ',r.topic),
-          el('p',{class:'fine'},r.source, ' · Detected ',when(r.seen),' · ',reasons[r.done] ?? 'Pending'),
+          el('p',{class:'fine'},r.source, ' · Detected ',when(r.seen),r.lead ? ' · 15 min delay' : ' · Original timing',' · ',reasons[r.done] ?? 'Pending'),
           evidence('Report',r.first,r.seen), evidence('Possible follow-up',r.response,r.update),
           Number.isFinite(r.move) ? el('p',{},dateName(r.entry),' – ',dateName(r.exit),' · ',gain(r.move),' vs SPY ',gain(r.spy)) : null))) : null));
 }

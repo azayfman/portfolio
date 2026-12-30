@@ -18,6 +18,7 @@ export function observations(input,end) {
         typeof r.topic!=='string' || typeof r.source!=='string' || !Number.isFinite(r.seen) ||
         r.seen<=0 || r.seen>end || r.seen<end-90*86400000) continue;
     const row={symbol:r.symbol,topic:r.topic.slice(0,120),source:r.source.slice(0,80),seen:r.seen};
+    if (r.lead===15) row.lead=15;
     if (Number.isFinite(r.reported) && r.reported<=r.seen && r.reported>0) row.reported=r.reported;
     const first=citation(r.first,r.seen);
     if (first && first.at===row.reported && first.s===row.source) row.first=first;
