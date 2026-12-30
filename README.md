@@ -9,7 +9,7 @@ A personal stock and crypto tracker for the Home Screen. It opens without a conn
 - **Settings → Dashboard** controls the launch screen and section visibility. On supported devices, optional chart vibrations pause when reduced motion is enabled.
 - **Portfolio → Hide amounts** cycles through full masking, percentages with quantities, and visible amounts. Quantities and public quotes can reveal financial values. A reveal inside a detail panel applies to that panel. Settings can start each session masked, hide quantities in percentage view and cover open screens when you switch away.
 - **Settings → Portfolios** creates separate local portfolios. Each has separate keys, transactions, saved screens, news and backups. Return to Main from the same menu. These profiles share a browser origin and are not an access-control boundary.
-- **Settings → Backup** exports an ordinary JSON file or a password-protected file. Protected files use Web Crypto with PBKDF2-SHA256 and AES-256-GCM. Keep the password elsewhere. Keys are excluded. A restore saves a local recovery copy first. Optional daily copies keep up to five days of edits. Device data and recovery copies are unencrypted. Save a separate backup before uninstalling.
+- **Settings → Backup** exports an ordinary JSON file or a password-protected file. Protected files use Web Crypto with PBKDF2-SHA256 and AES-256-GCM. Keep the password elsewhere. Keys are excluded. A restore saves a local recovery copy first. Optional daily copies keep up to five days of edits. Ordinary portfolios and their recovery copies are unencrypted. Save a separate backup before uninstalling.
 - **Import trade CSV** accepts the exact header below, one unquoted USD transaction per row in execution order. Use ISO dates. For dividend, enter dollars in quantity and leave price and fee empty. Dated Activity exports and Robinhood nine-column activity files filtered to USD equity Buy and Sell records are also supported. Confirm execution order and inferred fees before relying on imported balances. Import checks the whole file and rejects likely duplicates.
 
 ```csv
@@ -122,7 +122,30 @@ A GitHub workflow gathers headlines and links every half hour from newspapers, G
 
 ## Your data
 
-The portfolio is stored on the device. Price, search and news requests send symbols or queries to the relevant provider. Personal keys only go to their respective providers. Removing the app deletes them, so use *Settings → Save a backup*. Backups include settings and leave the keys out. The app reminds you monthly if something changed.
+The portfolio is stored on the device. Price, search and news requests send symbols or queries to the relevant provider. Personal keys only go to their respective providers. Removing the app deletes them, so use *Settings → Backup → Save a backup*. Backups include settings and leave the keys out. The app reminds you monthly if something changed.
+
+### Choose how to protect a portfolio
+
+**Settings → Screen lock** adds a password prompt on launch and when returning from another app. This is a screen cover. Someone with access to browser storage can remove it or read ordinary portfolios.
+
+**Settings → Portfolios → New encrypted portfolio** creates an empty account. The app uses Web Crypto and Web Locks, a random salt, PBKDF2-SHA256 with 600,000 iterations, and AES-256-GCM. It encrypts holdings, provider keys, saved quotes, company facts, recovery copies, custom logos and alert history together. The portfolio name and identifier remain visible. Full chart history and transient feeds reload on each launch. The portfolio password also protects the screen on return. Losing the password can permanently lock you out.
+
+1. To copy an existing portfolio, export a protected file from the original account first.
+2. Create the encrypted portfolio. Open **Settings → Backup → Protected backup**, enter the file password once, and choose **Restore a backup**. Verify the holdings and cash and re-enter provider keys separately.
+3. The original account and any earlier files remain where they were. Creating the encrypted copy leaves those records unchanged.
+4. Wait for encrypted saves to finish before closing. On a conflict or storage error, export a fresh protected file before reloading. Use a single tab for encrypted edits.
+
+All GitHub Pages apps under this hostname share a browser origin. Encryption protects saved data at rest. Code on the same origin and anyone using the unlocked app may access sensitive information. For isolation, deploy to a dedicated origin. Removing site data can erase local portfolios.
+
+### Transfer between devices
+
+On browsers with folder access, **Protected backup → Use a synced folder** can write encrypted snapshots to a folder already synchronized by your device. Use a separate folder per portfolio. Each manual save writes a new file and verifies the local copy by decrypting it. Check the sync provider for upload completion. On the other device choose the same folder and review the selected snapshot before restoring. Restore replaces the current portfolio after confirmation. Concurrent edits do not merge. On iPhone use a protected export and the Files app instead.
+
+### Background notifications
+
+On installed browsers with Periodic Background Sync, enable **Settings → Rumor notifications** to hear about new entries or follow-ups in the public journal. **Watchlist → Price alerts → Background closing alert** offers one separate US closing-price check per ordinary portfolio. It starts the following day and stops after a qualifying close or reported split. The local worker stores a ticker and threshold separately from the portfolio. Remove this alert directly, including if you remove the symbol. Encrypted portfolios omit this feature to avoid storing a target outside encryption.
+
+The browser controls timing, can skip checks, and may delay delivery for days. The closing feed itself can lag. iPhone Safari lacks Periodic Background Sync. Regular alerts, including trailing targets, run while the app is open. No broker orders are placed.
 
 ## Working on it
 
