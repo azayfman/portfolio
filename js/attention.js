@@ -53,3 +53,33 @@ export function reviewHistory(saved) {
   }
   return [...names.values()].map(({seen,...g})=>({...g,n:seen.size})).sort((a,b)=>b.n-a.n || a.name.localeCompare(b.name));
 }
+
+export const sourceCount=list=>new Set(list.map(n=>outletOf(n.s)==='other'?n.s.toLowerCase():outletOf(n.s))).size;
+const threadFilters={
+  priority:t=>t.open && t.named && t.fresh && t.groups>1,
+  beforeClose:t=>t.open && t.awaitingClose,
+  volumeNews:t=>t.open && t.unusual,
+  named:t=>t.named,
+  distinct:t=>t.groups>1,
+  multi:t=>sourceCount(t.thread.reports)>1,
+  pending:t=>t.open,
+  updated:t=>!!t.thread.followUp,
+  fresh:t=>t.open && t.fresh,
+  responded:t=>t.status==='announcement'
+};
+
+// Rank and display the same topic that passed the filter. A single company
+// may simultaneously have an open deal rumor and a denial on another topic.
+export function filteredThreads(priorities,choice,order) {
+  if (!Object.hasOwn(threadFilters,choice)) return null;
+  const matches=new Map();
+  for (const [symbol,list] of priorities) {
+    const eligible=list.filter(threadFilters[choice]);
+    if (!eligible.length) continue;
+    if (order==='newest' || order==='sources') eligible.sort((a,b)=>
+      (order==='sources' ? sourceCount(b.thread.reports)-sourceCount(a.thread.reports) : 0) ||
+      b.latest.at-a.latest.at);
+    matches.set(symbol,eligible[0]);
+  }
+  return matches;
+}

@@ -1,5 +1,5 @@
 import validation from './screen-results.js';
-import {readingOrder, researchList} from './attention.js';
+import {filteredThreads, sourceCount, readingOrder, researchList} from './attention.js';
 import {journal,historicalReplay} from './outcomes.js';
 // One daily file for the entire market. The cache is separate from portfolios
 // and the versioned app shell, so upgrading the app keeps the last good scan.
@@ -282,19 +282,9 @@ function drawPresets() {
 const advanced = el('details', {class: 'card slim', id: 'scan-more', ontoggle: e => { if (e.target.open) drawPresets(); }},
   el('summary', {}, 'More filters & saved screens'),
   el('div', {class: 'stack'}, el('div', {class: 'scan-filters'}, ...additional), presets));
-function eventMatch(group, choice, ranked=[]) {
+function eventMatch(group, choice) {
   if (!choice) return true;
   if (!group) return false;
-  if (choice === 'priority') return ranked.some(t=>t.open && t.named && t.fresh && t.groups>1);
-  if (choice === 'beforeClose') return ranked.some(t=>t.open && t.awaitingClose);
-  if (choice === 'volumeNews') return ranked.some(t=>t.open && t.unusual);
-  if (choice === 'named') return ranked.some(t=>t.named);
-  if (choice === 'distinct') return group.threads.some(t => reportingGroups(t.reports).length > 1);
-  if (choice === 'multi') return group.threads.some(t => sourceCount(t.reports) > 1);
-  if (choice === 'pending') return group.threads.some(t => !t.followUp);
-  if (choice === 'updated') return group.threads.some(t => t.followUp);
-  if (choice === 'fresh') return group.threads.some(t => !t.followUp && t.first.at > Date.now() - DAY);
-  if (choice === 'responded') return group.threads.some(t => t.followUp && phase(t.followUp.t) === 'announcement');
   if (choice === 'day') return group.all[0].at > Date.now() - DAY;
   return group.all.some(n => phase(n.t) === choice || wording(n.t) === choice);
 }
@@ -312,7 +302,8 @@ function compareResults(list) {
 }
 
 const pageSize = 25;
-let priorities = new Map();
+let priorities = new Map(), selectedThreads=null;
+const leading=symbol=>selectedThreads?.get(symbol) ?? priorities.get(symbol)?.[0];
 let mode = 'stocks', byStock = new Map(), indexNews, lastNews, lastOutlets, lastFree, lastItems, minute;
 const newsSorts = [['newest', 'Newest'], ['sources', 'Most outlets']];
 function chooseMode(value) {
@@ -322,15 +313,14 @@ function chooseMode(value) {
   order.replaceChildren(...(mode === 'stocks' ? sorts : [...ranked,...newsSorts, ...sorts]).map(option));
   if (prior !== 'score' && [...order.options].some(o => o.value === prior)) order.value = prior;
 }
-const sourceCount = list => new Set(list.map(n => outletOf(n.s) === 'other' ? n.s.toLowerCase() : outletOf(n.s))).size;
 const inMode = group => mode === 'rumors' ? group.rumors : group.all;
 function about(r) {
   const group = byStock.get(r.symbol);
   if (!group || (mode === 'stocks' && !group.rumors.length)) return null;
-  const context=mode==='rumors' && order.value==='attention' ? priorities.get(r.symbol)?.[0] : null;
+  const context=selectedThreads || (mode==='rumors' && order.value==='attention') ? leading(r.symbol) : null;
   const list = context?.thread.reports ?? (mode === 'stocks' ? group.rumors : inMode(group)), n = list[0], count = sourceCount(list);
   const update = group.threads.find(t => t.reports.includes(n))?.followUp;
-  const later = mode !== 'all' && update?.at > n.at;
+  const later = (mode !== 'all' || context) && update?.at > n.at;
   return el('span', {class: 'scan-news'},
     el('span', {class: 'byline'}, eventBadge(phase(n.t)), n.s, ' · ', ago(n.at), count > 1 ? ` · ${count} outlets` : null),
     el('span', {class: 'headline'}, n.t),
@@ -468,14 +458,16 @@ export function screenerView() {
   const state = JSON.stringify([options, news.personalFailed, mine, [...watched], limit, failed, mode, online(), news.failed]);
   if (previous === state) return view;
   previous = state;
-  const universe = options.coverage ? scan.stocks.filter(r => eventMatch(byStock.get(r.symbol), options.coverage, priorities.get(r.symbol))) : scan.stocks;
+  selectedThreads=filteredThreads(priorities,options.coverage,options.sort);
+  const universe = selectedThreads ? scan.stocks.filter(r=>selectedThreads.has(r.symbol))
+    : options.coverage ? scan.stocks.filter(r => eventMatch(byStock.get(r.symbol),options.coverage)) : scan.stocks;
   let list = matches(universe, options);
   const covered = list.filter(r => byStock.has(r.symbol));
   const rumors = covered.filter(r => byStock.get(r.symbol).rumors.length);
   if (mode !== 'stocks') {
     list = mode === 'rumors' ? rumors : covered;
-    const stories = r => inMode(byStock.get(r.symbol));
-    if (options.sort === 'attention') list.sort((a,b)=>readingOrder(priorities.get(a.symbol)[0],priorities.get(b.symbol)[0]));
+    const stories = r => selectedThreads?.get(r.symbol)?.thread.reports ?? inMode(byStock.get(r.symbol));
+    if (options.sort === 'attention') list.sort((a,b)=>readingOrder(leading(a.symbol),leading(b.symbol)));
     if (options.sort === 'newest' || options.sort === 'sources') {
       list.sort((a, b) => (options.sort === 'sources' && sourceCount(stories(b)) - sourceCount(stories(a))) || stories(b)[0].at - stories(a)[0].at);
     }

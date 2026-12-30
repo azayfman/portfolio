@@ -387,3 +387,16 @@ test('publisher retries transient fetch failures once with a per-host budget and
   assert.equal(counts.reduce((a,b)=>a+b),7);
   assert.equal(result.filter(r=>r.status==='rejected').length,4);
 });
+
+import {filteredThreads} from '../js/attention.js';
+test('a follow-up filter selects the matching topic over an unrelated open story',()=>{
+  const open={open:true,fresh:true,latest:{at:3},thread:{reports:[]}};
+  const resolved={open:false,status:'announcement',latest:{at:1},thread:{followUp:{at:2},reports:[]}};
+  const caution={open:false,fresh:true,status:'caution',thread:{reports:[]}};
+  const list=new Map([['ABC',[open,resolved]],['DEF',[caution]]]);
+  assert.equal(filteredThreads(list,'responded','attention').get('ABC'),resolved);
+  assert.equal(filteredThreads(list,'updated','newest').get('ABC'),resolved);
+  assert.deepEqual([...filteredThreads(list,'fresh','attention').keys()],['ABC']);
+  assert.equal(filteredThreads(list,'pending','attention').get('ABC'),open);
+  assert.equal(filteredThreads(list,'day','attention'),null);
+});
