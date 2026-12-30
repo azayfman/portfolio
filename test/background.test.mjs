@@ -7,11 +7,11 @@ function worker(tag) {
   const events={}, notices=[], disk=new Map();
   const self={registration:{scope:'https://azayfman.github.io/portfolio/',
     periodicSync:{getTags:async()=>[tag]},showNotification:async(title,data)=>notices.push(data)},
-    addEventListener:(name,handler)=>events[name]=handler};
+    addEventListener:(name,handler)=>(events[name]??=[]).push(handler)};
   const cache={match:async k=>disk.has(k)?new Response(disk.get(k)):undefined,put:async(k,v)=>disk.set(k,await v.text())};
   const context={self,URL,Date,Response,caches:{open:async()=>cache},Notification:{permission:'granted'}};
   runInNewContext(readFileSync(new URL('../sw.js',import.meta.url),'utf8'),context);
-  const run=()=>{let task;events.periodicsync({tag,waitUntil:t=>{task=t;}});return task;};
+  const run=()=>{let task;events.periodicsync.forEach(f=>f({tag,waitUntil:t=>{task=t;}}));return task;};
   return {context,notices,disk,run};
 }
 test('background journal checks require opt-in, deduplicate, and suppress revoked or stale results',async()=>{
@@ -42,4 +42,30 @@ test('background journal checks require opt-in, deduplicate, and suppress revoke
   body.journal[0].seen=now-2*86400000;
   await run();
   assert.equal(notices.length,2);
+});
+test('closing notices skip old prices, stop for splits and notify once without showing the symbol',async()=>{
+  const tag='pf-close-main', key='https://azayfman.github.io/portfolio/'+tag;
+  const {context,notices,disk,run}=worker(tag);
+  const day=Math.floor(Date.now()/86400000)-1;
+  const entry={symbol:'AAA',side:'above',price:100,since:(day-1)*86400000};
+  disk.set(key,JSON.stringify(entry));
+  let body={p:[102],d:[day-1]};
+  context.fetch=async url=>{
+    assert.ok(url.endsWith('/market-data/s/AAA.json'));
+    return Response.json(body);
+  };
+  await run();
+  body={p:[99],d:[day]};
+  await run();
+  assert.equal(notices.length,0);
+  body.p=[100];
+  await run();
+  await run();
+  assert.equal(notices.length,1);
+  assert.doesNotMatch(notices[0].body,/AAA|100/);
+  disk.set(key,JSON.stringify({...entry,side:'below'}));
+  body.x=[[day,2]];
+  await run();
+  assert.match(notices[1].body,/split/);
+  assert.equal(JSON.parse(disk.get(key)).finished,true);
 });

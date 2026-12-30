@@ -1,7 +1,7 @@
 // Keeps the app itself on the device so it opens with no connection. Prices are not handled here: see js/store.js.
 // VERSION is a fingerprint of the files below. Run "node tools/stamp.mjs" after changing any of them,
 // or installed copies will stay on the old version.
-const VERSION = '09365c7e6e31';
+const VERSION = '386ddd702034';
 const FILES = [
   'index.html', 'manifest.webmanifest', 'css/app.css', 'fonts/dm-sans.woff2', 'js/pulse.js',
   'js/import.js', 'js/statement.js', 'js/accounts.js', 'js/reports.js', 'js/cash.js', 'js/insights.js', 'js/vault.js', 'js/lock.js', 'js/background.js', 'js/logos.js', 'js/app.js', 'js/theme.js', 'js/store.js', 'js/providers.js', 'js/sync.js', 'js/math.js',
@@ -76,4 +76,41 @@ self.addEventListener('notificationclick',event=>{
   if (event.notification.tag!==JOURNAL) return;
   event.notification.close();
   event.waitUntil(self.clients.openWindow(self.registration.scope+'#screener-rumors'));
+});
+
+const CLOSE=/^pf-close-(main|[0-9a-f-]{36})$/;
+async function checkClose(tag) {
+  if (Notification.permission!=='granted' || self.registration.scope!=='https://azayfman.github.io/portfolio/') return;
+  const cache=await caches.open('pf-close-notices'), url=new URL(tag,self.registration.scope).href;
+  const text=await (await cache.match(url))?.text();
+  if (!text) return;
+  const entry=JSON.parse(text), {symbol,side,price,since}=entry;
+  if (entry.finished || !/^[A-Z0-9][A-Z0-9.-]{0,11}$/.test(symbol) || !['above','below'].includes(side) ||
+      !Number.isFinite(price) || !(price>0) || !Number.isSafeInteger(since) || since<=0) return;
+  const response=await fetch('https://raw.githubusercontent.com/azayfman/portfolio/market-data/s/'+symbol+'.json',
+    {cache:'no-store',credentials:'omit',referrerPolicy:'no-referrer'});
+  if (!response.ok) return;
+  const {p,d,x=[]}=await response.json();
+  if (!Array.isArray(p) || !Array.isArray(d) || !Array.isArray(x) || !d.length ||
+      d.length!==p.length || !d.every(v=>Number.isSafeInteger(v) && v>0)) return;
+  const day=d.reduce((a,b)=>a+b,0)*86400000, close=p.at(-1);
+  if (day<=since || day>Date.now() || day<Date.now()-7*86400000 || !Number.isFinite(close) || close<=0) return;
+  const split=x.some(row=>Number.isSafeInteger(row?.[0]) && row[0]*86400000>since);
+  if (!split && (side==='above'?close<price:close>price)) return;
+  if (await (await cache.match(url))?.text()!==text || !(await self.registration.periodicSync.getTags()).includes(tag)) return;
+  await self.registration.showNotification('Portfolio',{tag,body:split?
+    'A reported split stopped a closing alert. Review the new price basis.':
+    'A published close reached your alert. Open the watchlist to verify the latest price.'});
+  if (await (await cache.match(url))?.text()===text)
+    await cache.put(url,new Response(JSON.stringify({...entry,finished:true,day,close,split})));
+}
+self.addEventListener('periodicsync',event=>{
+  if (CLOSE.test(event.tag)) event.waitUntil(checkClose(event.tag));
+});
+self.addEventListener('notificationclick',event=>{
+  const tag=event.notification.tag;
+  if (!CLOSE.test(tag)) return;
+  event.notification.close();
+  const id=tag.slice('pf-close-'.length);
+  event.waitUntil(self.clients.openWindow(self.registration.scope+(id==='main'?'':'?portfolio='+id)));
 });

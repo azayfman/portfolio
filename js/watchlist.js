@@ -1,3 +1,4 @@
+import {closingAlert} from './background.js';
 // The Watchlist screen: search, groups, order, and notes about targets that were reached.
 import {basket} from './reports.js';
 import {dateName, ICONS, el, app, sync, wake, button, chips, icon, searchBox, store, toast, own} from './core.js';
@@ -14,7 +15,7 @@ const LONG = 8; // a shorter list needs no search box
 let editing = false;
 const search = searchBox('Search your list', () => app.render()), text = () => search.firstChild.value.trim().toLowerCase();
 
-import {accountKey} from './accounts.js';
+import {account,accountKey} from './accounts.js';
 const ALERTS = accountKey('pf:alerts');
 function alertHistory() {
   try {
@@ -85,7 +86,7 @@ function alertSheet() {
   calculate();
   redraw();
   openSheet('Price alerts', [el('p', {class: 'fine'}, 'The app checks available quotes while open. Delayed data and gaps can miss a crossing.'),
-    store.state.hidden ? el('p', {}, 'Show amounts in Portfolio to set percentage targets.') : items.length ? form : el('p', {}, 'Waiting for prices.'), log],
+    store.state.hidden ? el('p', {}, 'Show amounts in Portfolio to set percentage targets.') : items.length ? form : el('p', {}, 'Waiting for prices.'), closingAlert(items,account,store.state.hidden), log].filter(Boolean),
     {redraw: () => { if (shown !== store.quotes[pick.value]) calculate(); redraw(); }});
 }
 
