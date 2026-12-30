@@ -15,11 +15,11 @@ const LONG = 8; // a shorter list needs no search box
 let editing = false;
 const search = searchBox('Search your list', () => app.render()), text = () => search.firstChild.value.trim().toLowerCase();
 
-import {account,accountKey} from './accounts.js';
-const ALERTS = accountKey('pf:alerts');
+import {account,disk} from './accounts.js';
+const ALERTS = 'pf:alerts';
 function alertHistory() {
   try {
-    return JSON.parse(localStorage.getItem(ALERTS) || '[]').filter(h =>
+    return JSON.parse(disk.getItem(ALERTS) || '[]').filter(h =>
       typeof h?.id === 'string' && Number.isFinite(h.at) && Number.isFinite(h.price) && Number.isFinite(h.target)).slice(0, 100);
   } catch { return []; }
 }
@@ -27,7 +27,7 @@ function alertHistory() {
 function recordAlerts(id, hits) {
   try {
     const rows = [...hits.map(({side, price, target, at}) => ({id, side, price, target, at})), ...alertHistory()];
-    localStorage.setItem(ALERTS, JSON.stringify(rows.slice(0, 100)));
+    disk.setItem(ALERTS, JSON.stringify(rows.slice(0, 100)));
     return true;
   } catch { return false; }
 }
@@ -80,7 +80,7 @@ function alertSheet() {
         own(price(h.price)), ' · Target ', own(price(h.target)), el('br'), el('small', {}, new Date(h.at).toLocaleString()))),
       rows.length ? button('Clear history', () => {
         if (!confirm('Clear alert history on this device? Active targets stay in place.')) return;
-        try { localStorage.removeItem(ALERTS); redraw(); } catch { toast('Could not clear history'); }
+        try { disk.removeItem(ALERTS); redraw(); } catch { toast('Could not clear history'); }
       }, 'secondary') : el('p', {class: 'fine'}, 'No alerts recorded yet.'));
   }
   calculate();

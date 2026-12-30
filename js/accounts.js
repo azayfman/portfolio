@@ -11,6 +11,7 @@ const selected = new URLSearchParams(location.search).get('portfolio');
 export const account = accounts().find(a => a.id === selected);
 export const accountKey = key => account ? 'pf:' + account.id + ':' + key.slice(3) : key;
 export const disk = {
+  removeItem: key => localStorage.removeItem(accountKey(key)),
   getItem: key => localStorage.getItem(accountKey(key)),
   setItem: (key, value) => localStorage.setItem(accountKey(key), value)
 };

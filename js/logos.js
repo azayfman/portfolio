@@ -1,12 +1,12 @@
 // Private device icons. Store only small raster pixels, never request tickers from a logo service.
-import {accountKey} from './accounts.js';
+import {disk} from './accounts.js';
 import {app,button,el} from './core.js';
 
 const size=48;
-const key=id=>accountKey('pf:logo:'+id);
+const key=id=>'pf:logo:'+id;
 export function logo(id) {
   try {
-    const data=localStorage.getItem(key(id));
+    const data=disk.getItem(key(id));
     if (data?.length!==size*size*4/3*4) return null;
     const pixels=Uint8ClampedArray.from(atob(data),c=>c.charCodeAt(0));
     const canvas=el('canvas',{class:'symbol-logo',width:size,height:size,'aria-hidden':'true'});
@@ -36,7 +36,7 @@ export function logoEditor(id) {
       const w=bitmap.width*scale,h=bitmap.height*scale;
       ctx.drawImage(bitmap,(size-w)/2,(size-h)/2,w,h);
       const data=ctx.getImageData(0,0,size,size).data;
-      localStorage.setItem(key(id),btoa(String.fromCharCode(...data)));
+      disk.setItem(key(id),btoa(String.fromCharCode(...data)));
       update('Logo saved.');
     } catch {status.textContent='Could not save this image. Check the file and device storage.';}
     finally {bitmap?.close();}
@@ -45,7 +45,7 @@ export function logoEditor(id) {
     const icon=logo(id);
     current.replaceChildren();
     if (icon) current.append(icon,button('Remove logo',()=>{
-      try {localStorage.removeItem(key(id)); update('Logo removed.');}
+      try {disk.removeItem(key(id)); update('Logo removed.');}
       catch {status.textContent='Storage is unavailable.';}
     },'quiet'));
     status.textContent=message;
