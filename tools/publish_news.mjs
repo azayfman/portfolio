@@ -83,7 +83,7 @@ function link(raw) {
   try {
     const u = new URL(raw);
     if (u.protocol === 'http:') u.protocol = 'https:';
-    if (u.protocol !== 'https:') return null;
+    if (u.protocol !== 'https:' || u.username || u.password) return null;
     for (const k of [...u.searchParams.keys()]) if (/^(utm_|at_|feed_item)|^mod$/.test(k)) u.searchParams.delete(k);
     return u.href;
   } catch { return null; }
@@ -155,7 +155,7 @@ async function load([source, kind, url], place) {
   if (place === DIRECT || GENERAL.has(source) || kind === 'video') list = list.filter(n => MATTERS.test(n.t));
   if (place >= COMPANY && place < DIRECT) list = list.filter(n => outletOf(n.s) !== 'other');
   if (place >= EVENTS && place < DIRECT) list = list.filter(n => phase(n.t) !== 'news' && (MATTERS.test(n.t) || /\b(stake|buy|bid|offer|partnership|contract|licensing|product|IPO|cooperation)\b/i.test(n.t)));
-  if (!list.length) throw new Error('no headlines');
+  if (!list.length && place < EVENTS) throw new Error('no headlines');
   return list;
 }
 
@@ -180,14 +180,44 @@ export function eventArchive(previous, items, stocks, now=Date.now()) {
     items:[...rows.values()].sort((a,b)=>b.at-a.at).slice(0,6000)};
 }
 
+// Keep feed slot numbers stable. Limit concurrent requests to each host,
+// and avoid repeatedly hitting an endpoint that has already rate limited us.
+export async function collect(sources, fetchFeed=load) {
+  const queues=new Map(), results=[];
+  for (const [i,source] of sources.entries()) {
+    const host=new URL(source[2]).hostname;
+    if (!queues.has(host)) queues.set(host,[]);
+    queues.get(host).push(i);
+  }
+  await Promise.all([...queues.values()].map(async queue=>{
+    let limited=false;
+    async function next(){
+      while(queue.length) {
+        const i=queue.shift();
+        try {
+          if (limited) throw Error('Rate limited');
+          const value=await fetchFeed(sources[i],i);
+          results[i]={status:'fulfilled',value};
+        } catch(reason) {
+          if (reason.message==='HTTP 429') limited=true;
+          results[i]={status:'rejected',reason};
+        }
+      }
+    }
+    await Promise.all([next(),next()]);
+  }));
+  return results;
+}
+
 async function main(output, previousFile, scanFile, archiveFile, archiveOutput) {
   const prior = previousFile && existsSync(previousFile) ? JSON.parse(readFileSync(previousFile, 'utf8')) : {};
   const previous = prior.items ?? [];
-  const results = await Promise.allSettled(SOURCES.map(load));
+  const results = await collect(SOURCES);
   results.forEach((r, i) => console.log(`${SOURCES[i][0]} (${SOURCES[i][1]}): ${r.status === 'fulfilled' ? r.value.length : 'FAILED ' + r.reason.message}`));
   const failedFeeds = results.filter(r => r.status === 'rejected').length;
   if (failedFeeds === results.length) throw new Error('Every feed failed. Keeping the prior publication.');
-  const items = merge(results.map(r => r.status === 'fulfilled' ? r.value : null), previous);
+  const failures=results.flatMap((r,i)=>r.status==='rejected' ? [SOURCES[i][0]] : []);
+  const items = merge(results.map(r => r.status === 'fulfilled' && r.value.length ? r.value : null), previous);
   if (!items.length) throw new Error('Nothing to publish');
   const sources = [...new Set(items.map(n => SOURCES[n.from][0]))];
   let journal = prior.journal ?? [], stocks=[];
@@ -204,7 +234,7 @@ async function main(output, previousFile, scanFile, archiveFile, archiveOutput) 
     writeFileSync(archiveOutput,JSON.stringify(archive));
     console.log(archive.items.length+' archived event headlines');
   }
-  writeFileSync(output, JSON.stringify({journal, made: new Date().toISOString(), sources, failedFeeds, items}));
+  writeFileSync(output, JSON.stringify({journal, made: new Date().toISOString(), sources, failedFeeds, failures, items}));
   console.log(`${items.length} headlines from ${sources.length} sources`);
 }
 if (import.meta.url === pathToFileURL(process.argv[1]).href) await main(...process.argv.slice(2));

@@ -339,3 +339,18 @@ test('additional financial and technology outlets respect paid filters and wire 
   assert.equal(outletOn({},outletOf('PR Newswire')),false);
   assert.equal(outletOn({techcrunch:false},outletOf('TechCrunch')),false);
 });
+
+import {collect} from '../tools/publish_news.mjs';
+test('collection limits concurrent traffic by host, preserves slot order and isolates rate limits',async()=>{
+  const sources=['a','a','b','a','a'].map(host=>[host,'news','https://'+host+'.example']);
+  let max=0,active=0;
+  const result=await collect(sources,async ([host],i)=>{
+    if(host==='a') max=Math.max(max,++active);
+    await Promise.resolve();
+    if(host==='a') active--;
+    if(i===0) throw Error('HTTP 429');
+    return [i];
+  });
+  assert.equal(max,2);
+  assert.deepEqual(result.map(r=>r.value?.[0]),[undefined,1,2,undefined,undefined]);
+});

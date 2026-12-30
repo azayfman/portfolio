@@ -219,7 +219,7 @@ export function newsView() {
     newsKind !== 'saved' && (news.failed || news.personalFailed || store.news?.failedFeeds) ? el('p', {class: 'notice'},
       news.failed ? 'Refresh failed. Showing saved headlines. ' : '',
       news.personalFailed ? 'Some company news could not refresh. ' : '',
-      store.news?.failedFeeds ? store.news.failedFeeds + ' feeds unavailable at last collection.' : '') : null,
+      store.news?.failedFeeds ? store.news.failedFeeds + ' feeds unavailable at last collection.' + (store.news.failures?.length ? ' Affected feeds include '+store.news.failures.join(', ')+'. Older headlines may remain.' : '') : '') : null,
     chips('Kind of news', KINDS.filter(([k]) => has(k)), newsKind, k => { store.set({newsKind: k}); shown = 40; scrollTo(0, 0); app.render(); }),
     newsKind === 'saved' ? null : el('label', {class: 'toggle bare'}, el('span', {}, 'Free to read only'), el('input', {type: 'checkbox', checked: free, onchange: e => { store.set({free: e.target.checked}); app.render(); }})),
     ...(newsKind==='archive' ? archived(query) : [events ? el('p', {class: 'fine'}, newsKind === 'rumors' ? 'Unverified reports and speculation flagged by headline wording. Check Updates for announcements or denials.' : 'Announcements, responses and canceled deals flagged by headline wording. Check the source for details.', note ? ' ' + note : '') : null,
