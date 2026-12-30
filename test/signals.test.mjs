@@ -321,3 +321,13 @@ test('open report ordering deflates syndication and cannot treat earlier volume 
   assert.equal(b.open,false);
   assert.ok(readingOrder(a,b)<0);
 });
+
+import {reviewHistory} from '../js/attention.js';
+test('personal review history groups citations, ignores price moves and counts evidence links once',()=>{
+  const original=article('Alpha reportedly weighs takeover');
+  const n={...original,check:{result:'supports',at:now,url:'https://filing.example/doc?utm_source=r#one'}};
+  const c={...article('Alpha in talks with Beta, Reuters reports',now,'BBC'),
+    check:{result:'contradicts',at:now+1,url:'https://filing.example/doc#two'}};
+  assert.deepEqual(reviewHistory([original,n,c,{...n,t:'Alpha announces deal'}]),[
+    {name:'Reuters',n:1,supports:0,contradicts:1,uncertain:0}]);
+});

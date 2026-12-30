@@ -1,3 +1,4 @@
+import {reviewHistory} from './attention.js';
 import {archiveReader,searchArchive} from './archive.js';
 // The News screen.
 import {ICONS, dateName, el, link, app, button, chips, icon, news, online, searchBox, store, toast} from './core.js';
@@ -83,6 +84,16 @@ export function followButton(n, symbol, name) {
 
 // Followed reports are stored as bookmarks. Only show newer reports from
 // selected sources sharing both a company and a topic. No background push.
+function reviewSummary() {
+  const groups=reviewHistory(store.state.saved);
+  if (!groups.length) return null;
+  return el('details',{class:'card',id:'my-source-checks'},el('summary',{},'Your rumor checks by source'),
+    el('div',{class:'stack inside'},
+      el('p',{class:'fine'},'Grouped by the outlet cited in each saved headline when available. Reused evidence links count once per outlet. These are your selected checks, so they cannot measure overall publisher accuracy.'),
+      groups.map(g=>el('div',{class:'reaction'},el('b',{},g.name+' · '+g.n+(g.n===1?' check':' checks')),
+        el('p',{},g.supports+' supporting · '+g.contradicts+' contradicting · '+g.uncertain+' unclear')))));
+}
+
 function alerts() {
   const tracked = store.state.saved.filter(n => typeof n.follow === 'string' && typeof n.followName === 'string' && eventKey(n.t));
   if (!tracked.length) return null;
@@ -202,6 +213,7 @@ export function newsView() {
   const has = k => k === 'archive' || k === 'rumors' || k === 'updates' || k === 'all' || k === 'mine' || k === 'saved' || k === newsKind || store.news?.items?.some(n => n.k === k);
   return [search,
     !query && (newsKind === 'all' || newsKind === 'mine') ? calendar() : null,
+    newsKind === 'saved' ? reviewSummary() : null,
     newsKind === 'saved' || newsKind === 'all' ? alerts() : null,
     newsKind === 'saved' ? el('p', {class: 'fine'}, store.state.saved.length + ' of 100 saved. Search by headline, source or date (YYYY-MM-DD).') : null,
     newsKind !== 'saved' && (news.failed || news.personalFailed || store.news?.failedFeeds) ? el('p', {class: 'notice'},
