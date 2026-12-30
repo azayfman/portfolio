@@ -1,7 +1,9 @@
 // The News screen.
-import {ICONS, dateName, el, app, button, chips, icon, news, online, searchBox, store, toast} from './core.js';
+import {ICONS, dateName, el, link, app, button, chips, icon, news, online, searchBox, store, toast} from './core.js';
 import {KINDS, ago, bundle, headlines, isPaid, officialSource} from './news.js';
-import {citedPublisher, eventKey, labels, phase, wording, WEEK} from './events.js';
+import {openSheet, closeSheet} from './sheet.js';
+import {filingURL} from './daily.js';
+import {checks, validCheck, citedPublisher, eventKey, labels, phase, wording, WEEK} from './events.js';
 import {when} from './math.js';
 import {marketDay} from './market.js';
 
@@ -14,6 +16,8 @@ function grouped(articles) {
 function bookmark(n) {
   const {saved} = store.state;
   const remove = saved.some(s => s.u === n.u);
+  if (remove && saved.find(s => s.u === n.u)?.check &&
+      !confirm('Remove this bookmark and your source check?')) return;
   if (!remove && saved.length >= 100) {
     toast('100 stories saved. Remove a bookmark to make space.');
     return;
@@ -22,11 +26,58 @@ function bookmark(n) {
   app.render();
 }
 
+export function sourcesFor(n, symbol) {
+  if (!symbol || !/^[A-Z0-9.-]{1,12}$/.test(symbol)) return null;
+  const forms = store.facts['stock:'+symbol]?.forms;
+  const report = Array.isArray(forms) && forms.find(row =>
+    filingURL(row) && row[0] === '8-K' && row[1] * 86400000 >= marketDay(n.at));
+  return el('div',{class:'fine'},
+    link('https://www.sec.gov/edgar/browse/?CIK='+encodeURIComponent(symbol), 'Check '+symbol+' filings on EDGAR'),
+    report ? [' · ',link(filingURL(report),'8-K filed '+dateName(report[1]*86400000)),
+      el('p',{},'This filing may concern another event. Check the exhibits.')] : null);
+}
+
+function reviewSource(saved) {
+  const result = el('select',{},Object.entries(checks).map(([value,title]) =>
+    el('option',{value,selected:value === (saved.check?.result ?? 'uncertain')},title)));
+  const source = el('input',{type:'url',required:true,maxlength:2048,placeholder:'https://',autocomplete:'off'});
+  source.value = saved.check?.url ?? '';
+  const issue = el('p',{class:'error',role:'alert'});
+  const save = check => {
+    const list = store.state.saved;
+    if (!list.includes(saved)) { issue.textContent = 'This bookmark changed. Reopen it to review.'; return; }
+    if (!store.set({saved:list.map(s=>s===saved ? {...s,check} : s)})) return;
+    closeSheet();
+    app.render();
+  };
+  openSheet('Check a report', el('form',{onsubmit:e=>{
+    e.preventDefault();
+    const next = {result:result.value,url:source.value.trim(),at:Date.now()};
+    if (!validCheck(next) || new URL(next.url).href === new URL(saved.u).href) {
+      issue.textContent = 'Use an HTTPS link to a different source without a username or password.';
+      return;
+    }
+    save(next);
+  }},link(saved.u,saved.t), sourcesFor(saved,saved.follow),
+    el('p',{class:'fine'},'Review an issuer statement, filing or independent report. Your assessment stays with this bookmark and does not change the public journal or stock score.'),
+    el('label',{},'Evidence link',source),el('label',{},'Your assessment',result),issue,
+    el('button',{class:'primary'},'Save assessment'),
+    saved.check ? button('Clear assessment',()=>save(null),'quiet') : null));
+}
+
+function assessment(saved) {
+  const c = saved?.check;
+  return validCheck(c) ? el('p',{class:'fine'},'Your check · ',checks[c.result],' · ',
+    link(c.url,new URL(c.url).hostname),' · ',dateName(c.at)) : null;
+}
+
 export function followButton(n, symbol, name) {
   const kept = store.state.saved.some(s => s.u === n.u);
   const tagged = {...n, tags: [...new Set([symbol, ...(n.tags ?? [])])], follow: symbol, followName: name};
   const label = eventKey(n.t) ? 'Follow in News' : 'Save report';
-  return button(kept ? 'Remove from saved' : label, () => bookmark(tagged), 'secondary', {'aria-pressed': String(kept)});
+  return el('div',{class:'stack'},sourcesFor(n,symbol),
+    assessment(store.state.saved.find(s => s.u === n.u)),
+    button(kept ? 'Remove from saved' : label, () => bookmark(tagged), 'secondary', {'aria-pressed': String(kept)}));
 }
 
 // Followed reports are stored as bookmarks. Only show newer reports from
@@ -109,10 +160,12 @@ export function timeline(list, context = null) {
 // full adds the save button and the same story from other outlets.
 export function story(n, full = false) {
   if (!full) return el('li', {}, open(n));
-  const {more, ...plain} = n, kept = store.state.saved.some(s => s.u === n.u);
+  const {more, ...plain} = n, saved = store.state.saved.find(s => s.u === n.u), kept = !!saved;
   const save = button(icon(ICONS.keep), () => bookmark(plain), 'keep',
     {'aria-label': kept ? 'Remove from saved' : 'Save this story', 'aria-pressed': String(kept)});
   return el('li', {}, el('div', {class: 'story-row'}, open(n), save),
+    saved && store.state.newsKind === 'saved' ? el('div',{class:'check-source'},assessment(saved),
+      button(saved.check ? 'Edit source check' : 'Check a source',()=>reviewSource(saved),'quiet')) : null,
     more?.length ? el('details', {class: 'more', id: `more-${n.u}`}, el('summary', {}, `Also from ${more.length === 1 ? more[0].s : `${more.length} others`}`), el('ul', {}, more.map(m => story(m)))) : null);
 }
 

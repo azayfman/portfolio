@@ -591,3 +591,4 @@ html:has(.viewer.expanded) { overflow: hidden; }
 .slices.legend { gap: 5px; }
 .chart .measurement { fill: none; stroke: var(--ink); stroke-width: 1.6; stroke-dasharray: 5 4; }
 #save-error { position: sticky; top: 4rem; z-index: 1; background: var(--surface); padding: 8px; }
+.check-source { padding: 0 var(--gutter) 8px; overflow-wrap: anywhere; }

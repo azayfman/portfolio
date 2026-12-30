@@ -156,3 +156,14 @@ export function wording(title) {
   const down = /\b(plunge\w*|slumps?|tumbles?|falls?|drops?|downgrades?|misses|cuts? guidance|warns?|losses)\b/i.test(title);
   return up === down ? 'Unclear' : up ? 'Bullish' : 'Bearish';
 }
+
+// Personal source checks stay separate from automated classifications.
+export const checks = {supports:'Supports the report', contradicts:'Contradicts the report', uncertain:'Still unclear'};
+export function validCheck(value) {
+  if (!Object.hasOwn(checks,value?.result) || typeof value.url !== 'string' || value.url.length > 2048 ||
+      !Number.isSafeInteger(value.at) || value.at < 1 || value.at > 8.64e15) return false;
+  try {
+    const link = new URL(value.url);
+    return link.protocol === 'https:' && !!link.hostname && !link.username && !link.password;
+  } catch { return false; }
+}

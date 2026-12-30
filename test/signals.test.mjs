@@ -177,3 +177,17 @@ test('a reported deal attributed to another outlet stays unverified and syndicat
   assert.ok(officialSource({k:'official',u:'https://www.sec.gov/news'}));
   assert.ok(!officialSource({k:'official',u:'https://sec.gov.example.com/news'}));
 });
+
+import {validCheck} from '../js/events.js';
+import {createStore, makeBackup, readBackup} from '../js/store.js';
+test('personal source checks stay on bookmarks, use secure external links and survive backups', () => {
+  const check = {result:'uncertain',url:'https://www.sec.gov/news',at:now};
+  const saved = {...article('Alpha in talks'),check};
+  const state = createStore({getItem:()=>null}).state;
+  const restore = c => readBackup(makeBackup({...state,saved:[{...saved,check:c}]}));
+  assert.deepEqual(restore(check).settings.saved[0],saved);
+  for (const patch of [{result:'confirmed'},{url:'https://someone:pwd@example.org'},{url:'javascript:foo()'},{at:Infinity}]) {
+    assert.ok(!validCheck({...check,...patch}));
+    assert.equal(restore({...check,...patch}),null);
+  }
+});
