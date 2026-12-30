@@ -168,9 +168,10 @@ function allocation(items, cash) {
   const total = values.reduce((s,v) => s + v, cash || 0);
   const deposit = field('Additional cash ($)', 0);
   deposit.lastChild.step = '.01';
+  const saved=held.some(i=>i.targetBps!=null);
   const targets = held.map((i,j) => {
     const weight = 100 * values[j] / total;
-    const label = field(i.symbol + ' · now ' + weight.toFixed(2) + '% · target (%)', Math.floor(weight*100)/100, 0, 100);
+    const label = field(i.symbol + ' · now ' + weight.toFixed(2) + '% · target (%)', saved ? (i.targetBps ?? 0)/100 : Math.floor(weight*100)/100, 0, 100);
     label.lastChild.step = '.01';
     return label;
   });
@@ -188,12 +189,34 @@ function allocation(items, cash) {
           delta ? money(Math.abs(delta)) + ' · ≈ ' + units.toLocaleString('en-US',{maximumFractionDigits:8}) + ' units' : '—'));
       }));
   }
+  const status=el('p',{class:'fine',role:'status'});
+  function save(clear) {
+    const weights=targets.map(t=>Math.round(100*t.lastChild.valueAsNumber));
+    if (!clear && (targets.some(t=>!t.lastChild.validity.valid) || weights.reduce((s,v)=>s+v,0)>10000)) {
+      status.textContent='Check that weights are valid and total at most 100%.';
+      return;
+    }
+    const current=store.state.items;
+    if (current.filter(i=>i.shares>0).some((i,j)=>i.id!==held[j]?.id || i.shares!==held[j].shares) ||
+        current.filter(i=>i.shares>0).length!==held.length) {
+      status.textContent='Holdings changed. Reopen the planner before saving.';
+      return;
+    }
+    const values=new Map(held.map((i,j)=>[i.id,weights[j]]));
+    if (!store.setItems(current.map(i=>({...i,targetBps:clear ? undefined : values.get(i.id)})))) return;
+    status.textContent=clear?'Saved targets cleared.':'Targets saved. The proposal updates each time you open the planner.';
+    app.render();
+    update();
+  }
+  if (saved) update();
   return el('details', {class:'part'}, title, el('div', {class:'stack', oninput:update},
     note('Set targets for current holdings. Any remaining percentage stays in cash. Uses prices when opened, fractional units and no fees or taxes. This preview does not change holdings or place orders.'),
     deposit, el('div', {class:'plan'}, targets), button('Equal weights', () => {
       targets.forEach((t,i) => { t.lastChild.value = (Math.floor(10000/held.length) + Number(i < 10000 % held.length))/100; });
       update();
-    }), button('Preview allocation', update), result));
+    }), button('Preview allocation', update), result,
+    note('Saved targets apply to open positions. New positions start at 0%. Any unused weight stays in cash. Additional cash is temporary.'),
+    button('Save allocation targets',()=>save(false)),button('Clear saved targets',()=>save(true),'quiet'),status));
 }
 
 function simulation(items) {

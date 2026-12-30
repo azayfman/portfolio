@@ -92,8 +92,11 @@ function cleanItems(list, day) {
   const items = new Map();
   for (const i of list) {
     const type = i?.type === 'crypto' ? 'crypto' : 'stock', symbol = cleanSymbol(type, i?.symbol);
-    if (symbol && validActions(i,today()) && validConversions(i,today())) {
+    if (symbol && ['targetBps','benchmarkBps'].every(k=>i[k]===undefined ||
+        (Number.isInteger(i[k]) && i[k]>=0 && i[k]<=10000)) && validActions(i,today()) && validConversions(i,today())) {
       const item = makeItem(type, symbol, words(i.name, 80) || null, {
+        ...(i.targetBps!==undefined && {targetBps:i.targetBps}),
+        ...(i.benchmarkBps!==undefined && {benchmarkBps:i.benchmarkBps}),
         ...(i.conversions && {conversions:i.conversions.map(({d,from,ratio,priorSplits})=>({d,from,ratio,priorSplits}))}),
         ...(i.actions && {actions:i.actions.map(({kind,d,ratio})=>({kind,d,ratio}))}),
         trades: Array.isArray(i.trades) ? cleanTrades(i.trades) : cleanTrades(openAmount(cleanAmount(i.shares), cleanAmount(i.cost), day)),

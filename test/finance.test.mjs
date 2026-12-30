@@ -372,3 +372,10 @@ test('tax scenarios offset opposite-term losses before applying supplied rates',
   assert.equal(gainTax(100,100,30,15).estimate,45);
   assert.equal(gainTax(1,1,NaN,0),null);
 });
+
+test('portfolio weight targets survive backup restore and reject malformed allocations',()=>{
+  const data={app:'portfolio',v:9,items:[{...stock(buy(1,1,10)),targetBps:4050}]};
+  assert.equal(readBackup(JSON.stringify(data)).items[0].targetBps,4050);
+  data.items[0].targetBps=10001;
+  assert.equal(readBackup(JSON.stringify(data)),null);
+});
