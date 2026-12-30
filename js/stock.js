@@ -44,7 +44,11 @@ function chartFor(item, redraw, compare) {
   const points = item.type === 'stock' && prices && store.state.range !== '1D'
     ? withHistory(prices, loadRanges(item.symbol, redraw)) : prices;
   const others = [...new Map([MARKET.stock, ...store.state.items].filter(i => i.id !== item.id && past(i)).map(i => [i.id, i])).values()];
-  const other = others.find(i => i.id === compare.id), level = item.cost ? {name: 'Your average cost', value: item.cost} : null;
+  const comparisons = compare.ids.map(id=>others.find(i=>i.id===id)).filter(Boolean)
+    .map(i=>({name:i.symbol === 'SPY' ? 'S&P 500' : i.symbol, points:past(i)}));
+  const facts = store.facts[item.id];
+  const events = [...(facts?.reports ?? []).map(d=>[d,'Earnings']), ...(facts?.dividends ?? []).map(([d])=>[d,'Ex-dividend'])].sort((a,b)=>a[0]-b[0]);
+  const level = item.cost ? {name: 'Your average cost', value: item.cost} : null;
   const box = rangedChart(['1D'], range => {
     if (range === '1D') {
       const d = daily.get(item.id);
@@ -58,14 +62,22 @@ function chartFor(item, redraw, compare) {
     if (!points) return el('p', {class: 'fine gap'}, sync.problems[item.id] === 'unknown' ? '' : chartGap([item]));
     const older = item.type === 'crypto' && (range === '5Y' || range === 'All') && !store.history[item.id]?.long;
     if (older) loadLong(item, redraw);
-    return [priceLine(points, range, {format, short: rough, label, trades: store.state.hidden === 'all' ? [] : item.trades, splits: store.facts[item.id]?.splits, level: store.state.hidden ? null : level, other: other && {name: other === MARKET.stock || other.symbol === 'SPY' ? 'S&P 500' : other.symbol, points: past(other)}, onIdle: redraw}),
+    return [priceLine(points, range, {format, short: rough, label, trades: store.state.hidden === 'all' ? [] : item.trades, splits: store.facts[item.id]?.splits, level: store.state.hidden ? null : level, comparisons, events, onIdle: redraw}),
       older && failedLong.has(item.id) ? button('Retry older prices', () => { failedLong.delete(item.id); redraw(); }, 'quiet')
         : older ? el('p', {class: 'fine'}, online() ? 'Loading older prices.' : 'Older prices need a connection.') : null];
   }, redraw);
   if (points && others.length && store.state.range !== '1D') {
-    const pick = el('select', {id: 'versus', onchange: () => { compare.id = pick.value; redraw(true); }}, el('option', {value: ''}, 'Nothing'),
-      others.map(i => el('option', {value: i.id, selected: i.id === compare.id}, i.symbol === 'SPY' ? 'S&P 500 (SPY)' : i.symbol)));
-    box.append(el('div', {class: 'line compare'}, el('label', {for: 'versus'}, 'Compare with'), pick));
+    for (let at = 0; at < Math.min(3, others.length, compare.ids.length+1); at++) {
+      const id = at ? 'versus-'+at : 'versus';
+      const pick = el('select', {id, onchange: () => {
+        compare.ids[at] = pick.value;
+        compare.ids = compare.ids.filter(Boolean);
+        redraw(true);
+      }}, el('option', {value: ''}, 'Nothing'),
+        others.filter(i=>!compare.ids.includes(i.id) || compare.ids[at]===i.id)
+          .map(i => el('option', {value:i.id,selected:i.id===compare.ids[at]}, i.symbol === 'SPY' ? 'S&P 500 (SPY)' : i.symbol)));
+      box.append(el('div',{class:'line compare'},el('label',{for:id},at ? 'Comparison '+(at+1) : 'Compare with'),pick));
+    }
   }
   return box;
 }
@@ -240,7 +252,7 @@ function tidySection(item, redraw) {
 
 export function openItem(id, side = 0, back = null) {
   drawCharts();
-  const compare = {id: ''}; // comparisons belong to this opening of this stock
+  const compare = {ids: []}; // comparisons belong to this opening of this stock
   const first = store.find(id), crypto = first.type === 'crypto', about = el('div'), f = store.facts[id];
   const undoArea = el('div'), extras = el('div'), top = el('div'), chart = el('div', {class: 'past'}), mine = el('div'), numbers = el('section', {class: 'part'}), view = el('div');
   let shown = null, trades = null, lastNews, hidden = store.state.hidden;
@@ -255,7 +267,7 @@ export function openItem(id, side = 0, back = null) {
   }
   function draw() {
     const item = store.find(id);
-    if (!item || chart.querySelector('[data-busy]') || document.activeElement === $('versus') && chart.contains($('versus'))) return;
+    if (!item || chart.querySelector('[data-busy]') || chart.querySelector('.compare select:focus, .chart-dates input:focus')) return;
     if (!hidden && !extras.childElementCount) extras.append(tidySection(item, draw));
     if (hidden) extras.replaceChildren();
     if (lastNews !== store.news) {

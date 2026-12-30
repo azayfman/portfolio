@@ -566,3 +566,11 @@ html:has(.viewer.expanded) { overflow: hidden; }
 .heat-cell b { color:var(--ink); }
 .bulk-items { max-height:38vh;overflow:auto;overscroll-behavior:contain; }
 .watch-tools { flex-wrap:wrap;gap:4px; }
+.compare select[id^="versus-"] { width:auto;max-width:60%;min-height:44px;background:var(--sunk);color:var(--accent);margin:0; }
+.chart .beside.comparison-1 { stroke:#4093ea;stroke-dasharray:5 2; }
+.chart .beside.comparison-2 { stroke:#bb72d9;stroke-dasharray:2 2; }
+.versus.comparison-1 { border-bottom:2px dashed #4093ea; }
+.versus.comparison-2 { border-bottom:2px dotted #bb72d9; }
+.chart-event { position:absolute;bottom:0;transform:translateX(-50%);font:600 .65rem/16px system-ui;background:var(--sunk);color:var(--ink);width:16px;border-radius:50%;text-align:center;pointer-events:none; }
+.event-dates { max-height:140px;overflow:auto; }
+.readout .versus { display:inline-block;max-width:100%; }

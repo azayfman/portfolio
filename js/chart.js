@@ -123,6 +123,7 @@ export function lineChart(points, options) {
       choice('volume', 'Vol', 'Trading volume');
       choice('vwap', 'VWAP', 'Volume-weighted average price');
     }
+    if (options.events?.length) choice('events', 'Events', 'Earnings and dividend dates');
     choice('averages', 'MA', 'Moving averages (20 and 50)');
     choice('bands', 'Bands', 'Bollinger Bands (20, 2)');
     choice('log', 'Log', 'Logarithmic price scale');
@@ -249,12 +250,17 @@ export function lineChart(points, options) {
     }
     const relative = type === 'line' && state.relative && visible[0]?.[1] > 0;
     const short = relative ? value => (options.formatPercent ?? percent)(value - visible[0][1], visible[0][1]) : options.short;
-    if (type === 'line' && options.other && !alongside(shown, options.other.points)) notes.push('Comparison unavailable for this window.');
+    const comparisons = type !== 'line' ? [] : (options.comparisons ?? (options.other ? [options.other] : []))
+      .map(({name,points},index)=>({name,index,values:alongside(shown,points)}));
+    for (const c of comparisons) {
+      if (!c.values) notes.push(c.name + ' unavailable for this window.');
+      else if (c.values.at(-1)[0] < shown.at(-1)[0]) notes.push(c.name+' ends '+day(c.values.at(-1)[0],true)+'.');
+    }
     if (state.size !== null) notes.push('Custom window · Fit resets the range.');
     caption.textContent = notes.filter(Boolean).join(' ');
     caption.hidden = !caption.textContent;
     stage.replaceChildren(visible.length < 2 ? html('p', 'fine gap', bars ? 'No complete price ranges here. Switch to Line or zoom out.' : 'Too few samples. Select a longer range or zoom out.')
-      : drawPlot(visible, {...options, type, short, weighted, study: technical ? studies : null, state}));
+      : drawPlot(visible, {...options, type, short, weighted, comparisons:comparisons.filter(c=>c.values), study: technical ? studies : null, state}));
     events.replaceChildren();
     const plot = stage.querySelector('.plot');
     if (plot && type === 'line' && trades.length && state.marks) {
@@ -273,6 +279,20 @@ export function lineChart(points, options) {
         plot.querySelector('svg').append(marker);
       }
       events.append(html('span', '', shown.size ? '▲ Buy date · ▼ Sale date' : 'No trades in this window.'));
+    }
+    if (plot && type === 'line' && state.events && options.events?.length) {
+      const start = visible[0][0], end = visible.at(-1)[0];
+      const dates = options.events.filter(([d])=>d>=start && d<=end);
+      for (const [d,label] of dates) {
+        const marker = html('i','chart-event',label === 'Earnings' ? 'E' : 'D');
+        marker.style.left = 100*(d-start)/(end-start || 1)+'%';
+        marker.title = label+' · '+day(d,true);
+        plot.append(marker);
+      }
+      const summary = html('details','event-dates');
+      summary.append(html('summary','',dates.length+' dates · E earnings · D ex-dividend'));
+      for (const [d,label] of dates.reverse()) summary.append(html('div','',day(d,true)+' · '+label));
+      events.append(summary);
     }
     if (plot && type !== 'changes' && options.splits?.length) {
       const start = visible[0][5] ?? visible[0][0], end = visible.at(-1)[0];
@@ -415,17 +435,17 @@ function drawColumns(points, {type, label, hours, short = price, format, onIdle,
 // other = {name, points} draws a second line. level = {name, value} draws a flat one, such as an average cost.
 function drawPlot(points, options) {
   if (options.type !== 'line') return drawColumns(points, options);
-  const {format, short = format, formatPercent = percent, label, onIdle, other, level, hours = false, cumulative = false} = options;
+  const {format, short = format, formatPercent = percent, label, onIdle, comparisons, level, hours = false, cumulative = false} = options;
   const root = html('div', 'chart'), read = html('p', 'readout'), area = html('div', 'plot'), scale = html('div', 'scale'), ends = html('div', 'ends');
   const first = points[0], last = points.at(-1), values = points.map(p => p[1]), low = points[values.indexOf(Math.min(...values))], high = points[values.indexOf(Math.max(...values))];
-  const beside = other ? alongside(points, other.points) : null, room = (high[1] - low[1]) * .6;
+  const room = (high[1] - low[1]) * .6;
   const flat = level && level.value > low[1] - room && level.value < high[1] + room ? level : null; // left out when it would squash the line
   const {study, state, weighted} = options;
   const data = key => points.map(([t]) => [t, study.get(t)?.[key]]).filter(p => Number.isFinite(p[1]));
   const averages = study && state.averages ? [data('fast'), data('slow')] : [];
   const bands = study && state.bands ? [data('upper'), data('lower')] : [];
   if (bands.length && !state.averages) averages.push(data('fast'));
-  const overlays = [...weighted.map(p=>p[1]),...(beside ?? []).map(p => p[1]), ...(flat ? [flat.value] : []),
+  const overlays = [...weighted.map(p=>p[1]),...comparisons.flatMap(c=>c.values.map(p=>p[1])), ...(flat ? [flat.value] : []),
     ...averages.flat().map(p => p[1]), ...bands.flat().map(p => p[1])];
   const logarithmic = state.log && [...values, ...overlays].every(v => v > 0);
   const {x, y, line} = plot(points, W, H, PAD, overlays, logarithmic);
@@ -442,7 +462,7 @@ function drawPlot(points, options) {
   averages.forEach((values, i) => {
     if (values.length > 1) picture.append(svg('path', {class: i ? 'ma-slow' : 'ma-fast', d: line(values)}));
   });
-  if (beside) picture.append(svg('path', {class: 'beside', d: line(beside)}));
+  for (const c of comparisons) picture.append(svg('path', {class:'beside comparison-'+c.index, d:line(c.values)}));
   picture.append(svg('path', {class: 'line', d: path}));
   const hair = html('i', 'hair'), dot = html('i', 'dot');
   const place = (node, p) => { node.style.left = `${x(p) / W * 100}%`; node.style.top = `${y(p) / H * 100}%`; return node; };
@@ -478,19 +498,25 @@ function drawPlot(points, options) {
       if (values.length > 1) root.append(chart);
     }
   }
-  const versus = move => { const n = html('span', 'versus', `${other.name} `); n.append(move); return n; };
+
   function show(at, active) {
     const p = points[at], gain = v => { const moved = v - first[1]; return html('span', tone(moved), formatPercent(moved, first[1])); };
     hair.style.left = `${x(p) / W * 100}%`;
     place(dot, p);
     hair.hidden = !active;
-    const b = beside?.filter(q => q[0] <= p[0]).at(-1);
+    const labels = comparisons.map(c => {
+      const b = c.values.findLast(q=>q[0]<=p[0]);
+      const tag = html('span','versus comparison-'+c.index,c.name+' ');
+      if (b && p[0]-b[0] <= 5*DAY) tag.append(gain(b[1]));
+      else tag.append('—');
+      return tag;
+    });
     if (options.invested) {
       read.replaceChildren(`Invested on ${name(p[0], true)}: `, html('span', '', format(p[1])));
     } else if (cumulative) {
       // A dollar gain may start at zero or be negative. A percentage of it is meaningless.
       read.replaceChildren(`Gain on ${name(p[0], true)}: `, html('span', tone(p[1]), format(p[1])));
-    } else read.replaceChildren(active ? `${name(p[0], true)}: ${format(p[1])} ` : `Since ${name(first[0], true)}: `, gain(p[1]), ...(b ? [versus(gain(b[1]))] : []));
+    } else read.replaceChildren(active ? `${name(p[0], true)}: ${format(p[1])} ` : `Since ${name(first[0], true)}: `, gain(p[1]), ...labels);
     if (study) {
       const row = study.get(p[0]);
       const number = v => Number.isFinite(v) ? v.toFixed(2) : '–';
