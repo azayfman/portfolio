@@ -282,3 +282,17 @@ test('snapshot quota failures retry, then skip same-day archive reads and preser
   assert.equal(disk.data['pf:archives'],copy);
   assert.match(copy,/one/);
 });
+
+import {runInNewContext} from 'node:vm';
+import {readFileSync} from 'node:fs';
+test('first paint reads only the selected registered portfolio theme',()=>{
+  const script=readFileSync(new URL('../js/theme.js',import.meta.url),'utf8');
+  const id='12345678-abcd-4321-1234-123456789012';
+  const disk=memory({'pf:accounts':JSON.stringify([{id,name:'Second'}]),
+    'pf:state':'{"theme":"light"}',['pf:'+id+':state']:'{"theme":"dark"}'});
+  for(const [search,expected] of [['','light'],['?portfolio='+id,'dark'],['?portfolio=other','light']]){
+    const document={documentElement:{dataset:{}}};
+    runInNewContext(script,{URLSearchParams,location:{search},localStorage:disk,document});
+    assert.equal(document.documentElement.dataset.theme,expected);
+  }
+});
