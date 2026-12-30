@@ -5,7 +5,7 @@ on:
   workflow_dispatch:
   push:
     branches: [main]
-    paths: [.github/workflows/news.yml, tools/publish_news.mjs, tools/rumor_trials.mjs, js/events.js, js/news.js, js/providers.js, js/bars.js]
+    paths: [.github/workflows/news.yml, tools/publish_news.mjs, tools/rumor_trials.mjs, js/events.js, js/journal.js, js/news.js, js/providers.js, js/bars.js]
 permissions:
   contents: write
 concurrency:

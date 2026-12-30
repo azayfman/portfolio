@@ -1,6 +1,7 @@
+import {observations} from './journal.js';
 // One daily file for the entire market. The cache is separate from portfolios
 // and the versioned app shell, so upgrading the app keeps the last good scan.
-import {app, button, chips, dateName, el, news, online, searchBox, soon, store, toast, wake} from './core.js';
+import {app, link, button, chips, dateName, el, news, online, searchBox, soon, store, toast, wake} from './core.js';
 import {dailyURL} from './daily.js';
 import {closeOf, lastClosed} from './market.js';
 import {getJSON} from './providers.js';
@@ -308,7 +309,7 @@ function about(r) {
     later ? el('span', {class: 'follow-up'}, eventBadge(phase(update.t)), 'Possible follow-up · ', update.t) : null);
 }
 function journal() {
-  const rows = (store.news?.journal ?? []).filter(r => outletOn(store.state.outlets, outletOf(r.source)));
+  const rows = observations(store.news?.journal,Date.now()).filter(r => outletOn(store.state.outlets, outletOf(r.source)));
   const closed = rows.filter(r => Number.isFinite(r.move) && Number.isFinite(r.spy));
   const counts = type => rows.filter(r => r.done === type).length;
   const mean = (list,key) => list.reduce((s,row)=>s+row[key],0)/list.length;
@@ -321,6 +322,12 @@ function journal() {
     el('b', {}, label, ' · ', list.length, ' completed'),
     el('p', {}, 'Mean ', gain(mean(list,'move')), ' vs SPY ', gain(mean(list,'spy'))),
     el('p', {class:'fine'}, list.filter(r=>r.move>r.spy).length, ' beat SPY · ',list.filter(r=>r.move>0).length,' positive'));
+  function evidence(label,n,seen) {
+    if (!n) return null;
+    if (!outletOn(store.state.outlets,outletOf(n.s))) return el('p',{class:'fine'},'A linked source is disabled in Settings.');
+    return el('div',{},el('small',{},label+' · '+n.s+' · '+when(n.at)),el('p',{},link(n.u,n.t)),
+      el('small',{},'First seen '+when(seen)));
+  }
   const reasons = {announcement:'Announcement',denial:'Denial',ended:'Talks off',timeout:'Five sessions',missing:'Missing prices',skipped:'Response before entry'};
   return el('details', {class:'card'},el('summary', {}, 'Rumor outcomes · 90 days'),
     el('div', {class:'stack inside'},
@@ -336,6 +343,7 @@ function journal() {
         rows.slice(-50).reverse().map(r=>el('div',{class:'reaction'},
           el('b',{}, r.symbol, ' · ',r.topic),
           el('p',{class:'fine'},r.source, ' · Detected ',when(r.seen),' · ',reasons[r.done] ?? 'Pending'),
+          evidence('Report',r.first,r.seen), evidence('Possible follow-up',r.response,r.update),
           Number.isFinite(r.move) ? el('p',{},dateName(r.entry),' – ',dateName(r.exit),' · ',gain(r.move),' vs SPY ',gain(r.spy)) : null))) : null));
 }
 

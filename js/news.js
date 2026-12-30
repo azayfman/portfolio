@@ -1,3 +1,4 @@
+import {observations} from './journal.js';
 // Headlines. Most news sites do not let another web page read their feeds, so tools/publish_news.mjs gathers them on
 // GitHub every half hour. With a Finnhub key, the phone also asks for news about the stocks on the list. That request goes
 // straight from the phone, so the list itself is never published.
@@ -34,12 +35,7 @@ export function createNews({store, url, onChange, now = Date.now}) {
       const made = Date.parse(feed.made);
       if (!Number.isFinite(made) || made > now() + 300_000 || made < (old.made ?? 0) ||
           !list.length || list.length !== feed.items.length || list.some(n => n.at > made + 300_000)) throw new Error('Invalid or older news');
-      const journal = Array.isArray(feed.journal) ? feed.journal.filter(r =>
-        typeof r?.symbol === 'string' && typeof r.topic === 'string' && typeof r.source === 'string' &&
-        Number.isFinite(r.seen) && r.seen > 0 && r.seen <= made &&
-        (!r.done || ['skipped','missing'].includes(r.done) ||
-          (['announcement','denial','ended','timeout'].includes(r.done) && [r.entry,r.exit,r.move,r.spy].every(Number.isFinite) &&
-            r.entry > r.seen && r.exit > r.entry && r.exit <= made))).slice(-3000) : [];
+      const journal = observations(feed.journal,made);
       next = {...old, journal, items: list, sources: Array.isArray(feed.sources) ? feed.sources.length : 0,
         failedFeeds: Number.isInteger(feed.failedFeeds) ? feed.failedFeeds : 0, made};
       news.failed = false;

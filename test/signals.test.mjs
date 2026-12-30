@@ -205,3 +205,23 @@ test('event matching recognizes named counterparties, separates supply purchases
   assert.deepEqual([...index({t:'JD Vance comments on Apollo 11 mission'})],[]);
   assert.deepEqual([...index({t:'JD.com reportedly acquires listed firm'})],['JD']);
 });
+
+import {observations, citation} from '../js/journal.js';
+test('paper observations link the initial report and first possible response with distinct detection times',()=>{
+  const first=article('Alpha in talks with Beta',now-3000);
+  const update=article('Alpha denies talks with Beta',now-1000,'Bloomberg');
+  const scan={stocks:[{name:'Alpha Inc',symbol:'ABC'}],days:[]};
+  const prior=[{symbol:'ABC',topic:'Deal',source:first.s,reported:first.at,seen:now-2000}];
+  const rows=trials(prior,[first,update],scan,now);
+  assert.equal(rows.length,1);
+  assert.equal(rows[0].topic,'Deal · Beta');
+  const r=observations(rows,now)[0];
+  assert.equal(r.first.u,first.u);
+  assert.equal(r.seen,now-2000);
+  assert.equal(r.response.s,'Bloomberg');
+  assert.equal(r.update,now);
+  assert.equal(citation({...first,u:'javascript:void(0)'},now),null);
+  assert.equal(citation({...first,u:'https://a:secret@example.com'},now),null);
+  assert.equal(citation(first,now-4000),null);
+  assert.equal(observations([{...r,done:'timeout',entry:now-500,exit:now,move:-2,spy:0}],now).length,0);
+});
