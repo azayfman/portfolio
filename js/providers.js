@@ -113,14 +113,14 @@ export async function getLong(item, {signal} = {}) {
 
 export const intervals = {stock:[1,5,15,30],crypto:[5,15,60]};
 // Stock candles use the most recent New York trading date. Crypto uses a rolling day.
-export async function getToday(item, {chartKey, signal, minutes=15} = {}) {
+export async function getToday(item, {chartKey, signal, minutes=15, extended=false} = {}) {
   if (!intervals[item.type]?.includes(minutes)) throw new QuoteError('unknown');
   if (item.type === 'crypto') {
     const rows = await getJSON(`https://api.exchange.coinbase.com/products/${encodeURIComponent(item.symbol)}-USD/candles?granularity=${minutes*60}`, signal);
     return tidy(rows.map(r => candle(r[0] * 1000, num(r[4]), num(r[3]), num(r[2]), num(r[1]), num(r[5])))).filter(p => p[0] > Date.now() - DAY);
   }
   if (!chartKey) throw new QuoteError('key');
-  const r = await getJSON(`https://api.twelvedata.com/time_series?symbol=${encodeURIComponent(item.symbol)}&interval=${minutes}min&outputsize=${Math.ceil(390/minutes)}&timezone=UTC&apikey=${encodeURIComponent(chartKey)}`, signal);
+  const r = await getJSON(`https://api.twelvedata.com/time_series?symbol=${encodeURIComponent(item.symbol)}&interval=${minutes}min&outputsize=${Math.ceil((extended ? 960 : 390)/minutes)}${extended ? '&prepost=true' : ''}&timezone=UTC&apikey=${encodeURIComponent(chartKey)}`, signal);
   if (r.status === 'error') throw new QuoteError({401: 'key', 403: 'denied', 429: 'limit'}[r.code] ?? 'unknown');
   const points = tidy((r.values ?? []).map(v => candle(Date.parse(v.datetime.replace(' ', 'T') + 'Z'), num(v.close), num(v.open), num(v.high), num(v.low), num(v.volume))));
   if (!points.length) throw new QuoteError('unknown');

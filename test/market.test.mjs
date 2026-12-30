@@ -220,3 +220,11 @@ test('intraday intervals request the correct candle count and keep one New York 
   assert.equal(url.searchParams.get('outputsize'),'390');
   await assert.rejects(getToday(stock,{minutes:3}));
 });
+
+test('extended sessions preserve the US evening beyond UTC midnight',async t=>{
+  t.mock.method(globalThis,'fetch',async url=>{
+    assert.equal(new URL(url).searchParams.get('prepost'),'true');
+    return new Response(JSON.stringify({values:['2025-02-06 00:45:00','2025-02-05 09:00:00'].map(datetime=>({datetime,close:11}))}));
+  });
+  assert.equal((await getToday({type:'stock',symbol:'ABC'},{chartKey:'hours',extended:true})).length,2);
+});
