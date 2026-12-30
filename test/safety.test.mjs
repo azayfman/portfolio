@@ -316,3 +316,14 @@ test('Schwab activity verifies explicit fees and net amounts before appending an
     assert.throws(()=>parse(buy+'\n'+bad));
   assert.equal(s.find('stock:ABC'),undefined);
 });
+
+test('imports reject ambiguous predecessor fills and malformed negative sale proceeds',()=>{
+  const s=createStore(memory());
+  const item=s.add('stock','OLDSYM',{shares:10,cost:12,day:Date.UTC(2024,0,1)});
+  assert.ok(s.convert(item,'NEWSYM',Date.UTC(2025,0,5),2));
+  for (const symbol of ['OLDSYM','NEWSYM']) {
+    assert.throws(()=>importTrades(columns+'\n2025-01-02,'+symbol+',stock,buy,1,20,',s.state,{}),/predates/);
+  }
+  assert.throws(()=>importTrades(schwabHeader+'\n01/06/2025,Sell,NEWSYM,Example,2,$40,,($80.000',s.state,{}),/Schwab/);
+  assert.equal(importTrades(columns+'\n2025-01-06,NEWSYM,stock,buy,1,20,',s.state,{}).count,1);
+});

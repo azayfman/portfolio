@@ -48,7 +48,7 @@ function schwabRow(row,index) {
   const drip=action==='Reinvest Shares', buy=action==='Buy'||drip;
   if (!buy && action!=='Sell') fail();
   const negative=amount.startsWith('-') || /^\(.*\)$/.test(amount);
-  const net=dollars(amount.startsWith('(')?amount.slice(1,-1):amount.replace(/^-/,''));
+  const net=dollars(amount.startsWith('(') && amount.endsWith(')')?amount.slice(1,-1):amount.replace(/^-/,''));
   const quantity=units.includes('$')?NaN:dollars(units), unit=dollars(price);
   const expected=quantity*unit+(buy?fee:-fee);
   if (negative!==buy || !(unit>0 && quantity>0 && net>0) || !Number.isFinite(expected) ||
@@ -72,7 +72,7 @@ function brokerRow(row, index) {
   if (!['buy','sell'].includes(type) || !numeric.test(quantity)) fail();
   const negative = /^\(.*\)$/.test(amount) || amount.startsWith('-');
   if ((type === 'buy') !== negative) fail();
-  const net = dollars(amount.startsWith('(') ? amount.slice(1,-1) : amount.replace(/^-/,''));
+  const net = dollars(amount.startsWith('(') && amount.endsWith(')') ? amount.slice(1,-1) : amount.replace(/^-/,''));
   const unit = dollars(price), gross = Number(quantity)*unit;
   const diff = (net-gross)*(negative ? 1 : -1);
   if (!Number.isFinite(diff) || diff < -.005001 || !(unit > 0) || !(net > 0)) fail();
@@ -117,6 +117,10 @@ export function importTrades(text, state, facts) {
         new Date(d).toISOString().slice(0,10) !== date || !(n>0) || !(fee>=0) ||
         (k === 'dividend' ? p !== null || fee !== 0 : p === null || !(p >= 0))) throw Error('Check CSV row ' + (index+2) + '. Nothing imported.');
     const id = type + ':' + symbol;
+    if (type==='stock' && file.items.some(item=>item.conversions?.some(c=>
+        (c.from===symbol && d<c.d) || (item.symbol===symbol && d<c.d)))) {
+      throw Error('Row '+(index+2)+' predates a recorded conversion. Check the predecessor ticker in Activity before adding this trade.');
+    }
     if (!map.has(id)) map.set(id,{symbol,type,trades:[]});
     const item = map.get(id);
     if (item.trades.some(t => t.d === d && t.k === k && t.n === n && t.p === p && (t.fee||0) === fee))
