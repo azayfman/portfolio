@@ -310,3 +310,29 @@ test('foreign transfers carry statement rates, signed USD cents and cannot overr
   t.fx.rate=1;
   assert.equal(readBackup(JSON.stringify(file)),null);
 });
+
+import {validActions, actionFacts} from '../js/corporate.js';
+test('a missing split from a statement adjusts shares only once and prevents use of a pre-split quote', () => {
+  const split={kind:'split',d:day(2),ratio:2};
+  const item={...stock(buy(1,3,100),sell(2,1,60)),actions:[split]};
+  const read = () => readBackup(JSON.stringify({app:'portfolio',v:8,items:[item]}));
+  const restored=read().items[0];
+  assert.equal(restored.cost,50);
+  assert.equal(restored.shares,5);
+  assert.equal(restored.sum.realized,10);
+  assert.equal(spending([restored]).gross,300);
+  assert.equal(position(restored,{at:day(1),price:120}),null);
+  assert.equal(position(restored,quote).value,5*quote.price);
+  assert.equal(activity([restored],{}).filter(t=>t.k==='split' && t.manual).length,1);
+  for (const d of [day(2),day(3)]) {
+    const facts=actionFacts(item,{splits:[[d,2]]});
+    assert.equal(settle(item.trades,facts).shares,5);
+    assert.equal(facts.adjustedFrom!=null,d!==day(2));
+  }
+  const conflict=actionFacts(item,{splits:[[day(2),3]]});
+  assert.equal(conflict.conflicting,true);
+  assert.equal(settle(item.trades,conflict).shares,5);
+  item.actions.push(split);
+  assert.equal(validActions(item,day(5)),false);
+  assert.equal(read(),null);
+});

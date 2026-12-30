@@ -1,3 +1,4 @@
+import {actionFacts} from './corporate.js';
 import {validFX} from './currency.js';
 import {compareLots, splitSince, splitRatio, tradeAmount, validNet, validLotFields} from './lots.js';
 export {splitSince, splitRatio, tradeAmount} from './lots.js';
@@ -135,10 +136,11 @@ export function sameMoney(lists, market) {
 // Calculate the full history before filtering, so a sale still knows the cost of last year's buys.
 export function activity(items, facts) {
   const rows = [];
-  for (const {id, symbol, type, trades} of items) {
+  for (const item of items) {
+    const {id,symbol,type,trades}=item;
     if (!trades.length) continue;
-    const sum = settle(trades, facts[id], t => rows.push({id, symbol, type, ...t}));
-    for (const [d, ratio] of sum.splits) rows.push({id, symbol, type, d, k: 'split', ratio});
+    const sum = settle(trades, actionFacts(item,facts[id]), t => rows.push({id, symbol, type, ...t}));
+    for (const [d, ratio] of sum.splits) rows.push({id, symbol, type, d, k: 'split', ratio,...(item.actions?.some(a=>a.d===d) && {manual:true})});
   }
   return rows.sort((a, b) => b.d - a.d);
 }
@@ -163,7 +165,7 @@ export function activityCSV(rows) {
   const dollars = n => n == null ? '' : n.toFixed(2);
   return [header, ...rows.map(t => [
     t.open ? '' : new Date(t.d).toISOString().slice(0, 10), t.symbol, t.type, t.k === 'split' ? splitLabel(t.ratio) + ' split' : t.open ? 'Opening balance' : t.drip ? 'Reinvested' : KINDS[t.k],
-    t.k === 'dividend' ? '' : t.n, t.p, t.k === 'dividend' && !t.automatic ? t.n : t.net ?? dollars(t.amount), dollars(t.profit), t.k === 'split' ? 'Market data' : t.automatic ? 'Estimated' : t.net ? 'Broker fill' : t.matchDate ? 'Entered (ex-date)' : 'Entered', ...(fees ? [t.fee ?? ''] : []),
+    t.k === 'dividend' ? '' : t.n, t.p, t.k === 'dividend' && !t.automatic ? t.n : t.net ?? dollars(t.amount), dollars(t.profit), t.k === 'split' ? t.manual ? 'Statement split' : 'Market data' : t.automatic ? 'Estimated' : t.net ? 'Broker fill' : t.matchDate ? 'Entered (ex-date)' : 'Entered', ...(fees ? [t.fee ?? ''] : []),
     ...(details ? [t.fx?.code,t.fx?.rate,t.fx?.value,t.fx?.fee,t.lotId ? 'lot_'+t.lotId : '',
       t.lots?.map(a=>'lot_'+a.id+'='+a.n).join('|')] : []),
   ].join(','))].join('\r\n') + '\r\n';

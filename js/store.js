@@ -1,3 +1,4 @@
+import {actionFacts, validActions} from './corporate.js';
 import {validTransfer} from './currency.js';
 import {validOpening, linkedCash} from './cash.js';
 import {validLotReferences} from './lots.js';
@@ -9,7 +10,7 @@ import {cleanTrades, settle, today} from './trades.js';
 // Everything the app remembers, kept on this device.
 // Keys start with "pf:" because every GitHub Pages site under one account shares the same browser storage.
 const STATE = 'pf:state', QUOTES = 'pf:quotes', HISTORY = 'pf:history', COINS = 'pf:coins', NEWS = 'pf:news', FACTS = 'pf:facts', INDEX = 'pf:index', LOG = 'pf:log', SEEN = 'pf:seen';
-export const VERSION = 7;
+export const VERSION = 8;
 
 // What a new install follows. A rule picks it, not a forecast: three broad funds, the ten largest US companies, the largest
 // company in each sector those miss, and the two largest coins. Sizes are from December 21, 2026.
@@ -48,7 +49,12 @@ export function cleanAmount(raw, comma = commaDecimals) {
 const makeItem = (type, symbol, name = null, more = {}) => work({id: idOf(type, symbol), type, symbol, name, trades: [], note: '', group: '', pinned: false, above: null, below: null, trail: null, trailAt: null, targetAt: null, hit: null, ...more});
 // shares, cost and sum always follow from the trades, so nothing else sets them.
 function work(item, facts) {
-  const {shares, cost, ...sum} = settle(item.trades, facts);
+  const adjusted = actionFacts(item,facts);
+  const {shares, cost, ...sum} = settle(item.trades, adjusted);
+  if (adjusted?.adjustedFrom != null) {
+    sum.adjustedFrom = adjusted.adjustedFrom;
+    sum.conflicting = adjusted.conflicting;
+  }
   return {...item, shares, cost, sum};
 }
 // An amount given without a date. Splits and dividends count from the day it was entered.
@@ -81,8 +87,9 @@ function cleanItems(list, day) {
   const items = new Map();
   for (const i of list) {
     const type = i?.type === 'crypto' ? 'crypto' : 'stock', symbol = cleanSymbol(type, i?.symbol);
-    if (symbol) {
+    if (symbol && validActions(i,today())) {
       const item = makeItem(type, symbol, words(i.name, 80) || null, {
+        ...(i.actions && {actions:i.actions.map(({kind,d,ratio})=>({kind,d,ratio}))}),
         trades: Array.isArray(i.trades) ? cleanTrades(i.trades) : cleanTrades(openAmount(cleanAmount(i.shares), cleanAmount(i.cost), day)),
         trail: Number.isFinite(i.trail) && i.trail > 0 && i.trail < 100 && cleanAmount(i.below) ? i.trail : null,
         trailAt: Number.isFinite(i.trailAt) ? i.trailAt : null,

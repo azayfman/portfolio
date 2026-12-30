@@ -1,3 +1,4 @@
+import {actionFacts} from './corporate.js';
 import {reconcileCash} from './cash.js';
 import {candle} from './bars.js';
 import {marketDay} from './market.js';
@@ -46,7 +47,7 @@ function session(item, quote, value) {
 }
 
 export function position(item, quote) {
-  if (!quote) return null;
+  if (!quote || (item.sum?.adjustedFrom != null && (!Number.isFinite(quote.at) || dayOf(item.type,quote.at)<item.sum.adjustedFrom))) return null;
   const value = item.shares * quote.price;
   return {
     value, ...session(item, quote, value),
@@ -121,6 +122,7 @@ export const dayOf = (type, ms) => !Number.isFinite(ms) ? null : type === 'crypt
 // Saved daily closes with the latest price as the final point. Null when there is nothing worth drawing.
 export function series(item, history, quote) {
   let points = history?.points ?? [];
+  if (item.sum?.adjustedFrom != null) points=points.filter(([d])=>d>=item.sum.adjustedFrom);
   if (points.length && Number.isFinite(quote?.at)) {
     const today = dayOf(item.type, quote.at);
     if (today < points.at(-1)[0]) points = points.filter(p => p[0] <= today);
@@ -175,11 +177,13 @@ export function tradeSeries(items, history, quotes, facts, extraDays = []) {
     if (!trades.length) continue;
     if (trades.some(t => t.open)) return null;
     if (trades.some(t => t.k !== 'dividend' && t.p == null)) priced = false;
-    const events = [], sum = settleTrades(trades, facts[id], t => events.push(t));
+    const adjusted=actionFacts(item,facts[id]);
+    const events = [], sum = settleTrades(trades, adjusted, t => events.push(t));
     const q = quotes[id], latest = q && dayOf(item.type, q.at);
     if (sum.short || (sum.shares && (latest == null || latest < events.at(-1).d))) return null;
     const end = sum.shares ? latest : events.at(-1).d;
-    const points = (history[id]?.points ?? []).filter(([d]) => d <= end);
+    if (sum.shares && latest < adjusted?.adjustedFrom) return null;
+    const points = (history[id]?.points ?? []).filter(([d]) => d <= end && !(d < adjusted?.adjustedFrom));
     if (sum.shares) points.push([latest, q.price]);
     for (const [d] of points) if (d >= trades[0].d) days.add(d);
     for (const t of events) {

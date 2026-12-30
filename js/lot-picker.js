@@ -1,3 +1,4 @@
+import {actionFacts} from './corporate.js';
 import {el, dateName, store} from './core.js';
 import {price} from './math.js';
 import {assignLots, compareLots} from './lots.js';
@@ -20,7 +21,7 @@ export function lotPicker(item, original, date) {
     if (!Number.isFinite(day)) return fields.append('Enter the sale date first.');
     const before = item.trades.filter((t,i) => t !== original &&
       (t.d < day || (t.d === day && (!original || i < item.trades.indexOf(original)))));
-    splits = store.facts[item.id]?.splits;
+    splits = actionFacts(item,store.facts[item.id])?.splits;
     const result = compareLots(before, splits?.filter(([d])=>d<=day), 'recorded');
     if (!result?.lots.length) return fields.append('No available lots. Check earlier purchases, sale dates, splits and costs.');
     fields.append(el('p',{class:'fine'},'Use the actual fills from your broker. Quantities use shares on the sale date. Selecting lots switches this symbol from average cost to specific lots, with FIFO for its other sales. No instructions go to your broker.'));
@@ -47,7 +48,7 @@ export function lotPicker(item, original, date) {
       if (original?.lots && !confirm('Clear the lot assignments for this sale? Clearing the last assignment restores average cost for this symbol.')) return null;
       return trades;
     }
-    if (store.facts[item.id]?.splits !== splits) {
+    if (JSON.stringify(actionFacts(item,store.facts[item.id])?.splits) !== JSON.stringify(splits)) {
       draw();
       throw Error('Split information changed. Review the available lots and try again.');
     }

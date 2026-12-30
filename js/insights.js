@@ -1,9 +1,10 @@
+import {actionFacts} from './corporate.js';
 import {currencies, transfer} from './currency.js';
 import {readStatement, statementComparison, statementHeader} from './statement.js';
 import {app, button, dateName, el, own, store} from './core.js';
 import {openSheet} from './sheet.js';
 import {activity, today} from './trades.js';
-import {change, gainSeries, money, percent, totals} from './math.js';
+import {position, change, gainSeries, money, percent, totals} from './math.js';
 import {retirement, benchmarkRisk, longTerm, rebalance, reconcileCash, returns, risk, annualReturn, project, compareLots} from './reports.js';
 
 const day = 86400000;
@@ -86,7 +87,7 @@ function lotReport(items) {
   const output = el('div', {class:'stack'});
   function draw() {
     const item = traded[ticker.selectedIndex];
-    const r = compareLots(item.trades, store.facts[item.id]?.splits, [false,true,'highest','recorded'][method.selectedIndex]);
+    const r = compareLots(item.trades, actionFacts(item,store.facts[item.id])?.splits, [false,true,'highest','recorded'][method.selectedIndex]);
     if (!r) return output.replaceChildren(note('Check trade dates, costs and quantities.'));
     const years = new Map();
     for (const s of r.sales) {
@@ -129,7 +130,7 @@ function lotReport(items) {
 function allocation(items, cash) {
   const held = items.filter(i => i.shares > 0);
   if (!held.length) return null;
-  const prices = held.map(i => store.quotes[i.id]?.price);
+  const prices = held.map(i => position(i,store.quotes[i.id]) ? store.quotes[i.id].price : null);
   const title = el('summary', {}, 'Rebalance holdings');
   if (prices.some(p => !(p > 0))) return el('details', {class:'part'}, title, note('Prices are needed for every holding.'));
   const values = held.map((i,j) => i.shares * prices[j]);
@@ -165,7 +166,7 @@ function allocation(items, cash) {
 }
 
 function simulation(items) {
-  const available = items.filter(i => store.quotes[i.id]);
+  const available = items.filter(i => position(i,store.quotes[i.id]));
   if (!available.length) return null;
   const symbol = el('select', {'aria-label':'Simulated investment'}, available.map(i => el('option',{value:i.id},i.symbol+' · '+i.type)));
   const spend = field('Hypothetical purchase ($)', 1000, .01), move = field('Price change (%)',0,-100,10000);

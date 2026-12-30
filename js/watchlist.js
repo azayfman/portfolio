@@ -92,7 +92,7 @@ function alertSheet() {
 // Compares prices with targets. Each is reported once, and stays on the list until it is cleared.
 export function checkTargets() {
   for (const i of store.state.items) {
-    if (!i.above && !i.below || store.conflict || store.damaged) continue;
+    if (i.sum?.adjustedFrom != null || !i.above && !i.below || store.conflict || store.damaged) continue;
     const q = store.quotes[i.id];
     if (!q) continue;
     // Old saves lack a target date. Start tracking splits at their last known quote.

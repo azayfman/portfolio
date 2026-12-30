@@ -1,3 +1,4 @@
+import {actionFacts} from './corporate.js';
 // Strict interchange format. Reject ambiguous broker columns and mixed
 // date formats. Do not overwrite existing history or infer split factors.
 import {cleanSymbol, makeBackup, readBackup} from './store.js';
@@ -72,6 +73,7 @@ export function importTrades(text, state, facts) {
     let matchDate = !broker;
     if (activity) {
       const [day,symbol,asset,label,units,price,amount,,source,fee] = line;
+      if (source === 'Statement split') throw Error('Use a JSON backup for manual splits so the exact ratio and date are preserved.');
       if ((source === 'Estimated' && label === 'Dividend') || (source === 'Market data' && label.endsWith(' split'))) { ignored++; continue; }
       if (!['Entered','Entered (ex-date)','Broker fill'].includes(source) || !['Bought','Sold','Dividend','Reinvested'].includes(label)) throw Error('Unsupported or undated activity on record '+(index+2)+'. Use a JSON backup for opening balances.');
       const action = {Bought:'buy',Sold:'sell',Dividend:'dividend',Reinvested:'buy'}[label];
@@ -128,7 +130,7 @@ export function importTrades(text, state, facts) {
   }
   if (!touched.size) throw Error('No entered transactions in this export.');
   const result = readBackup(JSON.stringify({...file,items:[...map.values()]}));
-  if (!result || result.items.some(i => touched.has(i.id) && (settle(i.trades,facts[i.id]).short || settle(i.trades,facts[i.id]).lotProblem)))
+  if (!result || result.items.some(i => touched.has(i.id) && (settle(i.trades,actionFacts(i,facts[i.id])).short || settle(i.trades,actionFacts(i,facts[i.id])).lotProblem)))
     throw Error('Invalid amounts, cash balance or sale exceeds recorded shares. Check prices, lots and split coverage.');
   return {...result, count:lines.length-ignored,ignored,broker,payments,reinvested};
 }

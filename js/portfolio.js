@@ -24,6 +24,7 @@ export function keyNotice(items = store.state.items) {
 
 export function rowNote(item, quote) {
   const problem = sync.problems[item.id];
+  if (item.sum?.adjustedFrom != null && !position(item,quote)) return 'Waiting for a post-split price';
   if (problem === 'unknown' && !quote) return 'Symbol not found';
   if (!quote) return problem === 'key' && store.facts[item.id] ? null : 'No price yet'; // the notice above the list covers a missing key
   if (!quote.at) return 'Price time unavailable';
@@ -46,7 +47,7 @@ export function row(item, held = null) {
     el('span', {class: 'who'}, el('b', {}, item.symbol, item.pinned && !held ? el('i', {class: 'pin', role: 'img', 'aria-label': 'Pinned'}, icon(ICONS.pin)) : null), el('small', {}, note ?? under)),
     points ? sparkline(inRange(points, '1M')) : null,
     el('span', {class: 'figures'},
-      quote ? glow(el('b', {}, held ? own(money(p.value)) : price(quote.price)), item.id, quote.price) : el('b', {}, '\u2013'),
+      quote && (!held || p) ? glow(el('b', {}, held ? own(money(p.value)) : price(quote.price)), item.id, quote.price) : el('b', {}, '\u2013'),
       said && el('small', {class: amount === null || amount === undefined ? 'flat' : tone(amount)}, said))));
 }
 
@@ -177,7 +178,7 @@ export function portfolioView() {
   const t = totals(store.state.items, quotes, cash), priced = t.held - t.unpriced, notes = [];
   const hasCost = priced > t.uncosted;
   const pendingSplits = items.filter(i => i.type === 'stock' && looksSplit(store.quotes[i.id], store.history[i.id]?.points)).map(i => i.symbol);
-  const missing = items.filter(i => !store.quotes[i.id]).map(i => i.symbol);
+  const missing = items.filter(i => !position(i,store.quotes[i.id])).map(i => i.symbol);
   const unpriced = hidden === 'all' ? 'unpriced holdings' : missing.length > 3 ? `${missing.length} holdings` : listed(missing);
   if (hasCost && t.uncosted) notes.push('Unrealized gain only includes holdings with a cost.');
   if (t.missingSales) notes.push('Enter missing trade prices or check sale quantities to see realized gain.');
@@ -187,7 +188,7 @@ export function portfolioView() {
     notes.push('Dividend estimates use available ex-dividend dates, before tax. Historical coverage may be incomplete.');
   }
   if (active.some(i => i.sum.short)) notes.push('Some sales exceed the shares on record. Check the trade order, quantities and splits in Activity.');
-  const worth = holdingsSeries(items.filter(i => store.quotes[i.id]), store.history, store.quotes), sp = market('stock') ?? store.history[MARKET.stock.id]?.points;
+  const worth = holdingsSeries(items.filter(i => position(i,store.quotes[i.id])), store.history, store.quotes), sp = market('stock') ?? store.history[MARKET.stock.id]?.points;
   if (chartMode === 'mix' && worth?.flat.length) notes.push(`${listed(worth.flat)} ${worth.flat.length === 1 ? 'has' : 'have'} a shorter price history, so the chart holds the first known price before that.`);
   const ways = items.length > 1 ? chips('Holdings show', [['value', 'By size'], ['today', 'Past day'], ['gain', 'Gain so far']], holdSort, v => { store.set({holdSort: v}); app.render(); }) : null;
   const list = sortHeld(items, quotes, holdSort);
