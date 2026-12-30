@@ -248,3 +248,18 @@ test('cash history groups filled orders and transfers by day without compounding
   assert.equal(reconcileCash(state,day(1),5,day(3)).balance,64.99);
   assert.equal(reconcileCash(state,day(5),0,day(5)).balance,2);
 });
+
+import {accountSeries} from '../js/math.js';
+test('account value pairs closing shares and cash on each date including transfers and full exit', () => {
+  const cashLedger = {start:day(1), opening:100}, flows=[{d:day(3),amount:10}];
+  const item = stock(buy(2,1,20,1),sell(4,1,22,1));
+  const state = {items:[item],flows,cashLedger};
+  const hist = {[item.id]:{points:[[day(2),19],[day(4),22]]}};
+  const facts = {[item.id]:{dividends:[[day(3),2]]}};
+  assert.deepEqual(accountSeries(state,hist,{},facts,day(5)),[
+    [day(1),100],[day(2),98],[day(3),108],[day(4),110],[day(5),110]
+  ]);
+  assert.deepEqual(accountSeries({...state,items:[]},{},{},{},day(4)),[[day(1),100],[day(3),110],[day(4),110]]);
+  assert.equal(accountSeries({...state,cashLedger:null},hist,{},facts,day(5)),null);
+  assert.equal(accountSeries({...state,items:[stock(buy(2,1,20))]},hist,{[item.id]:quote},{},day(10)),null);
+});

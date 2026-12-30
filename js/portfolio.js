@@ -5,10 +5,10 @@ import {quoteHealth} from './market.js';
 import {MARKET} from './store.js';
 import {sparkline, inRange} from './chart.js';
 import {openActivity} from './activity.js';
-import {looksSplit, sameMoney, spending} from './trades.js';
+import {today, looksSplit, sameMoney, spending} from './trades.js';
 import MODEL from './outlook-model.js';
 import {isBondFund} from './outlook.js';
-import {change, dayOf, dayReturn, tradeSeries, gainText, holdingsSeries, isHeld, maskedPercent, money, moved, percent, portfolioQuotes, position, price, rough, allocationMap, slices, sortHeld, tone, totals, when} from './math.js';
+import {accountSeries, change, dayOf, dayReturn, tradeSeries, gainText, holdingsSeries, isHeld, maskedPercent, money, moved, percent, portfolioQuotes, position, price, rough, allocationMap, slices, sortHeld, tone, totals, when} from './math.js';
 
 export function removeSymbol(item) {
   if (item.trades.length && !confirm(`Remove ${item.symbol} and all its activity from your portfolio and watchlist? To keep your history, record a sale instead.`)) return null;
@@ -102,18 +102,22 @@ let chartMode = 'mix', compareMarket = false;
 function portfolioChart(items, active, worth, sp, complete) {
   const history = tradeSeries(active, store.history, store.quotes, store.facts);
   const gains = complete && history?.gains, invested = history?.invested;
-  if (!worth && !invested) return items.length ? el('p', {class: 'fine'}, chartGap(items)) : null;
+  const account = accountSeries(store.state, store.history, store.quotes, store.facts, today());
+  if (!worth && !invested && !account) return items.length ? el('p', {class: 'fine'}, chartGap(items)) : null;
   const modes = [];
+  if (account) modes.push(['account','Account value']);
   if (worth) modes.push(['mix', 'Current mix']);
   if (invested) modes.push(['invested', 'Invested value']);
   if (gains) modes.push(['gain', 'Gain history']);
   const mode = modes.some(([id]) => id === chartMode) ? chartMode : modes[0][0];
-  const points = {mix: worth, gain: gains, invested}[mode];
+  const points = {account, mix: worth, gain: gains, invested}[mode];
   const options = mode === 'gain'
     ? {format: v => own(change(v)), label: 'Cumulative gain including dividends', cumulative: true, level: {name: 'Break even', value: 0}}
+    : mode === 'account' ? {format: v => own(money(v)), label: 'Account value with cash', invested:true, account:true}
     : mode === 'invested' ? {format: v => own(money(v)), label: 'Historical invested value', invested: true}
       : {format: v => own(money(v)), label: 'Past value of your current holdings', other: compareMarket && sp && {name: 'S&P 500', points: sp}};
-  const caption = {gain: 'Cumulative gain from trades and recorded or estimated dividends.',
+  const caption = {account: 'Holdings at available prices plus cash. Includes deposits and withdrawals. Excludes estimated dividends.',
+    gain: 'Cumulative gain from trades and recorded or estimated dividends.',
     invested: 'Market value of the shares held on each date. Buys and sales change this value. Cash is excluded.',
     mix: 'Current holdings at past prices, excluding cash. This is a hypothetical mix.'};
   const trades = mode !== 'mix' && store.state.hidden !== 'all' ? active.flatMap(i => i.trades) : [];
@@ -124,6 +128,7 @@ function portfolioChart(items, active, worth, sp, complete) {
       short: v => own(rough(v)), formatPercent: store.state.hidden === 'all' ? () => maskedPercent : percent}), app.render),
     mode === 'mix' && sp ? el('label', {class: 'toggle compare'}, 'Compare with S&P 500',
       el('input', {type: 'checkbox', checked: compareMarket, onchange: e => { compareMarket = e.target.checked; app.render(); }})) : null,
+    store.state.cashLedger && !account ? el('p', {class:'fine'}, 'Account value needs two or more dates with automatic cash, dated trades and sufficient price history.') : null,
     !invested && active.some(i => i.trades.some(t => t.open)) ? el('p', {class: 'fine'}, 'Add missing purchase dates to unlock invested value history.') : null);
 }
 
@@ -161,7 +166,7 @@ function privacyButton(hidden) {
 export function portfolioView() {
   const items = store.state.items.filter(isHeld), {hidden, holdSort, cash} = store.state;
   const active = store.state.items.filter(i => i.trades.length);
-  if (!active.length && !cash) {
+  if (!active.length && !cash && !store.state.cashLedger) {
     return [el('section', {class: 'empty'}, el('h2', {}, 'No holdings yet'),
       el('p', {}, 'Add something you own, with how much of it you have, to see its value here.'),
       button('Add a holding', () => app.openAdd(), 'primary'), button('Add cash', () => app.openCash(), 'quiet'))];

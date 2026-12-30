@@ -541,7 +541,7 @@ function drawPlot(points, options) {
       return tag;
     });
     if (options.invested) {
-      read.replaceChildren(`Invested on ${name(p[0], true)}: `, html('span', '', format(p[1])));
+      read.replaceChildren((options.account ? 'Account value' : 'Invested') + ` on ${name(p[0], true)}: `, html('span', '', format(p[1])));
     } else if (cumulative) {
       // A dollar gain may start at zero or be negative. A percentage of it is meaningless.
       read.replaceChildren(`Gain on ${name(p[0], true)}: `, html('span', tone(p[1]), format(p[1])));

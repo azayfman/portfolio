@@ -1,3 +1,4 @@
+import {reconcileCash} from './cash.js';
 import {candle} from './bars.js';
 import {marketDay} from './market.js';
 import {tradeAmount, settle as settleTrades} from './trades.js';
@@ -166,9 +167,9 @@ export function gainSeries(items, history, quotes, facts) {
 
 // Build market value and profit in one pass. Missing costs prevent a
 // profit chart but don't prevent valuing dated share counts.
-export function tradeSeries(items, history, quotes, facts) {
+export function tradeSeries(items, history, quotes, facts, extraDays = []) {
   let priced = true;
-  const days = new Set(), positions = [];
+  const days = new Set(extraDays), positions = [];
   for (const item of items) {
     const {trades, id} = item;
     if (!trades.length) continue;
@@ -187,7 +188,7 @@ export function tradeSeries(items, history, quotes, facts) {
     }
     positions.push({events, points, trade: 0, point: 0, shares: 0, cash: 0});
   }
-  const start = Math.min(...positions.map(p => p.events[0].d));
+  const start = Math.min(...positions.map(p => p.events[0].d), ...extraDays);
   const gains = [], invested = [];
   for (const day of [...days].sort((a, b) => a - b)) {
     if (day < start) continue;
@@ -204,7 +205,7 @@ export function tradeSeries(items, history, quotes, facts) {
       if (pos.shares && !pos.point) value = NaN;
       else if (pos.shares) {
         const [at, price] = points[pos.point - 1];
-        if (day - at > 5 * DAY && events[pos.trade - 1]?.d === day) value = NaN;
+        if (day - at > 5 * DAY && (extraDays.length || events[pos.trade - 1]?.d === day)) value = NaN;
         else value += pos.shares * price;
       }
       gain += pos.cash;
@@ -215,6 +216,28 @@ export function tradeSeries(items, history, quotes, facts) {
     } else invested.length = gains.length = 0; // don't draw across a gap
   }
   return invested.length >= 2 ? {invested, gains: priced ? gains : null} : null;
+}
+
+// Cash after actual fills and transfers, paired with shares held on the
+// same date. Include transfer-only and cash-only dates. Never impute prices
+// before the first quote, or across a long gap in a held position.
+export function accountSeries(state, history, quotes, facts, end) {
+  if (!state.cashLedger) return null;
+  const {start, opening} = state.cashLedger;
+  const cash = reconcileCash(state, start, opening, end);
+  if (cash.balance == null || start >= end) return null;
+  const days = [start,end,...cash.history.map(row => row.d)];
+  const data = tradeSeries(state.items, history, quotes, facts, days);
+  if (!data) return null;
+  let balance = opening, at = 0;
+  const points = [];
+  for (const [d,value] of data.invested) {
+    if (d < start || d > end) continue;
+    while (at < cash.history.length && cash.history[at].d <= d) balance = cash.history[at++].balance;
+    if (balance == null) return null;
+    points.push([d,value+balance]);
+  }
+  return points.length >= 2 ? points : null;
 }
 
 // Today's change as a share of the price before. Null when it isn't known, which sorts last either way.
