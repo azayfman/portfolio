@@ -79,6 +79,7 @@ function explainScan() {
       'Momentum — 14-day Wilder RSI between 50 and 70, inclusive.',
     ].map(s => el('li', {}, s))),
     section('Other filters', 'High volume includes down days. Near highs means within 2% below the prior high. A possible rebound needs RSI below 30 during the previous five sessions, now at least 30, with positive one-day and five-day returns.'),
+    section('Annual financials', 'Revenue growth compares fiscal years. Net margin and free cash flow margin divide those annual results by revenue. Only matched USD annual statements ending within 550 days are included. These measures do not affect the price score.'),
     section('Earnings', 'EPS growth compares trailing 12-month earnings per share with a year earlier. It is separate from the score. Missing or dated reports, a nonpositive base, currency differences and splits can prevent a comparison.'),
     section('Risk', 'Daily volatility is the standard deviation of the last 21 daily price changes in percent. Below 1.5% is lower, 1.5% to under 3% is moderate and 3% or more is high. Even a low reading can precede a loss.')));
 }
@@ -199,6 +200,10 @@ function openResult(data, list, index, side = 0) {
     el('dl', {class: 'facts'}, metric('5-session return', gain(r.week)), metric('21-session drawdown', gain(r.drawdown)),
       metric('21-session lead over SPY', (r.excess * 100).toFixed(2) + ' pp'), metric('Average daily turnover', rough(r.turnover)),
       metric('EPS growth, year over year', r.eps ? gain(r.growth / 100) : 'Unavailable'),
+      r.fiscal ? [metric('Annual revenue growth',r.revenueGrowth===null ? 'Unavailable' : gain(r.revenueGrowth)),
+        metric('Net margin',r.netMargin===null ? 'Unavailable' : gain(r.netMargin)),
+        metric('Free cash flow margin',r.cashMargin===null ? 'Unavailable' : gain(r.cashMargin)),
+        metric('Fiscal year ended',dateName(r.fiscal))] : null,
       metric('Possible rebound', r.reversal ? 'Yes' : 'No')),
     el('p', {class: 'fine'}, r.eps ? `Trailing earnings per share through ${dateName(r.eps[0] * DAY)}. ` : '', 'The checks describe historical data and cannot predict returns.')),
   {step, side, redraw: drawNews});
@@ -207,9 +212,9 @@ function openResult(data, list, index, side = 0) {
 const filters = [
   ['', 'All signals'], ['breakout', 'Breakouts'], ['near', 'Near highs'], ['unusual', 'High volume'],
   ['volume', 'Up on volume'], ['reversal', 'Rebounds'], ['trend', 'Uptrends'],
-  ['leading', 'Ahead of SPY'], ['momentum', 'RSI 50–70'], ['growth', 'EPS up 10%+'],
+  ['leading', 'Ahead of SPY'], ['momentum', 'RSI 50–70'], ['growth', 'EPS up 10%+'], ['revenueGrowth','Revenue up 10%+'], ['positiveCash','Positive income & free cash flow'],
 ];
-const sorts = [['score', 'Most checks'], ['month', '21-day gain'], ['week', '5-day gain'], ['turnover', 'Dollar volume'], ['drawdown', 'Smallest drawdown'], ['day', 'Day gain'], ['volume', 'Volume ratio'], ['growth', 'EPS growth'], ['swing', 'Lowest volatility']];
+const sorts = [['score', 'Most checks'], ['month', '21-day gain'], ['week', '5-day gain'], ['turnover', 'Dollar volume'], ['drawdown', 'Smallest drawdown'], ['day', 'Day gain'], ['volume', 'Volume ratio'], ['growth', 'EPS growth'], ['revenueGrowth','Revenue growth'], ['netMargin','Net margin'], ['cashMargin','Free cash flow margin'], ['swing', 'Lowest volatility']];
 const option = ([value, name]) => el('option', {value}, name);
 const select = (label, options) => el('select', {'aria-label': label, onchange: resetPage}, options.map(option));
 const query = searchBox('Search names or tickers, e.g. V, DIS', resetPage);
@@ -363,7 +368,10 @@ function row(data, list, index, watched) {
   const r = list[index];
   const label = r.reversal ? 'Possible rebound' : r.checks.breakout ? 'Breakout' : r.volume >= 1.5 ? 'High volume'
     : r.checks.trend ? 'Uptrend' : r.checks.leading ? 'Ahead of SPY' : r.rsi > 70 ? 'RSI above 70' : 'RSI ' + r.rsi.toFixed(1);
-  const note = order.value === 'growth' || signal.value === 'growth' ? (r.eps ? 'EPS ' + pct(r.growth / 100) : 'No EPS data')
+  const metric = {revenueGrowth:'Revenue', netMargin:'Net margin', cashMargin:'FCF margin'};
+  const field = Object.hasOwn(metric, order.value) ? order.value : signal.value === 'revenueGrowth' ? signal.value : signal.value === 'positiveCash' ? 'cashMargin' : null;
+  const note = field ? (r[field] === null ? 'Unavailable' : metric[field]+' '+pct(r[field]))
+    : order.value === 'growth' || signal.value === 'growth' ? (r.eps ? 'EPS ' + pct(r.growth / 100) : 'No EPS data')
     : order.value === 'volume' || signal.value === 'unusual' ? multiple(r) + ' volume'
     : order.value === 'swing' ? r.swing.toFixed(2) + '% volatility' : label;
   const move = order.value === 'day' ? r.day : order.value === 'week' ? r.week : r.month;

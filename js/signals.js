@@ -10,7 +10,15 @@ const validStock = r => r && typeof r.symbol === 'string' && /^[A-Z]{1,5}(\.[A-Z
   r.rsi <= 100 && r.lowRsi <= 100 &&
   (r.eps === null || (Array.isArray(r.eps) && r.eps.length === 2 && Number.isInteger(r.eps[0]) && Number.isFinite(r.eps[1])));
 
-export function signals(r, benchmark) {
+export function fiscalMetrics(a, last) {
+  const missing = {fiscal:null, revenueGrowth:null, netMargin:null, cashMargin:null};
+  if (!Array.isArray(a) || a.length !== 5 || !Number.isInteger(a[0]) || !Number.isInteger(a[1]) ||
+      !(last-550 <= a[0] && a[0] <= a[1] && a[1] <= last) ||
+      !a.slice(2).every(n=>n === null || Number.isFinite(n))) return missing;
+  return {fiscal:a[0]*DAY, revenueGrowth:a[2], netMargin:a[3], cashMargin:a[4]};
+}
+
+export function signals(r, benchmark, last) {
   const p = r.closes, close = p.at(-1), [fast, mid, slow] = r.averages;
   const month = close / p[0] - 1, day = close / p.at(-2) - 1;
   const checks = {
@@ -30,7 +38,7 @@ export function signals(r, benchmark) {
     peak = Math.max(value, peak);
     drawdown = Math.min(drawdown, value / peak - 1);
   }
-  return {...r, close, month, week, excess, drawdown, day, checks, score, reversal, growth};
+  return {...r, ...fiscalMetrics(r.annual,last), close, month, week, excess, drawdown, day, checks, score, reversal, growth};
 }
 
 export function readScan(data) {
@@ -41,7 +49,7 @@ export function readScan(data) {
       data.days.some(d => d > 100_000_000) || data.stocks.some(r => r.eps && (r.eps[0] > data.days.at(-1) || r.eps[0] < 0))) throw new Error('Invalid screen');
   const benchmark = data.spy.at(-1) / data.spy[0] - 1;
   const days = data.days.map(day => day * DAY);
-  return {days, at: days.at(-1), spy: data.spy, benchmark, stocks: data.stocks.map(r => signals(r, benchmark))};
+  return {days, at: days.at(-1), spy: data.spy, benchmark, stocks: data.stocks.map(r => signals(r, benchmark,data.days.at(-1)))};
 }
 
 export function matches(stocks, {query = '', signal = '', sector = '', sort = 'score', watched = null, minScore = 0, risk = '', liquidity = 0, priceMin = 0, priceMax = Infinity} = {}) {
@@ -56,6 +64,8 @@ export function matches(stocks, {query = '', signal = '', sector = '', sort = 's
       if (!symbols.has(r.symbol.toLowerCase())) return false;
     } else if (q && !r.symbol.toLowerCase().includes(q) && !r.name.toLowerCase().includes(q)) return false;
     if (signal === 'reversal') return r.reversal;
+    if (signal === 'revenueGrowth') return r.revenueGrowth >= .1;
+    if (signal === 'positiveCash') return r.cashMargin > 0 && r.netMargin > 0;
     if (signal === 'growth') return r.growth >= 10;
     if (signal === 'unusual') return r.volume >= 1.5;
     if (signal === 'near') return !r.checks.breakout && r.close >= .98 * r.high;

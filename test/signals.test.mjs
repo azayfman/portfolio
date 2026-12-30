@@ -140,3 +140,14 @@ test('deployed model and audit have matching fingerprints and out-of-sample resu
     assert.ok(h.test.fallSkill>0);
   }
 });
+
+import {fiscalMetrics} from '../js/signals.js';
+test('annual filters require reported, recent comparable results and preserve loss margins',()=>{
+  const row=fiscalMetrics([1000,1040,.15,.05,.1],1200);
+  const loss=fiscalMetrics([1000,1040,null,-.01,.1],1200);
+  assert.equal(fiscalMetrics([1000,1300,.2,.2,.2],1200).fiscal,null);
+  assert.equal(fiscalMetrics([1000,1010,.2,.2,.2],1600).fiscal,null);
+  assert.deepEqual(matches([row,loss],{signal:'positiveCash'}),[row]);
+  assert.deepEqual(matches([row,loss],{signal:'revenueGrowth'}),[row]);
+  assert.deepEqual(matches([loss,row],{sort:'netMargin'}),[row,loss]);
+});

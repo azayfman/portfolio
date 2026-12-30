@@ -135,12 +135,18 @@ def publish_scan(source, output, prices, companies):
     for symbol, closes, highs, volumes in rows:
         if symbol not in companies:
             continue
-        name, sector, home, split, since = companies[symbol]
+        name, sector, home, split, since, annual = companies[symbol]
         if since > days[0]:
             continue
         metrics = indicators(closes, highs, volumes)
         if metrics:
             growth = eps_growth(financials.get(symbol), days[-1], split) if home else None
+            if annual and days[-1]-550 <= annual['end'] <= annual['filed'] <= days[-1]:
+                revenue = annual['total_revenue']
+                margin = lambda key: round(annual[key] / revenue, 6) if key in annual else None
+                metrics['annual'] = [annual['end'], annual['filed'],
+                    round(revenue / annual['prior'] - 1, 6) if annual.get('prior') else None,
+                    margin('net_income'), margin('free_cash_flow')]
             results.append(dict(symbol=symbol.replace('-', '.'), name=name, sector=sector, eps=growth, **metrics))
     assert len(results) > 1000, f'only {len(results)} stocks with complete data'
     feed = {'version': 1, 'days': days[-22:], 'spy': [c for _, c in sessions[-22:]], 'stocks': results}
@@ -313,7 +319,7 @@ def main(source, output, revision):
         if symbol not in FUNDS:
             file.update(report_details(forms.get(symbol, []), statements.get(symbol, {}), since, home))
         if sector and symbol not in FUNDS:
-            companies[symbol] = (name, sector, home, split, since)
+            companies[symbol] = (name, sector, home, split, since, file.get('annual'))
         old = number(newest) - 220
         if home and symbol in issued and issued[symbol][0] and number(issued[symbol][1]) > max(split, old):
             file['m'] = issued[symbol][0]
