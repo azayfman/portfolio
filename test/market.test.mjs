@@ -145,3 +145,14 @@ test('trailing floor rises only on observed quotes, ignores stale and ambiguous 
   store.edit('stock:SPY',next);
   assert.equal(createStore(disk).find('stock:SPY').trail,10);
 });
+
+import {filingURL} from '../js/daily.js';
+test('annual statement needs a matching SEC form and filing URLs only use validated identifiers',()=>{
+  const row=['10-K',20760,320193,'0000320193-26-000026'];
+  const file={d:[20800],p:[100],forms:[row],annual:{end:20722, filed:20760,total_revenue:100}};
+  assert.equal(readDaily(file).facts.annual.total_revenue,100);
+  assert.equal(filingURL(row),'https://www.sec.gov/Archives/edgar/data/320193/000032019326000026/0000320193-26-000026-index.html');
+  assert.equal(filingURL([...row.slice(0,3),'../bad']),null);
+  assert.equal(readDaily({...file,forms:[]}).facts.annual,undefined);
+  assert.equal(readDaily({...file,d:[20730]}).facts.annual,undefined);
+});

@@ -1,10 +1,10 @@
 // The page for one stock or coin, and the page that adds one.
-import {$, ICONS, el, app, button, chartGap, count, icon, dateName, dayName, listed, online, own, past, priceLine, rangedChart, store, sync, backfill, toast, wake} from './core.js';
+import {$, ICONS, el, app, button, chartGap, count, icon, dateName, dayName, link, listed, online, own, past, priceLine, rangedChart, store, sync, backfill, toast, wake} from './core.js';
 import {MARKET, cleanAmount, cleanSymbol, idOf} from './store.js';
 import {closeSheet, field, openSheet} from './sheet.js';
 import {getLong, getToday, listCoins, matchCoins, nextReport, searchOpen, searchStocks} from './providers.js';
 import {KINDS, reinvestment, looksSplit, splitLabel, settle, today, cleanTrades} from './trades.js';
-import {join} from './daily.js';
+import {filingURL, join} from './daily.js';
 import {drawCharts, glow} from './motion.js';
 import {withHistory} from './bars.js';
 import {loadRanges} from './history.js';
@@ -95,6 +95,28 @@ function nextEarnings(item, f, redraw) {
   const guess = f?.reports?.map(d => d + 364 * DAY).filter(d => d >= today()).sort((a, b) => a - b)[0];
   return guess && guess - f.reports[0] < 130 * DAY ? `Around ${dayName(guess + DAY / 2)}, going by last year` : null;
 }
+function financials(f) {
+  const annual = f?.annual;
+  const forms = Array.isArray(f?.forms) ? f.forms.filter(filingURL) : [];
+  if (!annual && !forms.length) return null;
+  const usd = value => !Number.isFinite(value) ? null : Math.abs(value)<1e6 ? money(value)
+    : (value<0?'−':'')+large(Math.abs(value));
+  const revenue = annual?.total_revenue;
+  const margin = value => revenue > 0 && Number.isFinite(value) ? percent(value,revenue).replace(/^\+/,'') : null;
+  return el('details', {class:'part'},el('summary',{},'Financials & SEC filings'),
+    el('div',{class:'inside stack'},
+      annual && Number.isInteger(annual.end) && revenue > 0 ? [
+        el('p',{class:'fine'}, 'Fiscal year ended ',dateName(annual.end*DAY),' · USD · Annual figures may be restated.'),
+        el('dl',{class:'facts'},
+          fact('Revenue',usd(revenue)),fact('Revenue growth',annual.prior>0?percent(revenue-annual.prior,annual.prior):null),
+          fact('Operating margin',margin(annual.operating_income)),fact('Net margin',margin(annual.net_income)),
+          fact('Net income',usd(annual.net_income)),fact('Free cash flow',usd(annual.free_cash_flow)),
+          fact('Total debt',usd(annual.total_debt)),fact('Cash & equivalents',usd(annual.cash_and_cash_equivalents)))
+      ] : null,
+      forms.map(row=>link(filingURL(row), row[0]+' · Filed '+dateName(row[1]*DAY))),
+      el('p',{class:'fine'},'Latest available filings by form. Open the SEC index to check the report and any exhibits.')));
+}
+
 function figures(item, q, points, redraw) {
   const crypto = item.type === 'crypto', f = store.facts[item.id], year = points?.filter(p => p[0] > points.at(-1)[0] - 366 * DAY).map(p => p[1]);
   const paid = (f?.dividends ?? []).filter(([d]) => d > Date.now() - 366 * DAY).reduce((sum, [, n]) => sum + n, 0);
@@ -108,6 +130,7 @@ function figures(item, q, points, redraw) {
     crypto ? null : fact('Next earnings', nextEarnings(item, f, redraw)),
     f?.splits?.length ? fact('Latest split', splitLabel(f.splits.at(-1)[1]) + ' · ' + dateName(f.splits.at(-1)[0])) : null,
     f?.sector ? fact('Sector', f.sector) : null, f?.industry ? fact('Industry', f.industry.replace(/-/g, ', ')) : null),
+  !crypto ? financials(f) : null,
   q ? el('p', {class: 'fine'}, q.closing ? `Closing price from ${dayName(q.at)}` : `Price as of ${when(q.at)}`) : null];
 }
 

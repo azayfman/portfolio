@@ -20,6 +20,15 @@ export function pack(points) {
   return file;
 }
 
+// Build links only from validated identifiers, including when reading an old cache.
+export function filingURL(row) {
+  if (!Array.isArray(row)) return null;
+  const [form,day,cik,accession] = row;
+  if (!['10-K','10-Q','8-K'].includes(form) || !Number.isSafeInteger(day) || day < 0 || day > 100000 ||
+      !Number.isSafeInteger(cik) || cik <= 0 || typeof accession !== 'string' || !/^\d{10}-\d{2}-\d{6}$/.test(accession)) return null;
+  return 'https://www.sec.gov/Archives/edgar/data/'+cik+'/'+accession.replaceAll('-','')+'/'+accession+'-index.html';
+}
+
 export function readDaily(f) {
   const points = unpack(f), last = points.at(-1), [open, high, low] = f.q ?? [];
   if (!last || points.some(([d, price], i) => !Number.isFinite(d) || !(price > 0) || !Number.isFinite(price) || (i && d <= points[i - 1][0]))) {
@@ -30,11 +39,15 @@ export function readDaily(f) {
         (i && day <= list[i - 1][0])) throw new Error('Invalid corporate action');
     return [day * DAY, n];
   });
+  const forms = Array.isArray(f.forms) ? f.forms.filter(r => filingURL(r) && r[1]*DAY <= last[0]).slice(0,3) : [];
+  const annual = f.annual;
+  const verified = annual && Number.isSafeInteger(annual.end) && annual.end>0 && annual.end<=annual.filed &&
+    Object.values(annual).every(Number.isFinite) && forms.some(([form,d]) => form==='10-K' && d===annual.filed);
   const valid = validBar([...last.slice(0, 2), open, high, low]);
   return {
     points,
     quote: {price: last[1], prev: points.at(-2)?.[1] ?? null, open: valid ? open : null, high: valid ? high : null, low: valid ? low : null, at: closeOf(last[0]), closing: true},
-    facts: {name: f.n, sector: f.s ?? null, industry: f.i ?? null, country: f.c ?? null, about: f.a ?? null, splits: days(f.x), dividends: days(f.v), reports: (f.e ?? []).map(d => d * DAY), shares: f.m ?? null, earned: f.r ?? null},
+    facts: {...(forms.length && {forms}), ...(verified && {annual}), name: f.n, sector: f.s ?? null, industry: f.i ?? null, country: f.c ?? null, about: f.a ?? null, splits: days(f.x), dividends: days(f.v), reports: (f.e ?? []).map(d => d * DAY), shares: f.m ?? null, earned: f.r ?? null},
   };
 }
 
@@ -42,7 +55,7 @@ export function createDaily(base) {
   // Files can be cached independently. Don't mark yesterday's data as today's revision.
   const get = async (name, signal, revision) => {
     const data = await getJSON(base + name, signal);
-    if (revision && (data.revision || revision.endsWith('.2')) && data.revision !== revision) {
+    if (revision && (data.revision || /\.[0-9]+$/.test(revision)) && data.revision !== revision) {
       throw new Error('Mismatched market data revisions');
     }
     return data;
