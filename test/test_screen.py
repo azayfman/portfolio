@@ -60,6 +60,14 @@ class ScreenTests(unittest.TestCase):
             finally:
                 duckdb.execute('drop table if exists since')
 
+    def test_separate_ownership_filings(self):
+        from tools.publish_market import report_details
+        rows = [['4', d, 2, str(d), None] for d in range(20, 10, -1)]
+        rows += [['SC 13D/A', 11, 2, 'a', None], ['4', 9, 2, 'b', None]]
+        result = report_details(rows, {}, 10, True)
+        self.assertNotIn('forms', result)
+        self.assertEqual([r[1] for r in result['ownership']], [20, 19, 18, 17, 16, 11])
+
     def test_filings_match_fiscal_year_and_skip_prior_tickers_and_non_usd(self):
         from tools.publish_market import report_details
         forms = [['10-Q', 950, 2, 'a', 910], ['10-K', 850, 2, 'b', 800]]

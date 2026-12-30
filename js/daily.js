@@ -47,7 +47,8 @@ export function pack(points) {
 export function filingURL(row) {
   if (!Array.isArray(row)) return null;
   const [form,day,cik,accession] = row;
-  if (!['10-K','10-Q','8-K'].includes(form) || !Number.isSafeInteger(day) || day < 0 || day > 100000 ||
+  if (!['10-K','10-Q','8-K','4','4/A','SC 13G','SC 13G/A','SC 13D','SC 13D/A',
+      'SCHEDULE 13G','SCHEDULE 13G/A','SCHEDULE 13D','SCHEDULE 13D/A'].includes(form) || !Number.isSafeInteger(day) || day < 0 || day > 100000 ||
       !Number.isSafeInteger(cik) || cik <= 0 || typeof accession !== 'string' || !/^\d{10}-\d{2}-\d{6}$/.test(accession)) return null;
   return 'https://www.sec.gov/Archives/edgar/data/'+cik+'/'+accession.replaceAll('-','')+'/'+accession+'-index.html';
 }
@@ -68,7 +69,9 @@ export function readDaily(f) {
         (i && day <= list[i - 1][0])) throw new Error('Invalid corporate action');
     return [day * DAY, n];
   });
-  const forms = Array.isArray(f.forms) ? f.forms.filter(r => filingURL(r) && r[1]*DAY <= last[0]).slice(0,3) : [];
+  const forms = Array.isArray(f.forms) ? f.forms.filter(r => filingURL(r) && !/^(4|SC)/.test(r[0]) && r[1]*DAY <= last[0]).slice(0,3) : [];
+  const ownership = Array.isArray(f.ownership) ? f.ownership.filter(r=>filingURL(r) &&
+    /^(4|SC)/.test(r[0]) && r[1]*DAY<=last[0]).slice(0,10) : [];
   const annual = f.annual;
   const verified = annual && Number.isSafeInteger(annual.end) && annual.end>0 && annual.end<=annual.filed &&
     Object.values(annual).every(Number.isFinite) && forms.some(([form,d]) => form==='10-K' && d===annual.filed);
@@ -77,7 +80,7 @@ export function readDaily(f) {
   return {
     points,
     quote: {price: last[1], prev: points.at(-2)?.[1] ?? null, open: valid ? open : null, high: valid ? high : null, low: valid ? low : null, at: closeOf(last[0]), closing: true},
-    facts: {...(forms.length && {forms}), ...(verified && {annual}), name: f.n, sector: f.s ?? null, industry: f.i ?? null, country: f.c ?? null, about: f.a ?? null, splits: days(f.x), dividends: days(f.v), reports: (f.e ?? []).map(d => d * DAY), shares: f.m ?? null, earned: f.r ?? null},
+    facts: {...(ownership.length && {ownership}), ...(forms.length && {forms}), ...(verified && {annual}), name: f.n, sector: f.s ?? null, industry: f.i ?? null, country: f.c ?? null, about: f.a ?? null, splits: days(f.x), dividends: days(f.v), reports: (f.e ?? []).map(d => d * DAY), shares: f.m ?? null, earned: f.r ?? null},
   };
 }
 

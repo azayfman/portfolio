@@ -254,3 +254,11 @@ test('daily and intraday charts reject inconsistent listings and handle BRK clas
   meta.currency='USD'; meta.symbol='BRK.A';
   await assert.rejects(getHistory(stock,options),{kind:'unknown'});
 });
+
+test('SEC ownership reports exclude future dates and invalid accessions',()=>{
+  const row=['4',20760,320193,'0000320193-26-000026'];
+  const ownership=[row,['SC 13G/A',20801,...row.slice(2)],['4/A',20760,320193,'bad']];
+  const f=readDaily({d:[20800],p:[100],forms:ownership,ownership}).facts;
+  assert.deepEqual(f.ownership,[row]);
+  assert.equal(f.forms,undefined);
+});

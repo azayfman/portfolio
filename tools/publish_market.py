@@ -204,7 +204,9 @@ def company_reports(source, tickers, newest):
     for symbol, cik, form, filed, period, accession in duckdb.sql(f"""
         select symbol,try_cast(cik as bigint),form_type,filing_date,report_date,accession_number
         from '{source}/stock_sec_filing.parquet' semi join want using(symbol)
-        where filing_date between '{first}' and '{newest}' and form_type in ('10-K','10-Q','8-K')
+        where filing_date between '{first}' and '{newest}' and form_type in (
+          '10-K','10-Q','8-K','4','4/A','SC 13G','SC 13G/A','SC 13D','SC 13D/A',
+          'SCHEDULE 13G','SCHEDULE 13G/A','SCHEDULE 13D','SCHEDULE 13D/A')
         order by symbol,filing_date desc,accession_number desc""").fetchall():
         if not cik or cik != tickers.get(symbol, {}).get('cik_str') or not re.fullmatch(r'\d{10}-\d{2}-\d{6}', accession or ''):
             continue
@@ -223,9 +225,17 @@ def company_reports(source, tickers, newest):
 def report_details(forms, statements, since, home):
     valid = [r for r in forms if r[1] >= since and (not r[4] or r[4] >= since)]
     latest = {}
+    insider, large = [], []
     for form in valid:
-        latest.setdefault(form[0], form[:4])
+        if form[0] in ('10-K','10-Q','8-K'):
+            latest.setdefault(form[0], form[:4])
+        elif form[0] in ('4','4/A'):
+            insider.append(form[:4])
+        elif form[0].startswith(('SC 13','SCHEDULE 13')):
+            large.append(form[:4])
     result = {'forms': list(latest.values())} if latest else {}
+    if insider or large:
+        result['ownership'] = insider[:5] + large[:5]
     if home:
         # Vendor periods can use month-end instead of the issuer's exact fiscal end.
         for form, filed, cik, accession, end in valid:

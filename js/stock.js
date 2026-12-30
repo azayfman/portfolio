@@ -125,7 +125,8 @@ function nextEarnings(item, f, redraw) {
 function financials(f) {
   const annual = f?.annual;
   const forms = Array.isArray(f?.forms) ? f.forms.filter(filingURL) : [];
-  if (!annual && !forms.length) return null;
+  const ownership = Array.isArray(f?.ownership) ? f.ownership.filter(filingURL) : [];
+  if (!annual && !forms.length && !ownership.length) return null;
   const usd = value => !Number.isFinite(value) ? null : Math.abs(value)<1e6 ? money(value)
     : (value<0?'−':'')+large(Math.abs(value));
   const revenue = annual?.total_revenue;
@@ -141,7 +142,10 @@ function financials(f) {
           fact('Total debt',usd(annual.total_debt)),fact('Cash & equivalents',usd(annual.cash_and_cash_equivalents)))
       ] : null,
       forms.map(row=>link(filingURL(row), row[0]+' · Filed '+dateName(row[1]*DAY))),
-      el('p',{class:'fine'},'Latest available filings by form. Open the SEC index to check the report and any exhibits.')));
+      el('p',{class:'fine'},'Latest available filings by form. Open the SEC index to check the report and any exhibits.'),
+      ownership.length ? [el('h3',{},'Insiders & large shareholders'),
+        el('p',{class:'fine'},'Form 4 can include awards, gifts and sales for taxes. Schedules 13D and 13G report major beneficial owners, including some institutions. Coverage is partial. Check amendments and transaction codes.'),
+        ownership.map(row=>link(filingURL(row),row[0]+' · Filed '+dateName(row[1]*DAY)))] : null));
 }
 
 function figures(item, q, points, redraw) {
