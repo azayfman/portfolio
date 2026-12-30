@@ -24,7 +24,7 @@ export function switchTo(id) {
 export function addPortfolio(name) {
   const list = accounts(), id = crypto.randomUUID();
   if (!name || list.some(a => a.name.toLowerCase() === name.toLowerCase()) || name.toLowerCase() === 'main') return false;
-  localStorage.setItem('pf:' + id + ':state', JSON.stringify({v:3,items:[],tab:'portfolio'}));
+  localStorage.setItem('pf:' + id + ':state', JSON.stringify({v:4,items:[],tab:'portfolio'}));
   localStorage.setItem(registry,JSON.stringify([...list,{name,id}]));
   switchTo(id);
   return true;

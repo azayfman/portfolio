@@ -207,3 +207,34 @@ test('UTC crypto gains count new fills, exits and fees without changing the roll
   const result = totals(items,daily);
   assert.deepEqual([result.day,result.dayBase,result.noChange],[57,641,1]);
 });
+
+import {assignLots,compareLots} from '../js/lots.js';
+test('specific lots drive realized and remaining cost through fees, splits, activity and backup',()=>{
+  const first=buy(1,1,100,2), second=buy(2,2,80), sale=sell(4,3,70,3);
+  const trades=assignLots([first,second,sale],sale,[{trade:second,n:3}]);
+  const facts={splits:[[day(3),2],[day(5),.5]]};
+  const result=settle(trades,facts);
+  assert.equal(result.shares,1.5);
+  assert.ok(Math.abs(result.realized-87)<1e-8);
+  assert.ok(Math.abs(result.cost*1.5-142)<1e-8);
+  assert.equal(result.usesLots,true);
+  assert.equal(result.lotProblem,false);
+  assert.equal(first.lotId,undefined);
+  const restored=readBackup(makeBackup({items:[{symbol:'S',type:'stock',trades}]}));
+  assert.deepEqual(settle(restored.items[0].trades,facts),result);
+  const rows=activity(restored.items,{'stock:S':facts});
+  assert.ok(Math.abs(rows.find(r=>r.k==='sell').profit-87)<1e-8);
+  assert.notEqual(compareLots(trades,facts.splits).realized,result.realized);
+});
+
+test('a specific lot cannot be double spent, removed or assigned to a prior sale',()=>{
+  const a=buy(1,2,20),b=buy(1,3,30),s=sell(2,2,40);
+  const assigned=assignLots([a,b,s],s,[{trade:b,n:2}]);
+  assert.equal(assignLots([s,a,b],s,[{trade:a,n:2}]),null);
+  assert.equal(assignLots([a,b,s],s,[{trade:a,n:1}]),null);
+  assert.equal(assignLots([a,b,s],s,[{trade:a,n:1},{trade:a,n:1}]),null);
+  const broken=[...assigned,{...s,d:day(3),lots:assigned[2].lots}];
+  assert.equal(settle(broken).lotProblem,true);
+  assert.equal(settle(broken).cost,null);
+  assert.equal(readBackup(makeBackup({items:[{symbol:'S',type:'stock',trades:[a,assigned[2]]}]})),null);
+});

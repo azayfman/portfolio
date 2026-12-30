@@ -1,3 +1,5 @@
+import {compareLots, splitSince, splitRatio, tradeAmount, validLotFields} from './lots.js';
+export {splitSince, splitRatio, tradeAmount} from './lots.js';
 // What someone owns, worked out from their buys, sales and dividends.
 // A trade is {k: 'buy' | 'sell' | 'dividend', d: day as midnight UTC, n: amount, p: price each}, or {k: 'dividend', d, n: dollars}.
 // "open" marks an amount that was typed in with no date. It counts from the day it was entered.
@@ -7,30 +9,15 @@ export const today = (now = Date.now()) => { const d = new Date(now); return Dat
 
 export function cleanTrades(list) {
   if (!Array.isArray(list)) return [];
-  return list.filter(t => t && Object.hasOwn(KINDS, t.k) && Number.isFinite(t.d) && Math.abs(t.d) <= 8.64e15 && t.n > 0 && Number.isFinite(t.n))
+  return list.filter(t => t && validLotFields(t) && Object.hasOwn(KINDS, t.k) && Number.isFinite(t.d) && Math.abs(t.d) <= 8.64e15 && t.n > 0 && Number.isFinite(t.n))
     .map(t => ({k: t.k, d: Math.floor(t.d / DAY) * DAY, n: t.n, p: t.k !== 'dividend' && Number.isFinite(t.p) && t.p >= 0 && t.p !== null ? t.p : null, ...(t.open && {open: true}),
+      ...(t.lotId && {lotId:t.lotId}), ...(t.lots && {lots:t.lots.map(({id,n}) => ({id,n}))}),
       ...(t.k !== 'dividend' && Number.isFinite(t.p) && t.p >= 0 && t.fee > 0 && Number.isFinite(t.fee) &&
         (t.k === 'buy' || t.fee <= t.n * t.p) && {fee: t.fee}),
       ...(t.k === 'dividend' && t.matchDate === true && {matchDate: true})}))
     // Same-day fills stay in entered order. A sale followed by a repurchase resets basis.
     .sort((a, b) => a.d - b.d);
 }
-
-// Net proceeds or all-in purchase cost, in the units entered before splits.
-export function tradeAmount(t) {
-  if (t.k === 'dividend') return t.n;
-  return t.p == null ? null : t.n * t.p + (t.k === 'buy' ? 1 : -1) * (t.fee || 0);
-}
-
-// Older feeds rounded reverse splits to six decimals. Recover simple
-// reciprocals so a 1:3 split of three shares can be closed out in full.
-export function splitRatio(ratio) {
-  const denominator = Math.round(1 / ratio);
-  return ratio > 0 && ratio < 1 && denominator <= 1000 && +(1 / denominator).toFixed(6) === ratio ? 1 / denominator : ratio;
-}
-
-// How many of today's shares one share from that day has become.
-export const splitSince = (day, splits = []) => splits.reduce((n, [d, ratio]) => d > day ? n * splitRatio(ratio) : n, 1);
 
 export const splitLabel = ratio => ratio >= 1 ? `${+ratio.toFixed(4)}-for-1` : `1-for-${+(1 / splitRatio(ratio)).toFixed(4)}`;
 
@@ -62,6 +49,8 @@ export function spending(items) {
 // Dividends are what the company paid on the shares held at the time, unless some were entered by hand.
 export function settle(trades, facts, record) {
   const splits = facts?.splits ?? [], manual = trades.filter(t => t.k === 'dividend');
+  const usesLots = trades.some(t => t.lots);
+  const elected = usesLots ? compareLots(trades, splits, 'recorded') : null;
   const own = manual.some(t => !t.matchDate), replaced = new Set(manual.map(t => t.d));
   let missingSales = 0, sales = 0, shares = 0, cost = 0, known = true, realized = 0, sold = 0, bought = 0, dividends = 0, short = false, next = 0;
   let splitIndex = 0;
@@ -94,7 +83,8 @@ export function settle(trades, facts, record) {
     } else {
       if (n > shares * (1 + 1e-9)) short = true;
       const out = Math.min(n, shares), each = shares ? cost / shares : 0;
-      const profit = known && p !== null && !short ? out * (p - each) : null;
+      const profit = usesLots ? elected?.bySale.get(t) ?? null
+        : known && p !== null && !short ? out * (p - each) : null;
       sales++;
       if (profit !== null) realized += profit; else missingSales++;
       if (p !== null) sold += out * p;
@@ -105,7 +95,11 @@ export function settle(trades, facts, record) {
     }
   }
   collect(Infinity);
-  return {shares: +shares.toPrecision(12) || null, cost: shares && known ? +(cost / shares).toPrecision(12) : null, realized, sales, missingSales, sold, bought, dividends, short, since: trades[0]?.d ?? null, splits: applied};
+  if (usesLots) {
+    known = !!elected;
+    if (elected) cost = elected.basis;
+  }
+  return {shares: +shares.toPrecision(12) || null, cost: shares && known ? +(cost / shares).toPrecision(12) : null, realized, sales, missingSales, sold, bought, dividends, short, since: trades[0]?.d ?? null, splits: applied, ...(usesLots && {usesLots:true,lotProblem:!elected})};
 }
 
 // A live price that suddenly sits at a neat fraction of the last close is usually a split the daily files don't have yet.

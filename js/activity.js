@@ -69,7 +69,7 @@ export function openActivity() {
             : button('Export CSV', () => download(selected), 'quiet')),
         el('ul', {}, selected.slice(0, limit).map(t => entry(t, show, hidden))),
         ...(selected.length > limit ? [button('Show more', () => { limit += 40; draw(); }, 'secondary')] : []),
-        el('p', {class: 'fine'}, 'Tap a row to open the symbol. Realized gains use average cost. Estimated dividends use the available ex-dividend dates and may be incomplete. Use a matching ex-dividend date to replace one estimate. Other manual dividends override all estimates for that symbol. Purchase and sale amounts include recorded fees.'),
+        el('p', {class: 'fine'}, 'Tap a row to open the symbol. Realized gains use average cost unless specific lots were recorded for a symbol. Only JSON backups preserve lot selections. Estimated dividends use the available ex-dividend dates and may be incomplete. Use a matching ex-dividend date to replace one estimate. Other manual dividends override all estimates for that symbol. Purchase and sale amounts include recorded fees.'),
       ]));
   }
   function refresh() {

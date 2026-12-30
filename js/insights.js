@@ -72,7 +72,7 @@ function income(rows) {
   }
   return section('Dividends & sales', grid(fact('Trailing 12 months',own(money(recent))), fact('Monthly average',own(money(recent/12))),
     fact('Lifetime fees',own(money(rows.reduce((sum,r) => sum + (r.fee || 0),0))))),
-    note('Includes closed holdings and available estimates on ex-dividend dates. Annual figures use average cost and may differ from tax statements.'),
+    note('Includes closed holdings and available estimates on ex-dividend dates. Realized gains use recorded lots where selected and average cost otherwise. Figures may differ from tax statements.'),
     [...years].map(([year, x]) => grid(fact(year + ' dividends', own(money(x.income))), fact(year + ' realized', x.profit == null ? 'Incomplete' : own(change(x.profit))))));
 }
 
@@ -80,11 +80,11 @@ function lotReport(items) {
   const traded = items.filter(item => item.trades.some(t => t.k === 'buy'));
   if (!traded.length) return null;
   const ticker = el('select', {'aria-label':'Tax lot symbol'}, traded.map(i => el('option',{value:i.id},i.symbol+' · '+i.type)));
-  const method = el('select', {'aria-label':'Lot selection'}, ['FIFO · oldest first','LIFO · newest first','HIFO · highest cost first'].map(s=>el('option', {}, s)));
+  const method = el('select', {'aria-label':'Lot selection'}, ['FIFO · oldest first','LIFO · newest first','HIFO · highest cost first','Recorded lots · FIFO otherwise'].map(s=>el('option', {}, s)));
   const output = el('div', {class:'stack'});
   function draw() {
     const item = traded[ticker.selectedIndex];
-    const r = compareLots(item.trades, store.facts[item.id]?.splits, [false,true,'highest'][method.selectedIndex]);
+    const r = compareLots(item.trades, store.facts[item.id]?.splits, [false,true,'highest','recorded'][method.selectedIndex]);
     if (!r) return output.replaceChildren(note('Check trade dates, costs and quantities.'));
     const years = new Map();
     for (const s of r.sales) {
@@ -116,10 +116,11 @@ function lotReport(items) {
       el('div',{class:'inside stack'},note('Enter units to sell from each remaining lot today. Excludes new fees. Changing the method or symbol resets this preview.'),
         price, inputs, button('Estimate sale',calculate), preview)));
   }
+  if (traded[0].sum.usesLots) method.selectedIndex = 3;
   draw();
   return el('details', {class:'part'}, el('summary', {}, 'Tax lots & sale preview'),
     el('div',{class:'inside stack',onchange:e=>{if (e.target === ticker || e.target === method) draw();}},
-      note('Hypothetical US holding periods using available splits and recorded fees. Excludes wash sales and tax adjustments. The main ledger uses average cost. No orders or elections are sent.'),
+      note('Hypothetical US holding periods using available splits and recorded fees. Excludes wash sales and tax adjustments. Choose purchase lots when recording an actual sale to override average cost for a symbol. No orders or elections are sent.'),
       ticker,method,output));
 }
 

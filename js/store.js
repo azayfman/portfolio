@@ -1,3 +1,4 @@
+import {validLotReferences} from './lots.js';
 import {validCheck} from './events.js';
 import {validBar} from './bars.js';
 import {pack, unpack, join, thin} from './daily.js';
@@ -6,7 +7,7 @@ import {cleanTrades, settle, today} from './trades.js';
 // Everything the app remembers, kept on this device.
 // Keys start with "pf:" because every GitHub Pages site under one account shares the same browser storage.
 const STATE = 'pf:state', QUOTES = 'pf:quotes', HISTORY = 'pf:history', COINS = 'pf:coins', NEWS = 'pf:news', FACTS = 'pf:facts', INDEX = 'pf:index', LOG = 'pf:log', SEEN = 'pf:seen';
-export const VERSION = 3;
+export const VERSION = 4;
 
 // What a new install follows. A rule picks it, not a forecast: three broad funds, the ten largest US companies, the largest
 // company in each sector those miss, and the two largest coins. Sizes are from December 21, 2026.
@@ -124,7 +125,7 @@ export function readBackup(text) {
     }
   }
   const items = cleanItems(raw.items, today(Date.parse(raw.saved) || Date.now()));
-  if (items.length !== raw.items.length) return null;
+  if (items.length !== raw.items.length || items.some(i => !validLotReferences(i.trades))) return null;
   const base = defaults(), settings = {};
   for (const k of CHOICES) {
     if (!raw.settings || !Object.hasOwn(raw.settings, k)) continue;
@@ -215,8 +216,8 @@ export function createStore(storage) {
   const raw = read(STATE);
   let state;
   try { state = restore(raw); } catch {}
-  const damaged = last !== null && (!state || raw.v > VERSION || (state.items.length !== raw.items.length && raw.v >= VERSION) ||
-    raw.items.some((i, j) => i?.trades !== undefined && (!Array.isArray(i.trades) ||
+  const damaged = last !== null && (!state || raw.v > VERSION || (state.items.length !== raw.items.length && raw.v >= 3) ||
+    state.items.some(i => !validLotReferences(i.trades)) || raw.items.some((i, j) => i?.trades !== undefined && (!Array.isArray(i.trades) ||
       i.trades.length !== state.items[j]?.trades.length)));
   // Ignore incidental refresh timestamps and navigation in other tabs.
   function signature(text) {
@@ -275,6 +276,7 @@ export function createStore(storage) {
       const backup = makeBackup(store.state);
       try { storage.setItem('pf:recovery', damaged && store.damaged ? last : backup); } catch { return false; }
       const items = found.items.map(i => work(i, store.facts[i.id]));
+      if (found.count && items.some(i=>i.sum.lotProblem)) return false;
       const changed = store.state.changed + 1;
       const next = {...store.state, screens: [], goal: null, flows: [], cash: null, ...found.settings, items, changed, backedUp: found.count ? store.state.backedUp : {at: Date.now(), changed}};
       try {
@@ -312,6 +314,7 @@ export function createStore(storage) {
         store.onBlocked?.();
         return false;
       }
+      if (patch.items?.some(i => i.sum?.lotProblem && i.trades !== store.find(i.id)?.trades)) return false;
       if (patch.screens || patch.saved || patch.outlets) patch.changed ??= store.state.changed + 1;
       const prior = patch.changed && store.state.archive ? makeBackup(store.state) : null;
       // Do not show, or inadvertently save later, a failed purchase.

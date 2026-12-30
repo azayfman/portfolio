@@ -3,6 +3,7 @@ import {$, ICONS, el, app, button, chartGap, count, icon, dateName, dayName, lin
 import {MARKET, cleanAmount, cleanSymbol, idOf} from './store.js';
 import {closeSheet, field, openSheet} from './sheet.js';
 import {getLong, getToday, listCoins, matchCoins, nextReport, searchOpen, searchStocks} from './providers.js';
+import {lotPicker} from './lot-picker.js';
 import {KINDS, reinvestment, looksSplit, splitLabel, settle, today, cleanTrades} from './trades.js';
 import {filingURL, join} from './daily.js';
 import {drawCharts, glow} from './motion.js';
@@ -168,6 +169,7 @@ function tradeForm(item, trade, done) {
   const error = el('p', {class: 'error', role: 'alert'}), id = `t${++serial}`, unit = item.type === 'crypto' ? item.symbol : 'shares';
   const kind = (value, text) => el('label', {class: 'choice'}, el('input', {type: 'radio', name: 'kind', value, checked: (trade?.k ?? 'buy') === value, onchange: words}), el('span', {}, text));
   const amount = field(`${id}n`, '', {name: 'n', inputmode: 'decimal'}, trade?.n), each = field(`${id}p`, '', {name: 'p', inputmode: 'decimal'}, trade?.p), date = field(`${id}d`, '', {name: 'd', type: 'date', max: inDay(today())}, trade && !trade.open ? inDay(trade.d) : trade ? '' : inDay(today()));
+  const lots = lotPicker(item,trade,date[1]);
   const fees = feeField(id + 'fee', trade?.fee);
   const byDate = el('input', {type: 'checkbox', name: 'matchDate', checked: trade?.matchDate});
   const reinvestFields = el('div', {class:'stack', hidden:true},
@@ -190,22 +192,34 @@ function tradeForm(item, trade, done) {
       if (!buy) { error.textContent = 'Enter shares received and a reinvestment date from the dividend date through today.'; return; }
       additions.push(buy);
     }
-    const trades = cleanTrades(trade ? item.trades.map(t => t === trade ? next : t) : [...item.trades, ...additions]);
+    if (next.k === 'buy' && trade?.lotId) next.lotId = trade.lotId;
+    const draft = (trade ? item.trades.map(t => t === trade ? next : t) : [...item.trades, ...additions]).sort((a,b)=>a.d-b.d);
+    let assigned;
+    try { assigned = lots.apply(draft,next); }
+    catch (e) { error.textContent = e.message; return; }
+    if (!assigned) return;
+    const trades = cleanTrades(assigned);
+    if (trades.length !== assigned.length || settle(trades,store.facts[item.id]).lotProblem) {
+      error.textContent = 'Check lot quantities, prices and dates for this symbol. A later sale may already use those units.';
+      return;
+    }
     if (settle(trades, store.facts[item.id]).short) { error.textContent = `That sells more than you owned on ${dateName(next.d)}.`; return; }
     if (!store.edit(item.id, {trades})) { error.textContent = 'Activity was not saved. Check device storage and retry.'; return; }
     done();
   }}, el('fieldset', {class: 'choices three'}, el('legend', {}, 'What happened'), kind('buy', 'Bought'), kind('sell', 'Sold'), kind('dividend', 'Dividend')),
-  hint, amount, each, fees, date,
+  hint, amount, each, fees, date, lots.element,
   el('p', {class: 'fine'}, 'Enter same-day trades in execution order. Fees increase purchase costs and reduce sale proceeds.'), error, el('div', {class: 'pair-buttons'}, trade ? button('Delete', () => {
     if (store.find(item.id)?.trades !== item.trades) { error.textContent = 'Activity changed. Reopen this holding before deleting.'; return; }
     if (!confirm('Delete this entry from your activity?')) return;
     const before = item.trades, trades = before.filter(t => t !== trade);
+    if (settle(trades, store.facts[item.id]).lotProblem) { error.textContent = 'Another sale uses these lots. Edit the sale first.'; return; }
     if (settle(trades, store.facts[item.id]).short) { error.textContent = 'A later sale depends on this. Delete that first.'; return; }
     if (!store.edit(item.id, {trades})) { error.textContent = 'Activity was not saved. Check device storage and retry.'; return; }
     done({before, trades, label: KINDS[trade.k]});
   }) : null, el('button', {class: 'primary'}, 'Save')));
   function words() {
     const k = form.querySelector('[name=kind]:checked').value;
+    lots.element.hidden = k !== 'sell';
     hint.hidden = k !== 'dividend';
     if (form.elements.fill) form.elements.fill.disabled = hint.hidden || !reinvest.checked;
     amount[0].textContent = k === 'dividend' ? 'Total paid to you, in US dollars' : `How many ${unit}`;
@@ -240,10 +254,13 @@ function ownSection(item, hidden, reveal, redraw) {
   if (held && split) box.append(el('p', {class: 'notice'}, `This looks like a ${split} split. Your amount will adjust once the daily prices confirm it, usually within two days. Until then the value and gain here are wrong.`));
   for (const [day, ratio] of s.splits) box.append(el('p', {class: 'split-note'}, `Adjusted for the ${splitLabel(ratio)} split on ${dateName(day)}.`));
   if (item.trades.some(t => t.open)) box.append(el('p', {class: 'fine'}, 'Add the date you bought to count splits and dividends from then, and to compare with the S&P 500.'));
+  if (s.usesLots) box.append(el('p',{class:s.lotProblem?'notice':'fine'},s.lotProblem
+    ? 'Lot records are incomplete. Check split coverage, dates and purchase prices. Cost and gains are unavailable.'
+    : 'Recorded lots determine cost and realized gains. Other sales use oldest purchases first (FIFO).'));
   if (hidden) { box.append(button('Show amounts', reveal)); return box; }
   const history = el('details', {}, el('summary', {}, `Buys and sales (${item.trades.length})`)), rows = el('div', {class: 'inside plain'});
   const show = editing => rows.replaceChildren(...item.trades.toReversed().map(trade => trade === editing ? tradeForm(item, trade, redraw)
-    : el('button', {type: 'button', class: 'trade', onclick: () => show(trade)}, el('span', {}, el('b', {}, trade.k === 'dividend' ? `Dividend ${money(trade.n)}` : `${trade.open ? 'Owned' : KINDS[trade.k]} ${count(trade.n, item)}`),
+    : el('button', {type: 'button', class: 'trade', onclick: () => show(trade)}, el('span', {}, el('b', {}, trade.k === 'dividend' ? `Dividend ${money(trade.n)}` : `${trade.open ? 'Owned' : trade.lots ? 'Sold · selected lots' : KINDS[trade.k]} ${count(trade.n, item)}`),
       el('small', {}, trade.open ? `No purchase date. Entered ${dateName(trade.d)}` : dateName(trade.d))), el('span', {}, trade.p === null ? '' : `at ${price(trade.p)}${trade.fee ? ' · fee ' + money(trade.fee) : ''}`))),
     editing === 'new' ? tradeForm(item, null, redraw) : button('Add another', () => show('new')));
   show();

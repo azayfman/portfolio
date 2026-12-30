@@ -1,4 +1,5 @@
-import {splitSince, tradeAmount} from './trades.js';
+export {compareLots, longTerm} from './lots.js';
+import {tradeAmount} from './trades.js';
 // Performance of dated investments, excluding the separately entered cash balance.
 // Treat purchases as opening flows and sales and distributions as closing flows.
 const DAY = 86400000;
@@ -69,37 +70,6 @@ export function project(start, monthly, rate, months) {
   return balance;
 }
 
-// Hypothetical lot selection. Never mutates the portfolio's average-cost ledger.
-export function compareLots(trades, splits, newest = false) {
-  const lots = [], sales = [];
-  let realized = 0;
-  for (const trade of trades) {
-    if (trade.k === 'dividend') continue;
-    if (trade.p == null || trade.open) return null;
-    const quantity = trade.n * splitSince(trade.d, splits);
-    if (trade.k === 'buy') {
-      lots.push({date: trade.d, quantity, price: tradeAmount(trade) / quantity});
-      continue;
-    }
-    let remaining = quantity;
-    const proceeds = tradeAmount(trade);
-    if (newest === 'highest') lots.sort((a,b) => b.price - a.price);
-    realized += tradeAmount(trade);
-    while (remaining > quantity * 1e-10) {
-      if (!lots.length) return null;
-      const at = newest === true ? lots.length - 1 : 0, lot = lots[at];
-      const sold = Math.min(lot.quantity, remaining);
-      const profit = sold * (proceeds / quantity - lot.price);
-      sales.push({bought:lot.date, sold:trade.d, units:sold, profit, long:longTerm(lot.date, trade.d)});
-      realized -= sold * lot.price;
-      remaining -= sold;
-      lot.quantity -= sold;
-      if (!lot.quantity) lots.splice(at, 1);
-    }
-  }
-  return {realized, lots, sales, basis: lots.reduce((v, l) => v + l.quantity * l.price, 0)};
-}
-
 // Rebuild from a statement balance, never from the current cash (which already
 // includes transfers). Use entered amounts only, in original trade units.
 export function reconcileCash({items, flows}, start, opening, end) {
@@ -141,15 +111,6 @@ export function rebalance(positions, cash, deposit) {
   }
   for (const r of [...rows].sort((a,b) => b.remainder - a.remainder).slice(0,left)) r.target++;
   return rows.map(r => ({target:r.target / 100, delta:(r.target - r.current) / 100}));
-}
-
-// A US long-term holding must be held beyond its first anniversary.
-export function longTerm(bought, sold) {
-  const date = new Date(bought);
-  const month = date.getUTCMonth();
-  date.setUTCFullYear(date.getUTCFullYear()+1);
-  if (date.getUTCMonth() !== month) date.setUTCDate(0);
-  return sold > date.getTime();
 }
 
 // Last common observation per completed calendar week, Monday to Sunday.

@@ -84,7 +84,7 @@ export function importTrades(text, state, facts) {
   }
   if (!touched.size) throw Error('No entered transactions in this export.');
   const result = readBackup(JSON.stringify({...file,items:[...map.values()]}));
-  if (!result || result.items.some(i => touched.has(i.id) && settle(i.trades,facts[i.id]).short))
+  if (!result || result.items.some(i => touched.has(i.id) && (settle(i.trades,facts[i.id]).short || settle(i.trades,facts[i.id]).lotProblem)))
     throw Error('Invalid amounts or sale exceeds recorded shares. Check historical split coverage first.');
   return {...result, count:lines.length-ignored,ignored,broker};
 }
