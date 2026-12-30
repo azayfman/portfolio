@@ -334,14 +334,16 @@ export function settingsView() {
       setting('accounts','Portfolios', account?.name || 'Main',
         el('p', {class:'fine'}, 'Each portfolio has its own holdings, settings, keys and backups on this device. Bookmark additional portfolios to open them directly.'),
         [{id:'',name:'Main'}, ...accounts()].filter(a=>a.id !== (account?.id || '')).map(a=>
-          el('button',{type:'button',class:'secondary',onclick:()=>switchTo(a.id)},'Open '+a.name)),
+          el('button',{type:'button',class:'secondary',onclick:()=>switchTo(a.id)},'Open '+a.name+(a.encrypted?' · Encrypted':''))),
         accountName, el('button',{type:'button',class:'secondary',onclick:()=>{
           try { if (!addPortfolio(accountName.value.trim())) accountMessage.textContent='Enter a new, unique portfolio name.'; }
           catch { accountMessage.textContent='Could not create a portfolio. Check available storage.'; }
         }},'Create empty portfolio'),accountMessage,encryptedForm()),
       setting('backup', 'Backup', store.state.backedUp ? `Last one ${dayName(store.state.backedUp.at)}` : 'Save or restore',
         el('p', {}, 'Removing the app from your Home Screen deletes everything, so keep a backup. It holds your list, amounts, notes and settings, not your keys. The app reminds you once a month if anything has changed.'),
-        el('p', {class: 'fine'}, 'Standard files and local recovery copies are unencrypted. Restoring replaces this portfolio, including cash and activity.'),
+        el('p', {class: 'fine'}, account?.encrypted ?
+          'Local recovery copies are encrypted with this portfolio. Standard exports are readable. Restore replaces this portfolio, including cash and activity.' :
+          'Standard files and local recovery copies are unencrypted. Restoring replaces this portfolio, including cash and activity.'),
         preference('Daily local copies before edits', 'archive'),
         el('p', {class:'fine'}, 'Keeps up to five previous days on this device. These copies also disappear if you clear app data.'),
         ...store.archives().map(copy => {
@@ -349,8 +351,8 @@ export function settingsView() {
           catch { return null; }
         }),
         backupControls(said))),
-    el('p', {class: 'fine'}, 'Your amounts and notes stay on this device. Price, search and news services receive symbols or search terms. Each key goes only to its own service.'),
-    el('p', {class: 'fine'}, 'Daily prices and company facts: ', link('https://huggingface.co/datasets/defeatbeta/yahoo-finance-data', 'defeatbeta/yahoo-finance-data'), ', under ODC-By 1.0.')];
+    el('p', {class: 'fine'}, 'Amounts and notes stay on this device unless you export or sync them. Price, search and news services receive symbols or search terms. Each key goes only to its own service.'),
+    el('p', {class: 'fine'}, 'Daily prices and company facts from ', link('https://huggingface.co/datasets/defeatbeta/yahoo-finance-data', 'defeatbeta/yahoo-finance-data'), ', under ',link('https://opendatacommons.org/licenses/by/1-0/','ODC-By 1.0'),'.')];
   openSetting = null;
   return view;
 }
