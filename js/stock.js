@@ -6,7 +6,7 @@ import {currencies, exchange, originalFill} from './currency.js';
 import {$, ICONS, el, app, button, chartGap, count, icon, dateName, dayName, link, listed, online, own, past, priceLine, rangedChart, store, sync, backfill, toast, wake} from './core.js';
 import {MARKET, cleanAmount, cleanSymbol, idOf} from './store.js';
 import {closeSheet, field, openSheet} from './sheet.js';
-import {alternateQuote, getLong, getToday, intervals, listCoins, matchCoins, nextReport, searchOpen, searchStocks} from './providers.js';
+import {analystData, alternateQuote, getLong, getToday, intervals, listCoins, matchCoins, nextReport, searchOpen, searchStocks} from './providers.js';
 import {lotPicker} from './lot-picker.js';
 import {KINDS, reinvestment, looksSplit, splitLabel, settle, today, cleanTrades} from './trades.js';
 import {filingURL, join} from './daily.js';
@@ -124,6 +124,34 @@ function nextEarnings(item, f, redraw) {
   const guess = f?.reports?.map(d => d + 364 * DAY).filter(d => d >= today()).sort((a, b) => a - b)[0];
   return guess && guess - f.reports[0] < 130 * DAY ? `Around ${dayName(guess + DAY / 2)}, going by last year` : null;
 }
+function research(symbol) {
+  function panel(kind,label) {
+    const output=el('div',{'aria-live':'polite'});
+    const load=button(label,async()=>{
+      const key=store.state.key;
+      load.disabled=true;
+      output.textContent='Checking Finnhub…';
+      try {
+        const r=await analystData(symbol,key,kind);
+        if (!output.isConnected || key!==store.state.key) return;
+        const ratings=kind==='ratings';
+        output.replaceChildren(el('p',{class:'fine'},ratings?'Rating period · '+r.period:'Updated · '+r.lastUpdated.slice(0,10)),
+          el('dl',{class:'facts'},ratings?
+            [fact('Strong buy',String(r.strongBuy)),fact('Buy',String(r.buy)),fact('Hold',String(r.hold)),fact('Sell',String(r.sell)),fact('Strong sell',String(r.strongSell))]:
+            [fact('Low',price(r.targetLow)),fact('Median',price(r.targetMedian)),fact('Mean',price(r.targetMean)),fact('High',price(r.targetHigh))]));
+      } catch(e) {
+        output.textContent=({denied:'This data needs a different Finnhub plan.',limit:'Request limit reached. Try later.',
+          key:'Check your Finnhub key.',network:'Connection failed. Try again.'})[e.kind]??'No verified data for this symbol.';
+      } finally {load.disabled=false;}
+    });
+    return [load,output];
+  }
+  return el('details',{class:'part'},el('summary',{},'Analyst research'),
+    el('div',{class:'inside stack'},el('p',{class:'fine'},'Finnhub consensus for US listings. Ratings and targets can lag major events and splits. They reflect analyst opinions.'),
+      store.state.key?[panel('ratings','Load ratings'),panel('targets','Load price targets')]:
+      el('p',{class:'fine'},'Add a Finnhub key in Settings to check ratings and price targets. Availability depends on your plan.')));
+}
+
 function financials(f) {
   const annual = f?.annual;
   const forms = Array.isArray(f?.forms) ? f.forms.filter(filingURL) : [];
@@ -163,7 +191,7 @@ function figures(item, q, points, redraw) {
     crypto ? null : fact('Next earnings', nextEarnings(item, f, redraw)),
     f?.splits?.length ? fact('Latest split', splitLabel(f.splits.at(-1)[1]) + ' · ' + dateName(f.splits.at(-1)[0])) : null,
     f?.sector ? fact('Sector', f.sector) : null, f?.industry ? fact('Industry', f.industry.replace(/-/g, ', ')) : null),
-  !crypto ? financials(f) : null,
+  !crypto ? financials(f) : null, !crypto ? research(item.symbol) : null,
   q ? el('p', {class: 'fine'}, !q.at ? 'Price time unavailable' : q.closing ? `Closing price from ${dayName(q.at)}` : `Price as of ${when(q.at)}`) : null];
 }
 

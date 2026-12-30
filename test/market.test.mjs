@@ -262,3 +262,16 @@ test('SEC ownership reports exclude future dates and invalid accessions',()=>{
   assert.deepEqual(f.ownership,[row]);
   assert.equal(f.forms,undefined);
 });
+
+import {analystData} from '../js/providers.js';
+test('analyst panels match ticker, period and bounds without depending on the other entitlement',async t=>{
+  const row={symbol:'ABC',period:'2025-01-01',strongSell:0,sell:0,hold:1,buy:3,strongBuy:1};
+  let data=[row,{...row,period:'2025-02-01',buy:-1},{...row,period:'2999-01-01'}];
+  t.mock.method(globalThis,'fetch',async()=>new Response(JSON.stringify(data)));
+  assert.deepEqual(await analystData('ABC','mock','ratings'),row);
+  await assert.rejects(analystData('DEF','mock','ratings'));
+  data={symbol:'ABC',lastUpdated:'2025-01-01 10:30:00',targetLow:12,targetHigh:20,targetMedian:16,targetMean:17};
+  assert.equal((await analystData('ABC','mock','targets')).targetMedian,16);
+  data.targetMean=21;
+  await assert.rejects(analystData('ABC','mock','targets'));
+});
