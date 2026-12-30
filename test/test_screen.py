@@ -59,3 +59,15 @@ class ScreenTests(unittest.TestCase):
                 self.assertEqual(bars[0], [number('2020-12-05'), 10, 8, 15, 4, number('2020-12-02'), 492])
             finally:
                 duckdb.execute('drop table if exists since')
+
+    def test_filings_match_fiscal_year_and_skip_prior_tickers_and_non_usd(self):
+        from tools.publish_market import report_details
+        forms = [['10-Q', 950, 2, 'a', 910], ['10-K', 850, 2, 'b', 800]]
+        statements = {804: {'total_revenue': 200, 'net_income': -25}, 439: {'total_revenue': 100}}
+        result = report_details(forms, statements, 0, True)
+        self.assertEqual(result['annual']['prior'],100)
+        self.assertEqual(result['annual']['net_income'],-25)
+        self.assertNotIn('prior',report_details(forms,statements,500,True)['annual'])
+        self.assertNotIn('annual',report_details(forms,statements,0,False))
+        self.assertNotIn('annual',report_details(forms,{815:statements[804]},0,True))
+        self.assertEqual(report_details(forms,statements,960,True),{})

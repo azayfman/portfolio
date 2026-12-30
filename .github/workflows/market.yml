@@ -32,7 +32,7 @@ jobs:
           python3 -m unittest discover -s test
           mkdir "$RUNNER_TEMP/in"
           cd "$RUNNER_TEMP/in"
-          for f in stock_prices.parquet stock_split_events.parquet stock_dividend_events.parquet stock_earning_calendar.parquet stock_tailing_eps.parquet stock_shares_outstanding.parquet stock_profile.parquet company_tickers.json; do
+          for f in stock_prices.parquet stock_split_events.parquet stock_dividend_events.parquet stock_earning_calendar.parquet stock_tailing_eps.parquet stock_shares_outstanding.parquet stock_profile.parquet stock_statement.parquet stock_sec_filing.parquet company_tickers.json; do
             curl -fsSL --retry 3 -o "$f" "https://huggingface.co/datasets/defeatbeta/yahoo-finance-data/resolve/${{ steps.check.outputs.revision }}/data/US/$f"
           done
           python3 "$GITHUB_WORKSPACE/tools/publish_market.py" . "$RUNNER_TEMP/out" ${{ steps.check.outputs.revision }}

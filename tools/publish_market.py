@@ -191,10 +191,60 @@ def publish_bars(output, prices, starts, newest):
     assert (output / 's' / 'SPY.bars.json').stat().st_size > 1000
 
 
+def company_reports(source, tickers, newest):
+    """Only link filings matching the company's current SEC identifier."""
+    filings, statements = {}, {}
+    first = (dt.date.fromisoformat(newest) - dt.timedelta(days=1100)).isoformat()
+    for symbol, cik, form, filed, period, accession in duckdb.sql(f"""
+        select symbol,try_cast(cik as bigint),form_type,filing_date,report_date,accession_number
+        from '{source}/stock_sec_filing.parquet' semi join want using(symbol)
+        where filing_date between '{first}' and '{newest}' and form_type in ('10-K','10-Q','8-K')
+        order by symbol,filing_date desc,accession_number desc""").fetchall():
+        if not cik or cik != tickers.get(symbol, {}).get('cik_str') or not re.fullmatch(r'\d{10}-\d{2}-\d{6}', accession or ''):
+            continue
+        filings.setdefault(symbol, []).append([form, number(filed), cik, accession, number(period) if period else None])
+    for symbol, period, name, value in duckdb.sql(f"""
+        select symbol,report_date,item_name,max(item_value)::double
+        from '{source}/stock_statement.parquet' semi join want using(symbol)
+        where report_date between '{first}' and '{newest}' and period_type='annual'
+          and item_name in ('total_revenue','net_income','free_cash_flow','total_debt','cash_and_cash_equivalents','operating_income')
+          and item_value is not null group by symbol,report_date,item_name
+        having count(distinct item_value)=1 order by report_date desc""").fetchall():
+        statements.setdefault(symbol, {}).setdefault(number(period), {})[name] = value
+    return filings, statements
+
+
+def report_details(forms, statements, since, home):
+    valid = [r for r in forms if r[1] >= since and (not r[4] or r[4] >= since)]
+    latest = {}
+    for form in valid:
+        latest.setdefault(form[0], form[:4])
+    result = {'forms': list(latest.values())} if latest else {}
+    if home:
+        # Vendor periods can use month-end instead of the issuer's exact fiscal end.
+        for form, filed, cik, accession, end in valid:
+            if form != '10-K' or not end:
+                continue
+            matches = [d for d in statements if d >= since and abs(d-end) <= 10]
+            if len(matches) != 1:
+                break
+            day = matches[0]
+            values = statements[day]
+            if values.get('total_revenue', 0) <= 0:
+                break
+            result['annual'] = dict(values, end=end, filed=filed)
+            prior = [v['total_revenue'] for d,v in statements.items() if d >= since and
+                     345 <= day-d <= 385 and v.get('total_revenue',0) > 0]
+            if len(prior) == 1:
+                result['annual']['prior'] = prior[0]
+            break
+    return result
+
+
 def main(source, output, revision):
     source, output = pathlib.Path(source), pathlib.Path(output)
     # A format change must also invalidate daily facts on existing devices.
-    revision = f'{revision}.2'
+    revision = f'{revision}.3'
     q = lambda sql: duckdb.sql(sql).fetchall()
     prices = f"'{source}/stock_prices.parquet'"
     newest = q(f'select max(report_date) from {prices}')[0][0]
@@ -213,6 +263,7 @@ def main(source, output, revision):
     duckdb.executemany('insert into want values (?)', [[s] for s in sorted(symbols)])
 
     tickers = {t['ticker']: t for t in json.loads((source / 'company_tickers.json').read_text()).values()}
+    forms, statements = company_reports(source, tickers, newest)
     profile = {r[0]: r[1:] for r in q(f"select symbol, sector, industry, country, long_business_summary from '{source}/stock_profile.parquet' semi join want using (symbol)")}
     group = lambda sql: {r[0]: r[1] for r in q(sql)}
     splits = group(f"select symbol, list([report_date, split_factor] order by report_date) from '{source}/stock_split_events.parquet' semi join want using (symbol) group by 1")
@@ -259,6 +310,8 @@ def main(source, output, revision):
         # Foreign companies report in other currencies and trade here as receipts for several shares.
         split = max((day for day, _ in ratios), default=0)
         home = country == 'United States' and tickers.get(symbol, {}).get('financial_currency') == 'USD'
+        if symbol not in FUNDS:
+            file.update(report_details(forms.get(symbol, []), statements.get(symbol, {}), since, home))
         if sector and symbol not in FUNDS:
             companies[symbol] = (name, sector, home, split, since)
         old = number(newest) - 220
