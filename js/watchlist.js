@@ -1,10 +1,10 @@
 // The Watchlist screen: search, groups, order, and notes about targets that were reached.
 import {basket} from './reports.js';
-import {dateName, ICONS, el, app, button, chips, icon, searchBox, store, toast, own} from './core.js';
+import {dateName, ICONS, el, app, sync, wake, button, chips, icon, searchBox, store, toast, own} from './core.js';
 import {closeSheet, openSheet, field} from './sheet.js';
 import {cleanAmount} from './store.js';
 import {breadth} from './pulse.js';
-import {lastClosed, advanceTrail, adjustTargets, crossedTargets} from './market.js';
+import {quoteHealth, lastClosed, advanceTrail, adjustTargets, crossedTargets} from './market.js';
 import {looksSplit} from './trades.js';
 import {percent, tone, price, sorted, when} from './math.js';
 import {keyNotice, removeSymbol, row} from './portfolio.js';
@@ -240,6 +240,34 @@ function bulkSheet(items) {
     el('div',{class:'pair-buttons'},button('Pin selected',()=>apply({pinned:true})),button('Unpin selected',()=>apply({pinned:false})))));
 }
 
+function coverageSheet() {
+  const rows = el('div',{class:'stack'});
+  const reasons = {network:'Connection failed', denied:'Plan does not cover this quote', key:'No working live key',
+    limit:'Provider limit reached', unknown:'Symbol unavailable', stale:'New quote was older than the saved one'};
+  const retry = button('Refresh prices', () => wake());
+  function draw() {
+    retry.disabled = sync.status === 'updating';
+    const now = Date.now();
+    const items = store.state.items.map(i => {
+      const q = store.quotes[i.id], issue = sync.problems[i.id], prices = store.history[i.id]?.points;
+      const health = quoteHealth(i.type,q,now);
+      const alert = !['Recent','Daily close'].includes(health);
+      const source = !q ? '' : i.type === 'crypto' ? 'Coinbase' : q.closing ? 'Daily feed' : 'Stock quote';
+      return {alert, row:el('li',{},button([
+        el('span',{class:'who'},el('b',{},i.symbol,' · ',health),
+          el('small',{},q?.at ? source+' · '+when(q.at) : 'Price date unavailable'),
+          issue && reasons[issue] ? el('small',{},reasons[issue]) : null,
+          el('small',{},prices?.length ? 'History through '+dateName(prices.at(-1)[0]) : 'No saved chart history'))
+      ],()=>app.openItem(i.id),'row'))};
+    });
+    const late = items.filter(i=>i.alert).length;
+    rows.replaceChildren(el('p',{class:'fine',role:'status'}, late+' of '+items.length+' missing or delayed. Stock quotes older than 15 minutes during trading or behind the last completed session are flagged. Crypto uses three minutes.'),
+      el('ul',{class:'list'},items.sort((a,b)=>b.alert-a.alert).map(i=>i.row)));
+  }
+  draw();
+  openSheet('Price coverage',el('div',{class:'stack'},retry,rows),{redraw:draw});
+}
+
 export function watchlistView() {
   const {items, sort} = store.state;
   if (!items.length) {
@@ -261,5 +289,6 @@ export function watchlistView() {
     shown.length ? el('ul', {class: 'list watch-prices'},
       el('li', {class: 'price-head'}, el('span', {}, 'Symbol'), el('span', {}, '1 month'), el('span', {}, 'Price · day')),
       shown.map(i => row(i))) : el('p', {class: 'fine'}, 'Nothing on your list matches.'),
+    button('Price coverage',coverageSheet,'quiet wide'),
     items.length > 1 && !q && !group ? button('Reorder or remove', () => { editing = true; store.set({sort: 'added'}); app.render(); }, 'quiet wide') : null];
 }

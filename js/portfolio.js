@@ -1,6 +1,7 @@
 // The Portfolio screen, and the row both lists are made of.
 import {ICONS, el, app, button, chartGap, chips, count, dateName, dayName, icon, listed, market, nudge, own, past, priceLine, rangedChart, store, sync} from './core.js';
 import {glow, roll} from './motion.js';
+import {quoteHealth} from './market.js';
 import {MARKET} from './store.js';
 import {sparkline, inRange} from './chart.js';
 import {openActivity} from './activity.js';
@@ -23,13 +24,12 @@ export function keyNotice(items = store.state.items) {
 
 export function rowNote(item, quote) {
   const problem = sync.problems[item.id];
-  if (problem === 'unknown') return 'Symbol not found';
+  if (problem === 'unknown' && !quote) return 'Symbol not found';
   if (!quote) return problem === 'key' && store.facts[item.id] ? null : 'No price yet'; // the notice above the list covers a missing key
   if (!quote.at) return 'Price time unavailable';
-  // The status line names the most recent price for each asset class.
-  const newest = Math.max(...store.state.items.filter(i => i.type === item.type).map(i => store.quotes[i.id]?.at ?? 0));
-  if (quote.closing) return newest - quote.at > 20 * 3_600_000 ? `Price from ${dayName(quote.at)}` : null;
-  return newest - quote.at > 120_000 ? `Price from ${when(quote.at)}` : null;
+  const health = quoteHealth(item.type,quote);
+  if (health === 'Older session' || health === 'Delayed') return 'Price from ' + (quote.closing ? dayName(quote.at) : when(quote.at));
+  return null;
 }
 
 // held is null on the watchlist, or {total, show} where show picks the change to print: today's or the gain so far.

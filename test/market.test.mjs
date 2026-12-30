@@ -197,3 +197,13 @@ test('partial intraday refreshes preserve prior bars without appending other ses
   assert.throws(()=>updateIntraday('stock',prior,[[now+900000,10]],now));
   assert.deepEqual(updateIntraday('stock',prior,[[start+86400000,10]],now+86400000),[[start+86400000,10]]);
 });
+
+import {quoteHealth} from '../js/market.js';
+test('price health distinguishes a closed market from delayed sessions and stale crypto',()=>{
+  const holiday=Date.parse('2026-12-25T19:00Z'), prior=Date.parse('2026-12-24T18:00Z');
+  assert.equal(quoteHealth('stock',{at:prior,closing:true},holiday),'Daily close');
+  assert.equal(quoteHealth('stock',{at:prior-86400000},holiday),'Older session');
+  assert.equal(quoteHealth('stock',{at:prior},Date.parse('2026-12-28T15:00Z')),'Delayed');
+  assert.equal(quoteHealth('crypto',{at:prior},prior+181000),'Delayed');
+  assert.equal(quoteHealth('crypto',{at:prior},prior+60000),'Recent');
+});

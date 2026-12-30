@@ -101,3 +101,16 @@ export function advanceTrail(item, quote) {
       !(quote.at > Math.max(item.targetAt || 0,item.trailAt || 0))) return null;
   return {below:Math.max(item.below,quote.price*(1-item.trail/100)),trailAt:quote.at};
 }
+
+// Compare each observation with its own market clock. A whole delayed
+// watchlist should not make all of its entries appear current.
+export function quoteHealth(type, q, now = Date.now()) {
+  if (!q) return 'No price';
+  if (!(q.at > 0) || !Number.isFinite(q.at)) return 'Unknown time';
+  const age = now - q.at;
+  if (age < -60000) return 'Check clock';
+  if (type === 'crypto') return age > 180000 ? 'Delayed' : 'Recent';
+  if (q.at < closeOf(lastClosed(now)) - 60000) return 'Older session';
+  if (isOpen(now) && age > 15 * 60000) return 'Delayed';
+  return q.closing ? 'Daily close' : 'Recent';
+}

@@ -71,6 +71,7 @@ export function createSync({store, getQuote, isOnline, isVisible, onChange, onLi
           if (run !== mine) return;
           delete sync.problems[item.id];
           if (store.saveQuote(item.id, {...quote, fetchedAt: now()})) saved = true;
+          else if (store.quotes[item.id]?.at > quote.at) sync.problems[item.id] = 'stale';
         } catch (error) {
           if (run !== mine) return;
           const kind = error?.kind ?? 'network';
