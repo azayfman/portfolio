@@ -539,7 +539,10 @@ await page.close();
 // Stop the origin too. Browser-managed requests (e.g. favicon and worker
 // updates) can bypass network emulation. No HTTP response can help this load.
 const port = server.address().port;
-await new Promise(resolve => server.close(resolve));
+await new Promise(resolve => {
+  server.close(resolve);
+  server.closeAllConnections(); // Include speculative connections without an HTTP request.
+});
 const before = calls;
 page = await context.newPage();
 watch(page);
