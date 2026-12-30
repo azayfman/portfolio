@@ -5,7 +5,7 @@ import {app, button, dateName, el, own, store} from './core.js';
 import {openSheet} from './sheet.js';
 import {activity, today} from './trades.js';
 import {position, change, gainSeries, money, percent, totals} from './math.js';
-import {blendPrices, gainTax, retirement, benchmarkRisk, longTerm, rebalance, reconcileCash, returns, risk, annualReturn, project, compareLots} from './reports.js';
+import {annualSales, blendPrices, gainTax, retirement, benchmarkRisk, longTerm, rebalance, reconcileCash, returns, risk, annualReturn, project, compareLots} from './reports.js';
 
 const day = 86400000;
 const note = text => el('p', {class:'fine'}, text);
@@ -166,21 +166,26 @@ function taxEstimate(items) {
   const shortRate=field('Short-term rate (%)','',0,100), longRate=field('Long-term rate (%)','',0,100);
   const out=el('div',{class:'stack','aria-live':'polite'});
   function update() {
-    let short=0,long=0;
-    const missing=[];
-    for (const i of items) {
-      if (!i.trades.some(t=>t.k==='sell' && yearOf(t)===+year.value)) continue;
-      const trades=i.trades.filter(t=>yearOf(t)<=+year.value);
-      const result=compareLots(trades,actionFacts(i,store.facts[i.id])?.splits,'recorded');
-      if (!result) {missing.push(i.symbol); continue;}
-      for (const sale of result.sales) if (new Date(sale.sold).getUTCFullYear()===+year.value) {
-        if (sale.long) long+=sale.profit; else short+=sale.profit;
-      }
-    }
+    const {rows,missing,short,long}=annualSales(items,store.facts,+year.value);
     if (missing.length) return out.replaceChildren(note('Review dates, costs and lots for '+missing.join(', ')+'. No partial estimate shown.'));
     const tax=gainTax(short,long,shortRate.lastChild.valueAsNumber,longRate.lastChild.valueAsNumber);
+    const lots=el('details',{},el('summary',{},'Review sold lots ('+rows.length+')'));
+    let at=0;
+    const more=button('Show more lots',append,'quiet');
+    function append() {
+      more.remove();
+      for (const r of rows.slice(at,at+20)) {
+        lots.append(el('div',{class:'stack part'},
+          el('b',{},r.symbol+' · '+Number(r.saleUnits.toPrecision(12))+' units · '+(r.long?'Long term':'Short term')),
+          note('Bought '+dateName(r.bought)+' · Sold '+dateName(r.sold)),
+          grid(fact('Net proceeds',money(r.proceeds)),fact('Basis',money(r.basis)),fact('Gain',change(r.profit)))));
+      }
+      at+=20;
+      if (at<rows.length) lots.append(more);
+    }
+    append();
     out.replaceChildren(grid(fact('Short-term gain',change(short)),fact('Long-term gain',change(long))),
-      tax ? grid(fact('Estimated tax',money(tax.estimate)),fact('After-tax gain',change(short+long-tax.estimate))) : note('Enter both rates from 0 to 100.'));
+      tax ? grid(fact('Estimated tax',money(tax.estimate)),fact('After-tax gain',change(short+long-tax.estimate))) : note('Enter both rates from 0 to 100.'),lots);
   }
   update();
   return el('details',{},el('summary',{},'Capital gains tax estimate'),el('div',{class:'stack inside',oninput:update},

@@ -437,3 +437,16 @@ test('mixed offers value fractional shares and cash on eligible units only',()=>
   assert.equal(mergerPreview(item,facts,day(3),.25,4,Infinity),null);
   assert.equal(mergerPreview(item,facts,day(3),.25,-4,30),null);
 });
+
+import {annualSales} from '../js/reports.js';
+test('annual sale detail preserves historical share quantities across later splits and renames',()=>{
+  const item={id:'stock:NEW',type:'stock',symbol:'NEW',trades:[buy(1,2,100,2),{d:day(2),k:'sell',n:1,p:120,fee:1}],
+    conversions:[{from:'OLD',ratio:2,d:day(3),priorSplits:[]}]};
+  const r=annualSales([item],{[item.id]:{splits:[[day(4),3]]}},2025);
+  assert.equal(r.rows[0].saleUnits,1);
+  assert.equal(r.rows[0].symbol,'OLD');
+  assert.equal(r.rows[0].basis,101);
+  assert.equal(r.rows[0].proceeds,119);
+  assert.ok(Math.abs(r.short-18)<1e-9);
+  assert.deepEqual(annualSales([{...item,trades:item.trades.slice(1)}],{},2025),{missing:['NEW']});
+});

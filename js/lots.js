@@ -80,7 +80,7 @@ export function compareLots(trades, splits = [], method = false) {
     function consume(lot, amount) {
       const sold = Math.min(lot.quantity, amount);
       const profit = sold * (net/quantity - lot.price);
-      sales.push({bought:lot.date,sold:trade.d,units:sold,profit,long:longTerm(lot.date,trade.d),
+      sales.push({bought:lot.date,sold:trade.d,units:sold,saleUnits:sold/factor,profit,long:longTerm(lot.date,trade.d),
         proceeds:sold*net/quantity,basis:sold*lot.price,lotId:lot.trade.lotId});
       gain += profit;
       remaining -= sold;

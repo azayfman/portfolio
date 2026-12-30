@@ -189,3 +189,27 @@ export function gainTax(short,long,ordinary,preferred) {
   const taxableLong=Math.max(0,long+Math.min(0,short));
   return {taxableShort,taxableLong,estimate:(taxableShort*ordinary+taxableLong*preferred)/100};
 }
+
+// Annual broker reconciliation uses units and ticker at execution. Later
+// splits must not change historical quantities or the distribution of fees.
+import {compareLots as recordedLots} from './lots.js';
+import {actionFacts, symbolOn} from './corporate.js';
+export function annualSales(items,facts,year) {
+  const yearOf=d=>new Date(d).getUTCFullYear();
+  const rows=[],missing=[];
+  let short=0,long=0;
+  for (const item of items) {
+    const trades=item.trades.filter(t=>yearOf(t.d)<=year);
+    if (!trades.some(t=>t.k==='sell' && yearOf(t.d)===year)) continue;
+    const adjusted=actionFacts(item,facts[item.id]);
+    const result=adjusted?.conflicting ? null : recordedLots(trades,adjusted?.splits,'recorded');
+    if (!result) {missing.push(item.symbol);continue;}
+    for (const sale of result.sales) {
+      if (yearOf(sale.sold)!==year) continue;
+      if (sale.long) long+=sale.profit; else short+=sale.profit;
+      rows.push({...sale,symbol:symbolOn(item,sale.sold),type:item.type});
+    }
+  }
+  if (missing.length) return {missing};
+  return {rows:rows.sort((a,b)=>a.sold-b.sold),missing,short,long};
+}
