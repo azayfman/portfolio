@@ -207,6 +207,35 @@ try {
   await page.getByLabel('Current screen password').fill(secret);
   await click('Remove screen lock',page);
   await page.getByText('Screen lock is off.').waitFor();
+  if (await page.evaluate(()=>!!navigator.locks && !!crypto.subtle)) {
+    await page.locator('#set-accounts > summary').click();
+    await page.getByText('New encrypted portfolio',{exact:true}).click();
+    await page.getByLabel('Encrypted portfolio name').fill('Second');
+    await page.getByLabel('New portfolio password').fill(secret);
+    await page.getByLabel('Confirm portfolio password').fill(secret);
+    await click('Create encrypted portfolio',page);
+    const unlock=async phrase=>{
+      await page.getByLabel('Portfolio password',{exact:true}).fill(phrase);
+      await click('Open encrypted portfolio',page);
+    };
+    await unlock('incorrect');
+    await page.getByText(/Incorrect password or unreadable/).waitFor();
+    await unlock(secret);
+    await page.locator('#privacy-cover').waitFor({state:'hidden'});
+    await click('Settings',page);
+    await page.locator('#set-backup > summary').click();
+    page.once('dialog',d=>d.accept());
+    await page.locator('#set-backup input[type=file]').setInputFiles({name:'holding.json',mimeType:'application/json',
+      buffer:Buffer.from(JSON.stringify({app:'portfolio',v:4,items:[{symbol:'PRIVTEST',type:'stock',trades:[]}]}))});
+    await page.getByText(/Restored 1 symbol/).waitFor();
+    await page.waitForFunction(()=>document.querySelector('#vault-status')?.hidden);
+    assert.equal(await page.evaluate(()=>JSON.stringify(localStorage).includes('PRIVTEST')),false);
+    await page.reload();
+    await unlock(secret);
+    await page.locator('#privacy-cover').waitFor({state:'hidden'});
+    await click('Watchlist',page);
+    await view.getByText('PRIVTEST',{exact:true}).waitFor();
+  }
   assert.deepEqual(errors,[]);
   console.log(engine+' mobile checks passed');
 } finally { await browser.close(); }

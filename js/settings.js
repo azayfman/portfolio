@@ -3,10 +3,33 @@ import {lockSettings} from './lock.js';
 // The Settings screen.
 import {$, el, app, backfill, chips, dayName, link, online, store, sync, wake} from './core.js';
 import {columns, importTrades} from './import.js';
-import {accounts, account, switchTo, addPortfolio} from './accounts.js';
+import {accounts, account, switchTo, addPortfolio, addEncryptedPortfolio} from './accounts.js';
 import {protect, unlock} from './vault.js';
 import {makeBackup, readBackup} from './store.js';
 import {OUTLETS, outletOn} from './news.js';
+
+function encryptedForm() {
+  if (!navigator.locks || !crypto.subtle) return null;
+  const name=el('input',{required:true,maxlength:32,autocomplete:'off'});
+  const password=el('input',{type:'password',autocomplete:'new-password',required:true,minlength:12});
+  const again=el('input',{type:'password',autocomplete:'new-password',required:true,minlength:12});
+  const message=el('p',{role:'status',class:'fine'});
+  const submit=el('button',{class:'secondary'},'Create encrypted portfolio');
+  return el('details',{},el('summary',{},'New encrypted portfolio'),
+    el('form',{onsubmit:async e=>{
+      e.preventDefault();
+      if (password.value!==again.value) {message.textContent='Passwords must match.';return;}
+      submit.disabled=true;
+      const secret=password.value;
+      password.value=again.value='';
+      try {await addEncryptedPortfolio(name.value.trim(),secret);}
+      catch {message.textContent='Check for duplicate names or insufficient storage. Use a unique portfolio name.';}
+      finally {submit.disabled=false;}
+    }},el('p',{class:'fine'},'Starts empty. Restore a protected backup inside it to copy holdings. Existing portfolios stay unchanged. Use at least 12 characters and keep the password safe. It cannot be recovered.'),
+      el('p',{class:'fine'},'The name is public to this browser. Holdings, keys, alerts and local recovery records are encrypted at rest. Chart history reloads on each launch. Wait for saving to finish before closing. Keep a separate protected backup.'),
+      el('label',{},'Encrypted portfolio name',name),el('label',{},'New portfolio password',password),
+      el('label',{},'Confirm portfolio password',again),submit,message));
+}
 
 function keyForm(id, label, value, save) {
   const input = el('input', {id, type: 'password', autocomplete: 'new-password', autocapitalize: 'off', autocorrect: 'off', spellcheck: 'false', placeholder: 'Paste your key'});
@@ -244,7 +267,7 @@ export function settingsView() {
         accountName, el('button',{type:'button',class:'secondary',onclick:()=>{
           try { if (!addPortfolio(accountName.value.trim())) accountMessage.textContent='Enter a new, unique portfolio name.'; }
           catch { accountMessage.textContent='Could not create a portfolio. Check available storage.'; }
-        }},'Create empty portfolio'),accountMessage),
+        }},'Create empty portfolio'),accountMessage,encryptedForm()),
       setting('backup', 'Backup', store.state.backedUp ? `Last one ${dayName(store.state.backedUp.at)}` : 'Save or restore',
         el('p', {}, 'Removing the app from your Home Screen deletes everything, so keep a backup. It holds your list, amounts, notes and settings, not your keys. The app reminds you once a month if anything has changed.'),
         el('p', {class: 'fine'}, 'Standard files and local recovery copies are unencrypted. Restoring replaces this portfolio, including cash and activity.'),

@@ -86,7 +86,7 @@ function alertSheet() {
   calculate();
   redraw();
   openSheet('Price alerts', [el('p', {class: 'fine'}, 'The app checks available quotes while open. Delayed data and gaps can miss a crossing.'),
-    store.state.hidden ? el('p', {}, 'Show amounts in Portfolio to set percentage targets.') : items.length ? form : el('p', {}, 'Waiting for prices.'), closingAlert(items,account,store.state.hidden), log].filter(Boolean),
+    store.state.hidden ? el('p', {}, 'Show amounts in Portfolio to set percentage targets.') : items.length ? form : el('p', {}, 'Waiting for prices.'), account?.encrypted ? null : closingAlert(items,account,store.state.hidden), log].filter(Boolean),
     {redraw: () => { if (shown !== store.quotes[pick.value]) calculate(); redraw(); }});
 }
 
