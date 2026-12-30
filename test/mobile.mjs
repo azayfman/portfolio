@@ -72,6 +72,20 @@ try {
   await click('Close');
   await click('Show amounts',view);
   await page.getByText('Performance, cash & goals').click();
+  await sheet.getByText('ETF holdings & overlap').click();
+  const funds=sheet.locator('details').filter({has:page.locator('summary',{hasText:'ETF holdings & overlap'})});
+  await funds.locator('input[type=file]').setInputFiles({name:'weights.csv',mimeType:'text/csv',
+    buffer:Buffer.from('fund,symbol,weight_percent\nAAPL,EXAMPLE,50')});
+  await funds.getByText('All identified exposures').click();
+  await funds.getByText('50.00%',{exact:true}).waitFor();
+  await fits(sheet);
+  await sheet.getByText('Benchmark & risk').click();
+  await sheet.getByText('Edit custom benchmark').click();
+  await sheet.getByLabel('MSFT · stock (%)',{exact:true}).fill('100');
+  await click('Save benchmark');
+  await sheet.getByText('Benchmark saved.').waitFor();
+  await click('Clear benchmark');
+  await sheet.getByText('Benchmark cleared.').waitFor();
   await sheet.getByText('Tax lots & sale preview').click();
   await sheet.getByLabel('Lot selection').selectOption({index:2});
   await sheet.getByText('Preview selling specific lots').click();
