@@ -2,7 +2,7 @@ import {app, button, dateName, el, own, store} from './core.js';
 import {openSheet} from './sheet.js';
 import {activity, today} from './trades.js';
 import {change, gainSeries, money, percent, totals} from './math.js';
-import {returns, risk, annualReturn, project, compareLots} from './reports.js';
+import {reconcileCash, returns, risk, annualReturn, project, compareLots} from './reports.js';
 
 const day = 86400000;
 const note = text => el('p', {class:'fine'}, text);
@@ -111,6 +111,39 @@ function plan(t) {
     }), store.state.goal && !t.unpriced ? note('Current progress · '+(100*t.value/store.state.goal).toFixed(1)+'%') : null);
 }
 
+function reconciliation() {
+  const opening = field('Opening cash ($)', '');
+  const date = el('input', {type:'date', required:true, max:new Date(today()).toISOString().slice(0,10)});
+  const preview = el('div', {class:'stack', 'aria-live':'polite'});
+  function calculate() {
+    if (!date.reportValidity() || !opening.lastChild.reportValidity()) return;
+    const {changed, cash} = store.state;
+    const r = reconcileCash(store.state, Date.parse(date.value), opening.lastChild.valueAsNumber, today());
+    const apply = () => {
+      if (changed !== store.state.changed || cash !== store.state.cash) {
+        preview.replaceChildren(note('Your records changed. Preview again.'));
+        return;
+      }
+      if (!confirm('Replace your current cash balance with ' + money(r.balance) + '?')) return;
+      if (store.set({cash:r.balance || null, changed:changed+1})) { app.render(); openInsights(); }
+      else preview.replaceChildren(note('Could not save. Check storage and reopen your portfolio.'));
+    };
+    preview.replaceChildren(grid(fact('Transfers', change(r.transfers)), fact('Purchases', money(r.buy)),
+      fact('Net sales', money(r.sell)), fact('Dividends', money(r.dividend))));
+    if (r.undated) preview.append(note('Undated purchases excluded. Include their effect in opening cash or enter dates first.'));
+    if (r.balance == null) preview.append(note(r.missing ? 'Add missing trade prices to finish.' : 'Balance exceeds the supported range.'));
+    else {
+      preview.append(grid(fact('Calculated cash', money(r.balance)), fact('Adjustment', change(r.balance - (cash || 0)))));
+      if (r.balance < 0) preview.append(note('Check opening cash and missing deposits. Negative balances cannot be applied.'));
+      else if (r.balance !== (cash || 0)) preview.append(button('Apply calculated cash', apply, 'primary'));
+      else preview.append(note('Your cash balance matches.'));
+    }
+  }
+  return el('details', {}, el('summary', {}, 'Reconcile cash'), el('div', {class:'inside stack', oninput:()=>preview.replaceChildren()},
+    note('Enter cash before the first day below. Preview includes transfers, trades with fees and recorded dividends through today. It excludes estimated dividends and manual cash adjustments. Check statement dates, especially ex-dividend dates, before applying.'),
+    el('label', {}, 'First day to include', date), opening, button('Preview balance', calculate), preview));
+}
+
 function ledger() {
   const {cash, flows} = store.state;
   const amount = field('Amount ($)', '',.01), date = el('input',{type:'date',required:true,max:new Date(today()).toISOString().slice(0,10)});
@@ -138,5 +171,5 @@ export function openInsights() {
   const {items, hidden, cash} = store.state, t = totals(items, store.quotes, cash), rows = activity(items, store.facts);
   openSheet('Performance & planning',el('div',{class:'stack'},
     hidden === 'all' ? note('Show percentages on Portfolio to view performance.') : [performance(rows),income(rows)],
-    hidden ? note('Show amounts on Portfolio to plan goals and record cash transfers.') : [lotReport(items),ledger(),simulation(items),plan(t)]));
+    hidden ? note('Show amounts on Portfolio to plan goals and record cash transfers.') : [lotReport(items),ledger(),reconciliation(),simulation(items),plan(t)]));
 }

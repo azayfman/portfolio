@@ -107,3 +107,15 @@ test('chart averages and oscillators use complete history and honest warmup peri
   const flat = indicators(Array.from({length: 20}, (_, t) => [t, 1]));
   assert.equal(flat.get(19).rsi, 50);
 });
+
+import {reconcileCash} from '../js/reports.js';
+test('statement reconciliation includes dated fills and transfers once and ignores estimates', () => {
+  const state = {cash: 500, flows: [{d: day(1), amount: 200}, {d: day(2), amount: -10}],
+    items: [stock({...buy(2, 1, 10), open:true}, buy(2, 2, 10, 1), sell(3, 1, 15, .25),
+      {k:'dividend', n:1.25, d:day(3)}, buy(4, 1, null))]};
+  const result = reconcileCash(state, day(2), 100, day(3));
+  assert.equal(result.undated, 1);
+  assert.equal(result.balance, 85);
+  assert.equal(reconcileCash({...state, cash:85}, day(2), 100, day(3)).balance, 85);
+  assert.equal(reconcileCash(state, day(2), 100, day(4)).balance, null);
+});

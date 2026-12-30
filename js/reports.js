@@ -95,3 +95,22 @@ export function compareLots(trades, splits, newest = false) {
   }
   return {realized, lots, basis: lots.reduce((v, l) => v + l.quantity * l.price, 0)};
 }
+
+// Rebuild from a statement balance, never from the current cash (which already
+// includes transfers). Use entered amounts only, in original trade units.
+export function reconcileCash({items, flows}, start, opening, end) {
+  const sums = {transfers: 0, buy: 0, sell: 0, dividend: 0};
+  let missing = 0, undated = 0;
+  const within = d => d >= start && d <= end;
+  for (const f of flows) if (within(f.d)) sums.transfers += f.amount;
+  for (const item of items) for (const t of item.trades) {
+    if (t.open) { undated++; continue; }
+    if (!within(t.d)) continue;
+    const amount = tradeAmount(t);
+    if (amount == null) missing++;
+    else sums[t.k] += amount;
+  }
+  const net = opening + sums.transfers - sums.buy + sums.sell + sums.dividend;
+  const cents = Math.round(net * 100);
+  return {...sums, missing, undated, balance: missing || !Number.isSafeInteger(cents) ? null : cents / 100};
+}
