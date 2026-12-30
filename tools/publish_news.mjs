@@ -61,6 +61,11 @@ for (const query of [
   '("agrees to buy" OR "signs definitive agreement" OR "to acquire" OR "confirms talks" OR "announces merger") (shares OR buyout OR acquisition OR deal)',
   `${press} ("denies" OR "talks end" OR "no plans" OR "announces" OR "agrees to buy" OR "to acquire" OR "confirms") (company OR shares OR acquisition OR merger OR investment OR takeover)`,
 ]) SOURCES.push(['Google News', 'news', search(query + ' when:7d')]);
+const DIRECT = SOURCES.length;
+SOURCES.push(
+  ['The Wall Street Journal','news','https://feeds.content.dowjones.io/public/rss/WSJcomUSBusiness'],
+  ['TechCrunch','news','https://techcrunch.com/category/startups/feed/']
+);
 const COMPANY = 20; // from here on, only outlets the app knows by name are kept
 const KEEP = {news: 72 * HOUR, video: 72 * HOUR, community: 7 * 24 * HOUR, official: 30 * 24 * HOUR}, MOST = {news: 40, video: 15, community: 20, official: 15};
 
@@ -147,9 +152,9 @@ async function load([source, kind, url], place) {
   if (source === 'Hacker News') list = parseHN(JSON.parse(await get(url)));
   else if (source === 'Stocktwits') list = parseStocktwits(JSON.parse(await get(url)), Date.now());
   else list = parseFeed(await get(url), source, kind);
-  if (GENERAL.has(source) || kind === 'video') list = list.filter(n => MATTERS.test(n.t));
-  if (place >= COMPANY) list = list.filter(n => outletOf(n.s) !== 'other');
-  if (place >= EVENTS) list = list.filter(n => phase(n.t) !== 'news' && (MATTERS.test(n.t) || /\b(stake|buy|bid|offer|partnership|contract|licensing|product|IPO|cooperation)\b/i.test(n.t)));
+  if (place === DIRECT || GENERAL.has(source) || kind === 'video') list = list.filter(n => MATTERS.test(n.t));
+  if (place >= COMPANY && place < DIRECT) list = list.filter(n => outletOf(n.s) !== 'other');
+  if (place >= EVENTS && place < DIRECT) list = list.filter(n => phase(n.t) !== 'news' && (MATTERS.test(n.t) || /\b(stake|buy|bid|offer|partnership|contract|licensing|product|IPO|cooperation)\b/i.test(n.t)));
   if (!list.length) throw new Error('no headlines');
   return list;
 }

@@ -331,3 +331,11 @@ test('personal review history groups citations, ignores price moves and counts e
   assert.deepEqual(reviewHistory([original,n,c,{...n,t:'Alpha announces deal'}]),[
     {name:'Reuters',n:1,supports:0,contradicts:1,uncertain:0}]);
 });
+
+import {outletOf,outletOn,isPaid} from '../js/news.js';
+test('additional financial and technology outlets respect paid filters and wire opt-ins',()=>{
+  assert.equal(outletOf('Nikkei Asia'),'nikkei');
+  assert.equal(isPaid({s:'The Information',k:'news'}),true);
+  assert.equal(outletOn({},outletOf('PR Newswire')),false);
+  assert.equal(outletOn({techcrunch:false},outletOf('TechCrunch')),false);
+});

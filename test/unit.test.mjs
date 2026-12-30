@@ -354,7 +354,7 @@ test('outlets are recognised by the names feeds use', () => {
   for (const [name, id] of Object.entries(names)) assert.equal(outletOf(name), id, name);
   assert.ok(outletOn({}, 'reuters') && !outletOn({}, 'other') && !outletOn({reuters: false}, 'reuters'));
   for (const [name] of SOURCES) if (name !== 'Google News') assert.notEqual(outletOf(name), 'other', name);
-  assert.equal(OUTLETS.filter(o => o.on).length, 15);
+  assert.equal(OUTLETS.filter(o => o.on).length, 21);
   const item = (symbol, name) => mentions({symbol, name});
   assert.ok(item('GOOGL', 'Alphabet')({t: 'Google wins appeal', tags: []}) && item('META', 'Meta Platforms')({t: 'Meta cuts jobs', tags: []}));
   assert.ok(!item('WELL', 'Welltower')({t: 'Stocks end the year WELL up', tags: []}));

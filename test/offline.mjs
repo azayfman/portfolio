@@ -639,15 +639,15 @@ await first.goto(url);
 await first.getByRole('button', {name: /^SCCO/}).waitFor();
 if (process.env.SHOTS) await first.screenshot({path: `${process.env.SHOTS}/8-new.png`});
 await first.getByRole('button', {name: 'Settings'}).click();
-await first.getByText('15 of 22 on').click();
+await first.getByText('21 of 31 on').click();
 const marketWatch = first.getByRole('checkbox', {name: 'MarketWatch'});
 await first.evaluate(() => document.fonts.ready);
 await marketWatch.evaluate(el => el.scrollIntoView({block:'center',behavior:'instant'}));
 await marketWatch.check();
-await first.getByText('16 of 22 on').waitFor();
+await first.getByText('22 of 31 on').waitFor();
 if (process.env.SHOTS) { await first.evaluate(() => scrollBy(0, 200)); await first.screenshot({path: `${process.env.SHOTS}/9-sources.png`}); }
 await first.getByRole('button', {name: 'Use the recommended sources'}).click();
-await first.getByText('15 of 22 on').waitFor();
+await first.getByText('21 of 31 on').waitFor();
 await clean.close();
 
 const wide = await page.evaluate(() => document.documentElement.scrollWidth > innerWidth);

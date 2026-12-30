@@ -78,6 +78,9 @@ export const OUTLETS = [
   ['ft', 'Financial Times', true], ['cnbc', 'CNBC', true], ['nyt', 'The New York Times', true, /^(the )?new york times/i], ['barrons', "Barron's", true], ['economist', 'The Economist', true, /^(the )?economist/i],
   ['bbc', 'BBC', true], ['guardian', 'The Guardian', true, /^(the )?guardian/i], ['fed', 'Federal Reserve', true], ['sec', 'SEC', true, /^sec$/i],
   ['decrypt', 'Decrypt (crypto)', true, /^decrypt/i], ['hn', 'Hacker News (money stories)', true, /^hacker news/i],
+  ['nikkei','Nikkei Asia',true,/^nikkei(?: asia)?$/i], ['axios','Axios',true], ['semafor','Semafor',true],
+  ['information','The Information',true], ['techcrunch','TechCrunch',true], ['morningstar','Morningstar',true],
+  ['prnewswire','PR Newswire',false], ['businesswire','Business Wire',false], ['globe','GlobeNewswire',false],
   ['cointelegraph', 'Cointelegraph (crypto)', false, /^cointelegraph/i], ['marketwatch', 'MarketWatch', false], ['yahoo', 'Yahoo Finance', false, /^yahoo/i], ['investing', 'Investing.com', false],
   ['seekingalpha', 'Seeking Alpha', false], ['stocktwits', 'Stocktwits', false], ['other', 'Everyone else on Google News', false, /^$/],
 ].map(([id, name, on, test]) => ({id, name, on, test: test ?? new RegExp(`^${name.replace(/[.]/g, '\\.').replace("'", "['\u2019]")}`, 'i')}));
@@ -86,7 +89,7 @@ export const outletOf = source => (OUTLETS.find(o => o.test.test(source)) ?? OUT
 export const outletOn = (chosen, id) => chosen?.[id] ?? OUTLETS.find(o => o.id === id).on;
 
 // These usually ask for a subscription. Their videos are mostly free.
-const PAID = new Set(['bloomberg', 'wsj', 'ft', 'nyt', 'barrons', 'economist']);
+const PAID = new Set(['nikkei','information','bloomberg', 'wsj', 'ft', 'nyt', 'barrons', 'economist']);
 export const isPaid = n => n.k !== 'video' && PAID.has(outletOf(n.s));
 
 export function mentions(item) {
