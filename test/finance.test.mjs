@@ -158,3 +158,16 @@ test('volume bars aggregate only known quantities and VWAP resets at the window 
   assert.equal(aggregate(points,1)[0][6],undefined);
   assert.deepEqual(weightedPrices(points),[]);
 });
+
+import {benchmarkRisk} from '../js/reports.js';
+test('weekly risk matches exact dates, excludes current week and rejects large gaps or constant benchmark beta',()=>{
+  const rows = Array.from({length:16},(_,i)=>({date:day(3+7*i),index:1+i*.01+(i%2)*.015}));
+  const points = rows.map(r=>[r.date,r.index]);
+  const risk = benchmarkRisk(rows,points,rows.at(-1).date);
+  assert.equal(risk.n,14);
+  assert.equal(risk.beta,1);
+  assert.equal(risk.correlation,1);
+  assert.equal(risk.tracking,0);
+  assert.equal(benchmarkRisk(rows,points.toSpliced(7,1),day(130)),null);
+  assert.equal(benchmarkRisk(rows,points.map(([d])=>[d,100]),day(130)).beta,null);
+});

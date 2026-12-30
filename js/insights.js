@@ -2,7 +2,7 @@ import {app, button, dateName, el, own, store} from './core.js';
 import {openSheet} from './sheet.js';
 import {activity, today} from './trades.js';
 import {change, gainSeries, money, percent, totals} from './math.js';
-import {longTerm, rebalance, reconcileCash, returns, risk, annualReturn, project, compareLots} from './reports.js';
+import {benchmarkRisk, longTerm, rebalance, reconcileCash, returns, risk, annualReturn, project, compareLots} from './reports.js';
 
 const day = 86400000;
 const note = text => el('p', {class:'fine'}, text);
@@ -11,6 +11,28 @@ const grid = (...children) => el('dl', {class:'facts'}, ...children);
 const section = (name, ...nodes) => el('section', {class:'part stack'}, el('h3', {}, name), nodes);
 const field = (name, value, min = 0, max = 1e12) => el('label', {}, name,
   el('input', {value, type:'number', min, max, step:'any', required:true, inputmode: min < 0 ? 'text' : 'decimal'}));
+
+function compareBenchmark(series) {
+  const candidates = new Map([['stock:SPY','SPY'],...store.state.items.map(i=>[i.id,i.symbol+' · '+i.type])]);
+  const choose = el('select', {'aria-label':'Performance benchmark'},
+    [...candidates].filter(([id])=>store.history[id]?.points?.length).map(([id,label])=>el('option',{value:id},label)));
+  if (!choose.length) return null;
+  const output = el('div',{'aria-live':'polite'});
+  function calculate() {
+    const r = benchmarkRisk(series,store.history[choose.value]?.points ?? [],today());
+    if (!r) return output.replaceChildren(note('Requires 12 consecutive weekly returns with matching prices and no large gaps.'));
+    output.replaceChildren(note(dateName(r.start)+' – '+dateName(r.end)+' · '+r.n+' weeks'),
+      grid(fact('Portfolio',percent(r.portfolio,1)),fact('Benchmark',percent(r.benchmark,1)),
+        fact('Annualized volatility',percent(r.volatility,1)),fact('Tracking error',percent(r.tracking,1)),
+        fact('Beta',r.beta?.toFixed(2) ?? '—'),fact('Correlation',r.correlation?.toFixed(2) ?? '—')));
+  }
+  calculate();
+  choose.addEventListener('change',calculate);
+  return el('details', {},el('summary',{},'Benchmark & risk'),
+    el('div',{class:'inside stack'},choose,output,
+      note('Uses the last shared price date in each completed week, up to 52 weeks. Portfolio returns include recorded or estimated dividends. The benchmark excludes dividends. Trading hours can differ.'),
+      note('Volatility and tracking error measure variation in weekly returns and differences from the benchmark, scaled to a year. Beta measures sensitivity to the benchmark. Correlation measures how closely they move together.')));
+}
 
 function performance(rows) {
   const gains = gainSeries(store.state.items, store.history, store.quotes, store.facts);
@@ -31,6 +53,7 @@ function performance(rows) {
     }), annual === null ? null : fact('Annual money-weighted return', percent(annual,1)),
     fact('Max drawdown',percent(stats.drawdown,1)),
     stats.trough && fact('Recovery',stats.recovery ? dateName(stats.recovery) : 'Still below peak')),
+    store.state.hidden ? null : compareBenchmark(series),
     note('Drawdown uses the deepest decline from a previous peak. Monthly values include partial months.'),
     el('details', {}, el('summary', {}, 'Monthly returns'), grid([...groups].reverse().map(([month, index]) => fact(month,percent(index-1,1))))),
     store.state.hidden ? null : grid([['Best',stats.best],['Worst',stats.worst]].map(([label,row]) => fact(label + ' interval ending ' + dateName(row.date), change(row.change)))));

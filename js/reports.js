@@ -151,3 +151,34 @@ export function longTerm(bought, sold) {
   if (date.getUTCMonth() !== month) date.setUTCDate(0);
   return sold > date.getTime();
 }
+
+// Last common observation per completed calendar week, Monday to Sunday.
+// Reject long gaps instead of treating multi-week returns as weekly moves.
+export function benchmarkRisk(series, points, now) {
+  const prices = new Map(points), weeks = new Map();
+  const week = d => Math.floor((d / DAY + 3) / 7);
+  for (const {date,index} of series) {
+    const price = prices.get(date);
+    if (week(date) >= week(now) || !(price > 0) || !(index > 0)) continue;
+    weeks.set(week(date),{date,index,price});
+  }
+  const pairs = [...weeks.values()].slice(-53);
+  const n = pairs.length - 1;
+  if (n < 12) return null;
+  const xs = [], ys = [];
+  for (let i=1; i<=n; i++) {
+    const a = pairs[i-1], b = pairs[i];
+    if (week(b.date)-week(a.date) !== 1 || b.date-a.date > 10*DAY || b.date-a.date < 4*DAY) return null;
+    xs.push(b.price/a.price-1);
+    ys.push(b.index/a.index-1);
+  }
+  const mean = list => list.reduce((s,x)=>s+x,0)/n;
+  const mx = mean(xs), my = mean(ys);
+  const covariance = (x,y,a,b) => x.reduce((s,v,i)=>s+(v-a)*(y[i]-b),0)/(n-1);
+  const vx = covariance(xs,xs,mx,mx), vy = covariance(ys,ys,my,my), cov = covariance(xs,ys,mx,my);
+  return {n, start:pairs[0].date,end:pairs[n].date,
+    portfolio:pairs[n].index/pairs[0].index-1, benchmark:pairs[n].price/pairs[0].price-1,
+    volatility:Math.sqrt(52*vy), tracking:Math.sqrt(52*Math.max(0,vx+vy-2*cov)),
+    beta:vx>1e-15 ? cov/vx : null,
+    correlation:vx>1e-15 && vy>1e-15 ? Math.min(1,Math.max(-1,cov/Math.sqrt(vx*vy))) : null};
+}
