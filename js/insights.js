@@ -240,8 +240,10 @@ function cashHistory(history) {
 }
 
 function reconciliation() {
-  const opening = field('Opening cash ($)', '');
+  const ledger = store.state.cashLedger;
+  const opening = field('Opening cash ($)', ledger?.opening ?? '');
   const date = el('input', {type:'date', required:true, max:new Date(today()).toISOString().slice(0,10)});
+  if (ledger) date.value = new Date(ledger.start).toISOString().slice(0,10);
   const through = el('input', {type:'date', required:true, max:date.max, value:date.max});
   const preview = el('div', {class:'stack', 'aria-live':'polite'});
   function calculate() {
@@ -249,13 +251,16 @@ function reconciliation() {
     if (!date.reportValidity() || !through.reportValidity() || !opening.lastChild.reportValidity()) return;
     const {changed, cash} = store.state;
     const r = reconcileCash(store.state, Date.parse(date.value), opening.lastChild.valueAsNumber, Date.parse(through.value));
-    const apply = () => {
+    const apply = automatic => {
       if (changed !== store.state.changed || cash !== store.state.cash) {
         preview.replaceChildren(note('Your records changed. Preview again.'));
         return;
       }
-      if (!confirm('Replace your current cash balance with ' + money(r.balance) + '?')) return;
-      if (store.set({cash:r.balance || null, changed:changed+1})) { app.render(); openInsights(); }
+      const message = automatic ? 'Set cash to ' + money(r.balance) + ' and recalculate it after every dated trade, dividend and transfer? Changes to earlier records will also affect cash.' :
+        'Replace your current cash balance with ' + money(r.balance) + '?';
+      if (!confirm(message)) return;
+      const cashLedger = automatic ? {start:Date.parse(date.value),opening:opening.lastChild.valueAsNumber} : null;
+      if (store.set({cashLedger, cash:r.balance || null, changed:changed+1})) { app.render(); openInsights(); }
       else preview.replaceChildren(note('Could not save. Check storage and reopen your portfolio.'));
     };
     preview.replaceChildren(grid(fact('Transfers', change(r.transfers)), fact('Purchases', money(r.buy)),
@@ -270,8 +275,12 @@ function reconciliation() {
       }
       preview.append(grid(fact('Calculated cash', money(r.balance)), fact('Adjustment', change(r.balance - (cash || 0)))));
       if (r.balance < 0) preview.append(note('Check opening cash and missing deposits. Negative balances cannot be applied.'));
-      else if (r.balance !== (cash || 0)) preview.append(button('Apply calculated cash', apply, 'primary'));
-      else preview.append(note('Your cash balance matches.'));
+      else {
+        if (r.history.some(row=>row.balance < 0)) preview.append(note('Cash went below zero on a past date. Check transfer dates and the opening amount.'));
+        if (r.balance === (cash || 0)) preview.append(note('Your cash balance matches.'));
+        else if (!ledger) preview.append(button('Apply calculated cash', () => apply(false), 'primary'));
+        preview.append(button(ledger ? 'Update automatic cash' : 'Turn on automatic cash', () => apply(true)));
+      }
     }
   }
   return el('details', {}, el('summary', {}, 'Reconcile cash'), el('div', {class:'inside stack', oninput:()=>preview.replaceChildren()},
@@ -280,22 +289,30 @@ function reconciliation() {
 }
 
 function ledger() {
-  const {cash, flows} = store.state;
+  const {cash, flows, cashLedger} = store.state;
   const amount = field('Amount ($)', '',.01), date = el('input',{type:'date',required:true,max:new Date(today()).toISOString().slice(0,10)});
   date.value = date.max;
   const error = el('p',{role:'alert',class:'error'});
   function adjust(delta, next) {
     const balance = Math.round(((cash || 0)+delta)*100)/100;
-    if (balance<0) {error.textContent='This would make cash negative.';return;}
+    if (!cashLedger && balance<0) {error.textContent='This would make cash negative.';return;}
     if (store.set({cash: balance || null,flows:next,changed:store.state.changed+1})) {app.render(); openInsights();}
   }
   const apply = sign => {
     if (!amount.lastChild.reportValidity() || !date.reportValidity()) return;
+    if (cashLedger && Date.parse(date.value) < cashLedger.start) {
+      error.textContent = 'This date is before the opening cash balance. Change the starting date in Reconcile cash.';
+      return;
+    }
     const delta = sign * Math.round(Number(amount.lastChild.value)*100)/100;
     adjust(delta,[...flows,{amount:delta,d:Date.parse(date.value)}]);
   };
   return section('Cash transfers',grid(fact('Cash',money(cash||0)),fact('Net transfers',change(flows.reduce((s,f)=>s+f.amount,0)))),
-    note('Transfers update cash immediately. Manual cash edits, trades and dividends are separate. Only transfers entered here count toward net deposits.'),
+    cashLedger ? [note('Automatic cash is on from ' + dateName(cashLedger.start) + '. Dated trades, recorded dividends and transfers update cash. Earlier transfers are already part of the opening balance.'),
+      button('Switch to manual cash', () => {
+        if (confirm('Keep current cash and stop adjusting it for trades and dividends?') &&
+            store.set({cashLedger:null,changed:store.state.changed+1})) { app.render(); openInsights(); }
+      }, 'quiet')] : note('Transfers update cash immediately. Manual cash edits, trades and dividends are separate. Only transfers entered here count toward net deposits.'),
     amount,el('label',{},'Transfer date',date), error,
     el('div',{class:'pair-buttons'},button('Deposit',()=>apply(1)),button('Withdraw',()=>apply(-1))),
     [...flows].reverse().map(f=>el('div',{class:'line'},dateName(f.d),change(f.amount),button('Undo transfer',()=>{

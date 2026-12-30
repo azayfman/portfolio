@@ -35,3 +35,20 @@ export function reconcileCash({items, flows}, start, opening, end) {
   }
   return {...sums, missing, undated, history, balance: cents(total)};
 }
+
+export function validOpening(record, end) {
+  return record && Number.isSafeInteger(record.start) && record.start % 86400000 === 0 &&
+    record.start >= -8.64e15 && record.start <= end &&
+    Number.isFinite(record.opening) && record.opening >= 0 && record.opening <= 1e12;
+}
+
+// Called for edits, deletes, undo, imports and restores. A transaction and
+// its cash effect must be saved together or neither is saved.
+export function linkedCash(state, end) {
+  if (!validOpening(state.cashLedger, end)) return {error:'Check the opening cash date and amount.'};
+  const {start, opening} = state.cashLedger;
+  const {balance} = reconcileCash(state, start, opening, end);
+  if (balance == null) return {error:'Automatic cash needs a valid price for every dated trade since the opening balance.'};
+  if (balance < 0) return {error:'This would make cash negative. Record any missing deposits or review automatic cash in Performance, cash & goals.'};
+  return {cash:balance || null};
+}

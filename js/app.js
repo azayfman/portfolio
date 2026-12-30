@@ -139,8 +139,7 @@ function warnConflict() {
 }
 store.onBlocked = warnConflict;
 store.onEditSaved = () => $('save-error')?.remove();
-store.onSaveError = () => {
-  const message = 'Change not saved. Check device storage and try again.';
+store.onSaveError = (message = 'Change not saved. Check device storage and try again.') => {
   const sheet = $('sheet');
   if (!sheet.open) { toast(message); return; }
   let note = $('save-error');

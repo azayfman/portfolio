@@ -171,3 +171,34 @@ test('a failed edit cannot leak into the next save or remove cached data', () =>
   assert.equal(createStore(disk).find(id).shares,1);
   assert.equal(createStore(disk).find('stock:TEST'),undefined);
 });
+
+test('automatic cash is opt-in, rejects incomplete fills and survives edits, deletes, undo and backups', () => {
+  const disk=memory(), s=createStore(disk), start=Date.UTC(2022,1,1);
+  const deposit = {amount:20,d:start}, cashLedger={start,opening:50};
+  s.add('stock','ABC',{shares:1,cost:10,day:start});
+  assert.equal(s.state.cash,null);
+  assert.ok(s.set({cashLedger,flows:[deposit],cash:999}));
+  assert.equal(s.state.cash,60);
+  assert.equal(s.add('stock','ABC',{shares:5,cost:12,day:start,fee:1}),null);
+  assert.match(s.editError,/negative/);
+  assert.equal(s.add('stock','ABC',{shares:1,day:start}),null);
+  assert.match(s.editError,/valid price/);
+  assert.equal(s.find('stock:ABC').shares,1);
+  assert.ok(s.add('stock','ABC',{shares:1,cost:12,day:start,fee:1}));
+  assert.equal(s.state.cash,47);
+  const undo=s.takeOut('stock:ABC');
+  assert.equal(s.state.cash,70);
+  undo();
+  assert.equal(s.state.cash,47);
+  const fresh=createStore(disk);
+  assert.equal(fresh.state.cash,47);
+  const b=JSON.parse(makeBackup(fresh.state));
+  assert.deepEqual(b.settings.cashLedger,cashLedger);
+  b.settings.cash=1;
+  assert.equal(readBackup(JSON.stringify(b)).settings.cash,47);
+  b.settings.cashLedger.opening=-1;
+  assert.equal(readBackup(JSON.stringify(b)),null);
+  assert.ok(fresh.set({cashLedger:null}));
+  fresh.takeOut('stock:ABC');
+  assert.equal(fresh.state.cash,47);
+});

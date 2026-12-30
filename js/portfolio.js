@@ -218,7 +218,7 @@ export function portfolioView() {
       t.dayBase ? el('details', {id: 'daily-calculation'}, el('summary', {}, 'How daily change works'),
         el('p', {class: 'fine'}, 'Stock gains include sales and fees for the latest quoted session. The percentage uses the previous value plus new purchases, excluding cash and dividends. Undated balances count as held overnight. Crypto uses the last completed UTC close plus dated purchases and net sales.')) : null,
       !hasCost && t.uncosted ? el('p', {class: 'fine'}, 'Add purchase costs to see unrealized gain.') : null,
-      !items.length ? el('p', {class: 'fine'}, 'No open positions. Update cash separately to include sale proceeds.') : null) : null,
+      !items.length ? el('p', {class: 'fine'}, store.state.cashLedger ? 'No open positions. Automatic cash is on.' : 'No open positions. Update cash separately to include sale proceeds.') : null) : null,
     notes.length ? el('p', {class: 'fine'}, notes.join(' ')) : null,
     same ? el('section', {class: 'card'}, el('h2', {}, 'Against the S&P 500'),
       el('p', {}, Math.abs(gained - same.gain) <= Math.abs(same.gain) * .01 ? 'Your picks and the index are about level.' : gained > same.gain ? 'Your picks are ahead of the index.' : 'The index is ahead of your picks.'),
@@ -230,7 +230,7 @@ export function portfolioView() {
           : 'SPY comparison needs complete trade and market prices, confirmed splits and enough proceeds to cover each sale.') : null,
     el('div', {class: 'stack positions'}, el('h2', {}, 'Holdings'), ways,
       el('ul', {class: 'list'}, list.map(i => row(i, {total: t.value, show: holdSort, quotes})),
-        el('li', {}, el('button', {type: 'button', class: 'row', onclick: () => app.openCash()}, el('span', {class: 'who'}, el('b', {}, cash ? 'Cash' : 'Add cash')), el('span', {class: 'figures'}, el('b', {}, cash ? own(money(cash)) : '')))))),
+        el('li', {}, el('button', {type: 'button', class: 'row', onclick: () => app.openCash()}, el('span', {class: 'who'}, el('b', {}, store.state.cashLedger ? 'Cash · automatic' : cash ? 'Cash' : 'Add cash')), el('span', {class: 'figures'}, el('b', {}, cash ? own(money(cash)) : '')))))),
     active.some(i => !isHeld(i)) ? el('details', {id: 'closed-positions'}, el('summary', {}, 'Closed positions & other activity'),
       el('ul', {class: 'list'}, active.filter(i => !isHeld(i)).map(i => el('li', {}, button([
         el('b', {}, i.symbol), el('span', {}, i.sum.missingSales ? 'Incomplete' : own(change(i.sum.realized + i.sum.dividends))),

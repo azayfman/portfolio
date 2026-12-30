@@ -204,17 +204,18 @@ function tradeForm(item, trade, done) {
       return;
     }
     if (settle(trades, store.facts[item.id]).short) { error.textContent = `That sells more than you owned on ${dateName(next.d)}.`; return; }
-    if (!store.edit(item.id, {trades})) { error.textContent = 'Activity was not saved. Check device storage and retry.'; return; }
+    if (!store.edit(item.id, {trades})) { error.textContent = store.editError || 'Activity was not saved. Check device storage and retry.'; return; }
     done();
   }}, el('fieldset', {class: 'choices three'}, el('legend', {}, 'What happened'), kind('buy', 'Bought'), kind('sell', 'Sold'), kind('dividend', 'Dividend')),
   hint, amount, each, fees, date, lots.element,
+  store.state.cashLedger ? el('p', {class:'fine'}, 'Automatic cash includes dated activity from ' + dateName(store.state.cashLedger.start) + '.') : null,
   el('p', {class: 'fine'}, 'Enter same-day trades in execution order. Fees increase purchase costs and reduce sale proceeds.'), error, el('div', {class: 'pair-buttons'}, trade ? button('Delete', () => {
     if (store.find(item.id)?.trades !== item.trades) { error.textContent = 'Activity changed. Reopen this holding before deleting.'; return; }
     if (!confirm('Delete this entry from your activity?')) return;
     const before = item.trades, trades = before.filter(t => t !== trade);
     if (settle(trades, store.facts[item.id]).lotProblem) { error.textContent = 'Another sale uses these lots. Edit the sale first.'; return; }
     if (settle(trades, store.facts[item.id]).short) { error.textContent = 'A later sale depends on this. Delete that first.'; return; }
-    if (!store.edit(item.id, {trades})) { error.textContent = 'Activity was not saved. Check device storage and retry.'; return; }
+    if (!store.edit(item.id, {trades})) { error.textContent = store.editError || 'Activity was not saved. Check device storage and retry.'; return; }
     done({before, trades, label: KINDS[trade.k]});
   }) : null, el('button', {class: 'primary'}, 'Save')));
   function words() {
@@ -478,7 +479,7 @@ export function openAdd() {
     if (existing) {
       if (existing.trades.length && !confirm(`Record ${count(trade.n, existing)} as an additional purchase of ${symbol}?`)) return;
       if (!store.add(kind, symbol, {shares: trade.n, cost: trade.p, fee: trade.fee, day: trade.open ? null : trade.d})) {
-        error.textContent = 'Purchase was not saved. Check device storage and retry.';
+        error.textContent = store.editError || 'Purchase was not saved. Check device storage and retry.';
         return;
       }
       closeSheet();
@@ -531,12 +532,14 @@ export function openCash(reveal = false) {
     event.preventDefault();
     const cash = cleanAmount($('cash').value);
     if (cash === undefined) { error.textContent = 'Use a plain number, such as 2500.'; return; }
-    if (!store.set({cash: cash || null, changed: store.state.changed + 1})) {
+    if (store.state.cashLedger && !confirm('Switch to manual cash and stop adjusting it when you edit trades?')) return;
+    if (!store.set({cashLedger: null, cash: cash || null, changed: store.state.changed + 1})) {
       error.textContent = 'Cash was not saved. Check device storage and retry.';
       return;
     }
     closeSheet();
     app.render();
-  }}, field('cash', 'Cash in your account, in US dollars', {inputmode: 'decimal', placeholder: '0'}, store.state.cash), error, el('button', {class: 'primary'}, 'Save')));
+  }}, store.state.cashLedger ? el('p', {class:'fine'}, 'Automatic cash is on. Use Performance, cash & goals for transfers or to change the opening balance. Saving here switches to manual cash.') : null,
+  field('cash', 'Cash in your account, in US dollars', {inputmode: 'decimal', placeholder: '0'}, store.state.cash), error, el('button', {class: 'primary'}, 'Save')));
 }
 Object.assign(app, {openItem, openAdd, openCash});

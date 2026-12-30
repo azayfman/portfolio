@@ -76,7 +76,7 @@ function restore(found, said) {
   const list = n => n + (n === 1 ? ' symbol' : ' symbols');
   const trades = found.items.reduce((n, item) => n + item.trades.length, 0);
   const prompt = found.count ? (found.ignored ? 'Skipped '+found.ignored+' estimates or market events. ' : '') +
-      (found.broker ? 'Robinhood USD equity fills only. Check same-day execution order. Fees inferred from net amounts. ' : '') + 'Append ' + found.count + ' transactions in file order? Cash stays separate. A recovery copy will be kept.' : 'Replace ' + list(store.state.items.length) + ' and settings with ' + list(found.items.length) +
+      (found.broker ? 'Robinhood USD equity fills only. Check same-day execution order. Fees inferred from net amounts. ' : '') + 'Append ' + found.count + ' transactions in file order? ' + (store.state.cashLedger ? 'Automatic cash will update. ' : 'Cash stays separate. ') + 'A recovery copy will be kept.' : 'Replace ' + list(store.state.items.length) + ' and settings with ' + list(found.items.length) +
       (store.state.hidden ? '' : ' and ' + trades + ' activity entries') + '? A local recovery copy will be kept.';
   if (!confirm(prompt)) return;
   if (!store.restoreBackup(found)) { said.textContent = 'Restore stopped. Reload if another tab changed your data, or free device storage.'; return; }

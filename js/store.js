@@ -1,3 +1,4 @@
+import {validOpening, linkedCash} from './cash.js';
 import {validLotReferences} from './lots.js';
 import {validCheck} from './events.js';
 import {validBar} from './bars.js';
@@ -7,7 +8,7 @@ import {cleanTrades, settle, today} from './trades.js';
 // Everything the app remembers, kept on this device.
 // Keys start with "pf:" because every GitHub Pages site under one account shares the same browser storage.
 const STATE = 'pf:state', QUOTES = 'pf:quotes', HISTORY = 'pf:history', COINS = 'pf:coins', NEWS = 'pf:news', FACTS = 'pf:facts', INDEX = 'pf:index', LOG = 'pf:log', SEEN = 'pf:seen';
-export const VERSION = 4;
+export const VERSION = 5;
 
 // What a new install follows. A rule picks it, not a forecast: three broad funds, the ten largest US companies, the largest
 // company in each sector those miss, and the two largest coins. Sizes are from December 21, 2026.
@@ -55,7 +56,7 @@ const openAmount = (shares, cost, day = today()) => shares ? [{k: 'buy', d: day,
 const purchase = (shares, cost, day, fee) => shares ? cleanTrades([{k: 'buy', d: day ?? today(), n: shares, p: cost ?? null, open: day == null, fee}]) : [];
 
 function defaults() {
-  return {v: VERSION, items: STARTERS.map(s => makeItem(...s)), key: '', chartKey: '', tab: 'watchlist', sort: 'added', holdSort: 'value', split: 'company', treemap: false, group: '', range: '1Y', horizon: 2, oddsSort: 'added', newsKind: 'all', free: false, outlets: {}, saved: [], screens: [], goal: null, flows: [], cash: null, theme: 'auto', hidden: false, autoHide: false, archive: false, compact: false, syncedAt: null, backedUp: null, changed: 0};
+  return {v: VERSION, items: STARTERS.map(s => makeItem(...s)), key: '', chartKey: '', tab: 'watchlist', sort: 'added', holdSort: 'value', split: 'company', treemap: false, group: '', range: '1Y', horizon: 2, oddsSort: 'added', newsKind: 'all', free: false, outlets: {}, saved: [], screens: [], goal: null, flows: [], cash: null, cashLedger: null, theme: 'auto', hidden: false, autoHide: false, archive: false, compact: false, syncedAt: null, backedUp: null, changed: 0};
 }
 
 // Older saves are upgraded here when the shape changes: add a step per version.
@@ -100,7 +101,7 @@ const choices = {theme: ['auto','dark','light'], sort: ['added','up','down','nam
   holdSort: ['value','today','gain'], split: ['company','type','sector'], oddsSort: ['added','calm','risky']};
 
 // Keys are left out of backups on purpose: a backup file is easy to pass around.
-const CHOICES = ['sort', 'holdSort', 'split', 'treemap', 'range', 'horizon', 'oddsSort', 'free', 'outlets', 'saved', 'cash', 'theme', 'goal', 'flows', 'screens'];
+const CHOICES = ['sort', 'holdSort', 'split', 'treemap', 'range', 'horizon', 'oddsSort', 'free', 'outlets', 'saved', 'cash', 'theme', 'goal', 'flows', 'cashLedger', 'screens'];
 export const makeBackup = state => JSON.stringify({app: 'portfolio', v: VERSION, saved: new Date().toISOString(),
   items: state.items.map(({id, sum, hit, ...i}) => i), settings: Object.fromEntries(CHOICES.map(k => [k, state[k]]))}, null, 2);
 export function readBackup(text) {
@@ -130,7 +131,10 @@ export function readBackup(text) {
   for (const k of CHOICES) {
     if (!raw.settings || !Object.hasOwn(raw.settings, k)) continue;
     const value = raw.settings[k];
-    if (k === 'cash' || k === 'goal') {
+    if (k === 'cashLedger') {
+      if (value != null && !validOpening(value,today())) return null;
+      settings[k] = value && {start:value.start, opening:value.opening};
+    } else if (k === 'cash' || k === 'goal') {
       const cash = cleanAmount(value);
       if (cash === undefined) return null;
       settings[k] = cash;
@@ -144,6 +148,11 @@ export function readBackup(text) {
       if (k === 'outlets' && !Object.values(value).every(b => typeof b === 'boolean')) return null;
       settings[k] = value;
     }
+  }
+  if (settings.cashLedger) {
+    const result = linkedCash({...base,...settings,items}, today());
+    if (result.error) return null;
+    settings.cash = result.cash;
   }
   return {items, settings};
 }
@@ -216,7 +225,10 @@ export function createStore(storage) {
   const raw = read(STATE);
   let state;
   try { state = restore(raw); } catch {}
-  const damaged = last !== null && (!state || raw.v > VERSION || (state.items.length !== raw.items.length && raw.v >= 3) ||
+  const damaged = last !== null && (!state || raw.v > VERSION ||
+    (state.cashLedger != null && (!validOpening(state.cashLedger,today()) || !Array.isArray(state.flows) ||
+      state.flows.some(f => !Number.isFinite(f?.amount) || !Number.isFinite(f.d)) ||
+      linkedCash(state,today()).cash !== state.cash)) || (state.items.length !== raw.items.length && raw.v >= 3) ||
     state.items.some(i => !validLotReferences(i.trades)) || raw.items.some((i, j) => i?.trades !== undefined && (!Array.isArray(i.trades) ||
       i.trades.length !== state.items[j]?.trades.length)));
   // Ignore incidental refresh timestamps and navigation in other tabs.
@@ -278,7 +290,7 @@ export function createStore(storage) {
       const items = found.items.map(i => work(i, store.facts[i.id]));
       if (found.count && items.some(i=>i.sum.lotProblem)) return false;
       const changed = store.state.changed + 1;
-      const next = {...store.state, screens: [], goal: null, flows: [], cash: null, ...found.settings, items, changed, backedUp: found.count ? store.state.backedUp : {at: Date.now(), changed}};
+      const next = {...store.state, screens: [], goal: null, flows: [], cash: null, cashLedger: null, ...found.settings, items, changed, backedUp: found.count ? store.state.backedUp : {at: Date.now(), changed}};
       try {
         const serialized = JSON.stringify(next);
         storage.setItem(STATE, serialized);
@@ -308,6 +320,7 @@ export function createStore(storage) {
     find: id => store.state.items.find(i => i.id === id),
     needsHistory: id => !!store.find(id) || store.state.items.some(i => MARKET[i.type].id === id),
     set(patch) {
+      store.editError = null;
       // An older tab must never save its entire stale copy over newer edits.
       if (store.damaged || store.outdated()) {
         store.conflict = !store.damaged;
@@ -315,6 +328,16 @@ export function createStore(storage) {
         return false;
       }
       if (patch.items?.some(i => i.sum?.lotProblem && i.trades !== store.find(i.id)?.trades)) return false;
+      const nextLedger = 'cashLedger' in patch ? patch.cashLedger : store.state.cashLedger;
+      if (nextLedger && ('items' in patch || 'cashLedger' in patch || 'cash' in patch || 'flows' in patch)) {
+        const result = linkedCash({...store.state, ...patch}, today());
+        if (result.error) {
+          store.editError = result.error;
+          store.onSaveError?.(result.error);
+          return false;
+        }
+        patch = {...patch, cash: result.cash};
+      }
       if (patch.screens || patch.saved || patch.outlets) patch.changed ??= store.state.changed + 1;
       const prior = patch.changed && store.state.archive ? makeBackup(store.state) : null;
       // Do not show, or inadvertently save later, a failed purchase.
