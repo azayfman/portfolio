@@ -23,7 +23,13 @@ export function openSheet(title, content, {redraw = null, step = null, side = 0}
   $('sheet-title').focus({preventScroll: true}); // otherwise the browser picks the close button and outlines it
 }
 sheet.addEventListener('input', () => sheet.querySelector('.error')?.replaceChildren());
-sheet.addEventListener('close', () => { live = sheet.step = null; sheet.replaceChildren(); soon(); });
+sheet.addEventListener('close', () => {
+  // Native close events are queued. A new sheet may already occupy the dialog.
+  if (sheet.open) return;
+  live = sheet.step = null;
+  sheet.replaceChildren();
+  soon();
+});
 
 let from = null;
 sheet.addEventListener('touchstart', e => {

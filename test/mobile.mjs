@@ -69,6 +69,14 @@ try {
   await fits(sheet);
   await click('Close');
   await click('Bulk edit',view);
+  // Force the previous dialog's native close event to arrive after reopening.
+  await page.evaluate(async () => {
+    const modal = document.querySelector('#sheet');
+    const closed = new Promise(resolve=>modal.addEventListener('close',resolve,{once:true}));
+    modal.close();
+    [...document.querySelectorAll('#view button')].find(b=>b.textContent==='Bulk edit').click();
+    await closed;
+  });
   await click('Select all');
   await sheet.getByLabel('Group name').fill('Focus');
   await click('Set group');

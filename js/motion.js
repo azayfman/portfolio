@@ -103,7 +103,7 @@ export function createSheet(sheet) {
     const move = sinking = play(sheet, [{opacity: 1, transform: `translateY(${from}px)`}, away()], 280, {easing: 'cubic-bezier(.4, 0, .7, 1)', fill: 'forwards'});
     if (!move) { sinking = null; sheet.close(); return; }
     sheet.classList.add('sinking');
-    move.onfinish = () => { sinking = null; sheet.close(); sheet.classList.remove('sinking'); move.cancel(); };
+    move.onfinish = () => { if (sinking !== move) return; sinking = null; sheet.close(); sheet.classList.remove('sinking'); move.cancel(); };
   }
   let drag = null;
   sheet.addEventListener('pointerdown', e => {
