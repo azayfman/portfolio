@@ -13,7 +13,7 @@ const {chromium} = createRequire(import.meta.url)('playwright');
 const root = pathToFileURL(await mkdtemp(join(tmpdir(), 'portfolio-')) + '/'); // a copy, so the update check can change it
 await cp(new URL('../', import.meta.url), root, {recursive: true, filter: path => !/\.git$|node_modules/.test(path)});
 const types = {woff2: 'font/woff2', html: 'text/html', js: 'text/javascript', css: 'text/css', png: 'image/png', webmanifest: 'application/manifest+json'};
-let served = 0, broken = false, lag = 0, lead = 'Bitcoin steadies after a busy week';
+let broken = false, lag = 0, lead = 'Bitcoin steadies after a busy week';
 let extraHeadlines = [];
 const HOUR = 3_600_000, edition = () => ({made: new Date().toISOString(), sources: ['Reuters', 'BBC', 'CNBC', 'SEC'], items: [
   ...extraHeadlines,
@@ -27,9 +27,6 @@ const dailyFile = {n: 'S&P 500 ETF', d: dailyDays.map((d, i) => i ? 1 : d), p: d
 const dailyFiles = {'market/latest.json': {revision: 'r1'}, 'market/index.json': {symbols: [['SPY', 'S&P 500 ETF'], ['AAPL', 'Apple Inc.'], ['MSFT', 'Microsoft Corp']]}, 'market/s/SPY.json': dailyFile};
 // Served from a subfolder, as GitHub Pages does.
 const server = createServer(async (req, res) => {
-  // Chromium can check its installed worker for updates even while a page is offline.
-  // Count requests for every app resource, including navigations, separately from that check.
-  if (req.url !== '/portfolio/sw.js') served++;
   const path = new URL(req.url, 'http://x').pathname.replace('/portfolio/', '') || 'index.html';
   if (broken && path === 'js/math.js') return res.writeHead(500).end();
   if (lag && req.url.includes('?v=')) await new Promise(r => setTimeout(r, Math.random() * lag));
@@ -539,7 +536,11 @@ await page.evaluate(() => navigator.serviceWorker.ready);
 await context.setOffline(true);
 await see(/^Offline\. (Prices|Stocks) from/);
 await page.close();
-const before = [served, calls];
+// Stop the origin too. Browser-managed requests (e.g. favicon and worker
+// updates) can bypass network emulation. No HTTP response can help this load.
+const port = server.address().port;
+await new Promise(resolve => server.close(resolve));
+const before = calls;
 page = await context.newPage();
 watch(page);
 await page.goto(url);
@@ -551,13 +552,14 @@ await page.getByRole('button', {name: 'Outlook', exact: true}).click();
 await page.getByRole('button', {name: /^VOO: \d+% chance of a rise/}).waitFor();
 await page.getByRole('button', {name: 'News', exact: true}).click();
 await see('Bitcoin steadies');
-assert.deepEqual([served, calls], before, 'the offline app must not have needed the network');
+assert.equal(calls, before, 'the offline app must not have needed the network');
 
 // News asks at most once a minute, so make the saved copy look older.
 await page.evaluate(() => { const n = JSON.parse(localStorage['pf:news']); n.fetchedAt -= 3_600_000; localStorage['pf:news'] = JSON.stringify(n); });
 await page.reload();
 lead = 'Bitcoin jumps while you were away';
 btc = 50000;
+await new Promise(resolve => server.listen(port, resolve));
 const start = Date.now();
 await context.setOffline(false);
 await see('Bitcoin jumps while you were away');
