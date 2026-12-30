@@ -354,3 +354,14 @@ test('collection limits concurrent traffic by host, preserves slot order and iso
   assert.equal(max,2);
   assert.deepEqual(result.map(r=>r.value?.[0]),[undefined,1,2,undefined,undefined]);
 });
+
+import screenResults from '../js/screen-results.js';
+test('screen validation reports every score, benchmark differences and missing-price stress',()=>{
+  const {groups,windows,source}=screenResults;
+  assert.equal(source,replay.pricesHash);
+  assert.deepEqual(groups.map(r=>r.score),[0,1,2,3,4,5]);
+  for (const r of groups) {
+    assert.ok(r.count>=r.dates && r.dates<=windows && r.beat<=r.count);
+    assert.ok(Number.isFinite(r.mean) && r.stress<=r.difference);
+  }
+});

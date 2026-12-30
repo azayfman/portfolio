@@ -1,3 +1,4 @@
+import validation from './screen-results.js';
 import {readingOrder, researchList} from './attention.js';
 import {journal,historicalReplay} from './outcomes.js';
 // One daily file for the entire market. The cache is separate from portfolios
@@ -63,6 +64,20 @@ const swing = r => r.swing >= 3 ? 'High' : r.swing >= 1.5 ? 'Moderate' : 'Lower'
 const points = (data, prices) => prices.map((p, i) => [data.days[i], p]);
 const metric = (name, value) => el('div', {}, el('dt', {}, name), el('dd', {}, value));
 const gain = n => el('span', {class: tone(n)}, pct(n));
+
+function screenHistory() {
+  const {groups,start,end,windows}=validation;
+  return el('details',{id:'score-history',class:'card'},el('summary',{},'How the five checks performed'),
+    el('div',{class:'inside stack'},
+      el('p',{class:'fine'},start+' to '+end+' · '+windows+' evaluation dates. The score counts price and volume patterns. Higher scores did not consistently outperform SPY in this sample.'),
+      groups.map(r=>el('div',{class:'reaction'},
+        el('b',{},r.score+'/5 · '+r.count.toLocaleString()+' observations on '+r.dates+' dates'),
+        el('p',{},'Mean ',gain(r.mean),' · Difference from SPY ',gain(r.difference)),
+        el('p',{class:'fine'},(100*r.beat/r.count).toFixed(1)+'% beat SPY. '+r.missing+' missing. ',
+          r.missing ? 'Counting missing trades as total losses gives a '+percent(r.stress,2)+' difference from SPY.' : ''))),
+      el('p',{class:'fine'},'Every 21 sessions, rank current-list symbols by trailing 20-session dollar turnover. Test up to 500 above $5 million a day with 200 sessions of history. Buy at the following close and hold 21 sessions. SPY uses the same dates.'),
+      el('p',{class:'fine'},'This retrospective sample uses DefeatBeta price data and current ticker coverage. Missing delisted firms, shared trading dates and small groups can distort the result. Excludes dividends, fees and slippage.')));
+}
 
 function explainScan() {
   const section = (title, text) => el('div', {}, el('h3', {}, title), el('p', {}, text));
@@ -468,6 +483,7 @@ export function screenerView() {
   view = [chips('Screen', [['stocks', 'All stocks'], ['rumors', `Rumors ${rumors.length}`], ['all', `News ${covered.length}`]], mode, value => { chooseMode(value); resetPage(); }),
     mode === 'stocks' ? summary(scan, options.signal ? matches(universe, {...options, signal: ''}) : list) : el('p', {class: 'fine feed-status'}, feedStatus()),
     failed ? el('p', {class: 'notice'}, 'Refresh failed. Showing the last saved scan.') : null,
+    mode==='stocks' ? screenHistory() : null,
     ...(mode === 'rumors' ? [journal(),historicalReplay()] : []),
     query, filtersBox, advanced,
     options.priceMin > options.priceMax ? el('p', {class: 'notice'}, 'Minimum price is above maximum price.') : null,
