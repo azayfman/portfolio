@@ -59,6 +59,14 @@ try {
   await page.emulateMedia({reducedMotion:'reduce'});
   assert.equal(await sheet.locator('a[href$="/aapl/option-chain"]').count(),1);
   assert.equal(await sheet.locator('a[href$="/aapl/short-interest"]').count(),1);
+  // Compare pixels from the same engine, font and viewport. A stale comparison
+  // line or sketch must not survive clearing, even after the chart is rebuilt.
+  const capture=async()=>{
+    await page.mouse.move(1,1);
+    await page.evaluate(()=>document.fonts.ready);
+    return plot.screenshot({animations:'disabled'});
+  };
+  const plain=await capture();
   await click('Draw on price chart');
   await plot.scrollIntoViewIfNeeded();
   const box=await plot.boundingBox();
@@ -68,6 +76,7 @@ try {
   await page.mouse.up();
   const ink=plot.locator('.sketch');
   const original=await ink.getAttribute('d');
+  assert.ok(!(await capture()).equals(plain),'drawing must change rendered pixels');
   await click('Draw on price chart');
   await click('Zoom in');
   assert.notEqual(await ink.getAttribute('d'),original);
@@ -75,6 +84,11 @@ try {
   assert.equal(await ink.getAttribute('d'),original);
   await click('Undo last drawing');
   assert.equal(await ink.count(),0);
+  assert.ok((await capture()).equals(plain),'undo must restore original chart pixels');
+  await sheet.locator('#versus').selectOption('stock:SPY');
+  assert.ok(!(await capture()).equals(plain),'SPY must change the chart when selected');
+  await sheet.locator('#versus').selectOption('');
+  assert.ok((await capture()).equals(plain),'clearing SPY must restore original pixels');
   for (const [i,symbol] of ['SPY','MSFT','QQQ'].entries()) await sheet.locator('#versus'+(i?'-'+i:'')).selectOption('stock:'+symbol);
   assert.equal(await sheet.locator('.beside').count(),3);
   await click('Custom chart dates');
