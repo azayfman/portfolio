@@ -84,7 +84,7 @@ export function lineChart(points, options) {
     b.dataset.type = id;
     modes.append(b);
   }
-  const trades = (options.trades ?? []).filter(t => !t.open && t.k !== 'dividend');
+  const trades = (options.trades ?? []).filter(t => !t.open && (t.k === 'buy' || t.k === 'sell'));
   const markers = control('Trades', 'Show trade dates', () => { state.marks = !state.marks; paint(); });
   if (trades.length) modes.append(markers);
   const size = () => Math.min(total, state.size ?? points.length);
