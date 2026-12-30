@@ -595,3 +595,4 @@ html:has(.viewer.expanded) { overflow: hidden; }
 
 .symbol-logo { flex:none; width:30px; height:30px; border-radius:8px; background:white; }
 @container (max-width: 17rem) { .row .symbol-logo { display:none; } }
+#vault-status { position:sticky; top:5rem; z-index:2; }

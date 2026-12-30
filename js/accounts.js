@@ -21,6 +21,19 @@ function vaultStatus(state) {
     state==='conflict'?'Another tab changed this portfolio. Export unsaved changes before reloading.':
     'Encrypted changes are not saved. Free storage or export a protected backup before leaving.');
   if (state==='storage') message.append(button('Retry',()=>disk.retry(),'quiet'));
+  const prior=document.getElementById('vault-warning');
+  if (ok || saving) {prior?.remove();return;}
+  if (prior || document.getElementById('privacy-cover')) return;
+  const warning=el('dialog',{id:'vault-warning','aria-label':'Encrypted save failed'});
+  const close=()=>{warning.close();warning.remove();};
+  const retry=button('Retry encrypted save',()=>{close();disk.retry();});
+  warning.append(el('div',{class:'stack pad'},el('h2',{},'Changes not saved'),
+    el('p',{},message.firstChild.textContent),
+    el('p',{},'To keep this version, open Settings → Backup → Protected backup and export an encrypted file.'),
+    state==='storage'?retry:null,button('Return to portfolio',close)));
+  warning.addEventListener('close',()=>warning.remove());
+  document.body.append(warning);
+  warning.showModal();
 }
 
 async function login() {

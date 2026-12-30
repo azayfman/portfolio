@@ -74,6 +74,8 @@ async function saveChartKey(chartKey) {
 }
 
 async function saveBackup(said, password = '') {
+  if (account?.encrypted && !password &&
+      !confirm('Export a readable file without password protection? Cancel to use Protected backup instead.')) return;
   const changed = store.state.changed, text = makeBackup(store.state);
   let contents;
   try { contents = password ? await protect(text, password) : text; }
