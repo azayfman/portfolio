@@ -12,7 +12,7 @@ import {sectorMoves, DAY, matches, readScan} from './signals.js';
 import {percent, price, rough, tone, when} from './math.js';
 import {lineChart, sparkline} from './chart.js';
 import {companyIndex, coverage, phase, wording} from './events.js';
-import {lateBulletin, ago, headlines, outletOf, officialSource, reportingGroups} from './news.js';
+import {lateBulletin, ago, headlines, officialSource, reportingGroups} from './news.js';
 import {eventBadge, timeline, followButton} from './stories.js';
 import {loadRanges} from './history.js';
 import {closeSheet, openSheet} from './sheet.js';
@@ -282,11 +282,10 @@ function drawPresets() {
 const advanced = el('details', {class: 'card slim', id: 'scan-more', ontoggle: e => { if (e.target.open) drawPresets(); }},
   el('summary', {}, 'More filters & saved screens'),
   el('div', {class: 'stack'}, el('div', {class: 'scan-filters'}, ...additional), presets));
-function eventMatch(group, choice) {
-  if (!choice) return true;
-  if (!group) return false;
-  if (choice === 'day') return group.all[0].at > Date.now() - DAY;
-  return group.all.some(n => phase(n.t) === choice || wording(n.t) === choice);
+function matchingStories(group,choice) {
+  const list=inMode(group);
+  if (choice==='day') return list.filter(n=>n.at>Date.now()-DAY);
+  return list.filter(n=>phase(n.t)===choice || wording(n.t)===choice);
 }
 function compareResults(list) {
   const data = scan;
@@ -302,7 +301,7 @@ function compareResults(list) {
 }
 
 const pageSize = 25;
-let priorities = new Map(), selectedThreads=null;
+let priorities = new Map(), selectedThreads=null, selectedStories=null;
 const leading=symbol=>selectedThreads?.get(symbol) ?? priorities.get(symbol)?.[0];
 let mode = 'stocks', byStock = new Map(), indexNews, lastNews, lastOutlets, lastFree, lastItems, minute;
 const newsSorts = [['newest', 'Newest'], ['sources', 'Most outlets']];
@@ -316,9 +315,9 @@ function chooseMode(value) {
 const inMode = group => mode === 'rumors' ? group.rumors : group.all;
 function about(r) {
   const group = byStock.get(r.symbol);
-  if (!group || (mode === 'stocks' && !group.rumors.length)) return null;
-  const context=selectedThreads || (mode==='rumors' && order.value==='attention') ? leading(r.symbol) : null;
-  const list = context?.thread.reports ?? (mode === 'stocks' ? group.rumors : inMode(group)), n = list[0], count = sourceCount(list);
+  if (!group || (!selectedStories && mode === 'stocks' && !group.rumors.length)) return null;
+  const context=selectedThreads || (!selectedStories && mode==='rumors' && order.value==='attention') ? leading(r.symbol) : null;
+  const list = selectedStories?.get(r.symbol) ?? context?.thread.reports ?? (mode === 'stocks' ? group.rumors : inMode(group)), n = list[0], count = sourceCount(list);
   const update = group.threads.find(t => t.reports.includes(n))?.followUp;
   const later = (mode !== 'all' || context) && update?.at > n.at;
   return el('span', {class: 'scan-news'},
@@ -458,15 +457,23 @@ export function screenerView() {
   const state = JSON.stringify([options, news.personalFailed, mine, [...watched], limit, failed, mode, online(), news.failed]);
   if (previous === state) return view;
   previous = state;
-  selectedThreads=filteredThreads(priorities,options.coverage,options.sort);
-  const universe = selectedThreads ? scan.stocks.filter(r=>selectedThreads.has(r.symbol))
-    : options.coverage ? scan.stocks.filter(r => eventMatch(byStock.get(r.symbol),options.coverage)) : scan.stocks;
+  selectedThreads=filteredThreads(priorities,options.coverage,options.sort,mode==='rumors');
+  selectedStories=null;
+  if (options.coverage && !selectedThreads) {
+    selectedStories=new Map();
+    for (const [symbol,group] of byStock) {
+      const hits=matchingStories(group,options.coverage);
+      if (hits.length) selectedStories.set(symbol,hits);
+    }
+  }
+  const selection=selectedThreads ?? selectedStories;
+  const universe=selection?scan.stocks.filter(r=>selection.has(r.symbol)):scan.stocks;
   let list = matches(universe, options);
   const covered = list.filter(r => byStock.has(r.symbol));
   const rumors = covered.filter(r => byStock.get(r.symbol).rumors.length);
   if (mode !== 'stocks') {
     list = mode === 'rumors' ? rumors : covered;
-    const stories = r => selectedThreads?.get(r.symbol)?.thread.reports ?? inMode(byStock.get(r.symbol));
+    const stories = r => selectedStories?.get(r.symbol) ?? selectedThreads?.get(r.symbol)?.thread.reports ?? inMode(byStock.get(r.symbol));
     if (options.sort === 'attention') list.sort((a,b)=>readingOrder(leading(a.symbol),leading(b.symbol)));
     if (options.sort === 'newest' || options.sort === 'sources') {
       list.sort((a, b) => (options.sort === 'sources' && sourceCount(stories(b)) - sourceCount(stories(a))) || stories(b)[0].at - stories(a)[0].at);

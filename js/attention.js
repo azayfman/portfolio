@@ -70,11 +70,12 @@ const threadFilters={
 
 // Rank and display the same topic that passed the filter. A single company
 // may simultaneously have an open deal rumor and a denial on another topic.
-export function filteredThreads(priorities,choice,order) {
-  if (!Object.hasOwn(threadFilters,choice)) return null;
+export function filteredThreads(priorities,choice,order,rumorsOnly=false) {
+  const statusFilter=rumorsOnly && ['denial','ended','announcement'].includes(choice);
+  if (!statusFilter && !Object.hasOwn(threadFilters,choice)) return null;
   const matches=new Map();
   for (const [symbol,list] of priorities) {
-    const eligible=list.filter(threadFilters[choice]);
+    const eligible=list.filter(statusFilter?t=>t.status===choice:threadFilters[choice]);
     if (!eligible.length) continue;
     if (order==='newest' || order==='sources') eligible.sort((a,b)=>
       (order==='sources' ? sourceCount(b.thread.reports)-sourceCount(a.thread.reports) : 0) ||

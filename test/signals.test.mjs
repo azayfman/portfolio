@@ -400,3 +400,12 @@ test('a follow-up filter selects the matching topic over an unrelated open story
   assert.equal(filteredThreads(list,'pending','attention').get('ABC'),open);
   assert.equal(filteredThreads(list,'day','attention'),null);
 });
+
+test('denials in rumor mode must be the follow-up of the same topic',()=>{
+  const denial={status:'denial'}, open={status:'open'};
+  const data=new Map([['XYZ',[open,denial]],['ABC',[open]]]);
+  const result=filteredThreads(data,'denial','attention',true);
+  assert.equal(result.get('XYZ'),denial);
+  assert.equal(result.has('ABC'),false);
+  assert.equal(filteredThreads(data,'denial','attention',false),null);
+});
