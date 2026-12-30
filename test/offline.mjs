@@ -13,7 +13,7 @@ const {chromium} = createRequire(import.meta.url)('playwright');
 const root = pathToFileURL(await mkdtemp(join(tmpdir(), 'portfolio-')) + '/'); // a copy, so the update check can change it
 await cp(new URL('../', import.meta.url), root, {recursive: true, filter: path => !/\.git$|node_modules/.test(path)});
 const types = {woff2: 'font/woff2', html: 'text/html', js: 'text/javascript', css: 'text/css', png: 'image/png', webmanifest: 'application/manifest+json'};
-let broken = false, lag = 0, lead = 'Bitcoin steadies after a busy week';
+let heldDownload, releaseDownload, lead = 'Bitcoin steadies after a busy week';
 let extraHeadlines = [];
 const HOUR = 3_600_000, edition = () => ({made: new Date().toISOString(), sources: ['Reuters', 'BBC', 'CNBC', 'SEC'], items: [
   ...extraHeadlines,
@@ -28,8 +28,9 @@ const dailyFiles = {'market/latest.json': {revision: 'r1'}, 'market/index.json':
 // Served from a subfolder, as GitHub Pages does.
 const server = createServer(async (req, res) => {
   const path = new URL(req.url, 'http://x').pathname.replace('/portfolio/', '') || 'index.html';
-  if (broken && path === 'js/math.js') return res.writeHead(500).end();
-  if (lag && req.url.includes('?v=')) await new Promise(r => setTimeout(r, Math.random() * lag));
+  if (heldDownload && path === 'js/math.js' && req.url.includes('?v=')) {
+    if (!await heldDownload) return res.writeHead(500).end();
+  }
   if (dailyFiles[path]) return res.writeHead(200, {'content-type': 'application/json'}).end(JSON.stringify(dailyFiles[path]));
   if (path === 'news.json') return res.writeHead(200, {'content-type': 'application/json'}).end(JSON.stringify(edition()));
   try { const body = await readFile(new URL(path, root)); res.writeHead(200, {'content-type': types[path.split('.').pop()] ?? 'text/plain'}).end(body); }
@@ -603,14 +604,16 @@ await writeFile(html, (await readFile(html, 'utf8')).replace('<title>Portfolio<'
 stamp();
 const look = () => page.evaluate(async () => { (await navigator.serviceWorker.ready).update().catch(() => {}); });
 const bar = page.locator('#load');
-lag = 900;
-broken = true; // a download that fails leaves quietly, with no offer to reload
+// Hold one real app file until progress is visible. Exercise both failure
+// and recovery independently of request order and runner speed.
+heldDownload = new Promise(resolve=>{releaseDownload=resolve;});
 await look();
 await page.locator('#load[data-on]:not([aria-hidden=true])[aria-label^="Downloading"]').waitFor();
+releaseDownload(false);
 await page.locator('#load:not([data-on])').waitFor({state: 'attached'});
 await page.waitForTimeout(1000);
 assert.equal(await page.locator('#note').isVisible(), false);
-broken = false;
+heldDownload = new Promise(resolve=>{releaseDownload=resolve;});
 await writeFile(html, (await readFile(html, 'utf8')) + '\n');
 stamp();
 await look();
@@ -619,10 +622,11 @@ await page.waitForFunction(() => Number(document.querySelector('#load').ariaValu
 await shot('7b-updating');
 assert.ok(Number(await bar.getAttribute('aria-valuenow')) < 100);
 assert.match(await status(), /^(Updated|Market closed)/, 'the age of the prices must stay on screen');
+releaseDownload(true);
 await see('New version ready', 10_000);
 await page.waitForTimeout(500);
 await shot('7c-ready');
-lag = 0;
+heldDownload = null;
 await page.getByRole('button', {name: 'Reload'}).click();
 await page.waitForFunction(() => document.title === 'Newer');
 assert.equal(await page.title(), 'Newer');
