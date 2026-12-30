@@ -111,11 +111,23 @@ summary::after { transform: rotate(45deg) translate(-2px, -2px); }
 .chips .thumb { inset: auto 4px 0; height: 3px; background: var(--positive); }
 .chips:is([aria-label="Chart range"], [aria-label="Light or dark"], [aria-label="Portfolio chart"], [aria-label="How far ahead"]) { border: 0; gap: 0; }
 .chips:is([aria-label="Chart range"], [aria-label="Light or dark"], [aria-label="Portfolio chart"], [aria-label="How far ahead"]) .thumb { inset: 4px 0; height: auto; background: var(--ink); border-radius: 40px; }
-.chips:is([aria-label="Chart range"], [aria-label="Light or dark"], [aria-label="Portfolio chart"], [aria-label="How far ahead"]) [aria-pressed=true] { color: var(--ground); }
+.chips:is([aria-label="Chart range"], [aria-label="Light or dark"], [aria-label="Portfolio chart"], [aria-label="How far ahead"]) [aria-pressed=true] {
+  color: var(--ground);
+  background-color: var(--ink);
+  background-clip: padding-box;
+  border-block: 4px solid transparent;
+  border-radius: 40px;
+}
 .chips[aria-label="Chart range"] { margin-inline: 0; }
 .chips[aria-label="Chart range"] button { min-width: 39px; font-size: .78rem; }
 .chips[aria-label="Chart range"] .thumb { background: var(--action); }
-.chips[aria-label="Chart range"] [aria-pressed=true] { color: var(--on-accent); }
+.chips[aria-label="Chart range"] [aria-pressed=true] { color: var(--on-accent); background-color: var(--action); }
+@media (forced-colors: active) {
+  .chips [aria-pressed=true], .plot-tools [aria-pressed=true], #tabs [aria-current] {
+    text-decoration: underline 3px;
+    text-underline-offset: 4px;
+  }
+}
 
 .primary, .secondary { border-radius: 50px; min-height: 48px; padding: 0 20px; font-weight: 600; transition: transform .2s var(--glide), opacity .2s; }
 .primary { background: var(--action); color: var(--on-accent); }
