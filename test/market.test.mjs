@@ -207,3 +207,16 @@ test('price health distinguishes a closed market from delayed sessions and stale
   assert.equal(quoteHealth('crypto',{at:prior},prior+181000),'Delayed');
   assert.equal(quoteHealth('crypto',{at:prior},prior+60000),'Recent');
 });
+
+test('intraday intervals request the correct candle count and keep one New York date',async t=>{
+  let url;
+  t.mock.method(globalThis,'fetch',async u=>{
+    url=new URL(u);
+    return new Response(JSON.stringify({values:['2025-03-06 14:30:00','2025-03-05 21:00:00'].map(datetime=>({datetime,close:10}))}));
+  });
+  const stock={type:'stock',symbol:'ABC'};
+  assert.equal((await getToday(stock,{chartKey:'interval',minutes:1})).length,1);
+  assert.equal(url.searchParams.get('interval'),'1min');
+  assert.equal(url.searchParams.get('outputsize'),'390');
+  await assert.rejects(getToday(stock,{minutes:3}));
+});
