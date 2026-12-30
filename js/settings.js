@@ -191,6 +191,13 @@ export function settingsView() {
   const accountName = el('input', {'aria-label':'New portfolio name', maxlength:32, placeholder:'Portfolio name'});
   const accountMessage = el('p',{class:'fine',role:'status'});
   const view = [
+    group('Getting started',
+      setting('guide', 'Set up your portfolio', 'Quick guide',
+        el('p', {}, '1. Add a symbol to Watchlist and open it. Enter dated buys, sales and fees in execution order, or import a trade CSV under Backup.'),
+        el('p', {}, '2. Compare Your position with your brokerage statement. Check splits and dividends before adding adjustments. Reconcile cash under Performance, cash & goals.'),
+        el('p', {}, '3. Drag anywhere inside a chart to inspect prices. Pinch to zoom, use Fit to reset or switch to bars when price ranges are available.'),
+        el('p', {}, '4. Review quote dates and alert targets. Alerts use observed prices while the app is open. Rumor headlines can be wrong or repeated.'),
+        el('p', {}, '5. Save a protected backup outside the app. Each portfolio lives in this browser on this device.'))),
     group('Prices',
       setting('prices', 'Live stock prices', store.state.key ? 'Key added' : 'Off',
         el('p', {}, 'Without a key, most US stocks show their latest daily close, which is usually a day or two old. A free personal Finnhub key adds prices through the day, and covers more ETFs. ', link('https://finnhub.io/register', 'Get a key from Finnhub'), ', then paste it here.'),
@@ -209,6 +216,7 @@ export function settingsView() {
         el('label',{},'Open on launch',el('select',{onchange:e=>store.set({landing:e.target.value})},
           [['','Last screen'],['portfolio','Portfolio'],['watchlist','Watchlist'],['screener','Screener'],['news','News'],['outlook','Outlook']].map(([value,label])=>el('option',{value,selected:value===store.state.landing},label)))),
         preference('Show chart before purchase totals','chartFirst'),
+        typeof navigator.vibrate === 'function' ? preference('Vibrate while scrubbing charts', 'haptics') : null,
         preference('Hide portfolio breakdown','hideBreakdown'),
         preference('Hide daily watchlist summary','hideBreadth'),
         el('p',{class:'fine'},'Wide-screen sidebar'),

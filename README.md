@@ -4,7 +4,9 @@ A personal stock and crypto tracker for the Home Screen. It opens without a conn
 
 ## Using this release
 
-- **Portfolio → Performance, cash & goals** opens period returns, drawdown, dividend and sale reports, alternative lot comparisons, cash transfers, a rebalancing preview, a purchase simulator and a savings goal calculator and retirement scenarios. Each report uses the current portfolio only. Complete trade dates and coverage are required for historical performance.
+- **Portfolio → Performance, cash & goals** opens period returns, drawdown, dividend and sale reports, FIFO, LIFO and highest-cost lot comparisons, benchmark risk statistics, cash transfers, a rebalancing preview, a purchase simulator a savings goal calculator and inflation-adjusted retirement scenarios. Each report uses the current portfolio only. Complete trade dates and coverage are required for historical performance.
+- **Portfolio → Your position** shows holding, sector or asset type weights as bars or a treemap. Unpriced holdings are excluded. Sale previews leave the average-cost ledger unchanged.
+- **Settings → Dashboard** controls the launch screen and section visibility. On supported devices, optional chart vibrations pause when reduced motion is enabled.
 - **Portfolio → Hide amounts** cycles through full masking, percentages with quantities, and visible amounts. Quantities and public quotes can reveal financial values. A reveal inside a detail panel applies to that panel. Settings can start each session masked, hide quantities in percentage view and cover open screens when you switch away.
 - **Settings → Portfolios** creates separate local portfolios. Each has separate keys, transactions, saved screens, news and backups. Return to Main from the same menu. These profiles share a browser origin and are not an access-control boundary.
 - **Settings → Backup** exports an ordinary JSON file or a password-protected file. Protected files use Web Crypto with PBKDF2-SHA256 and AES-256-GCM. Keep the password elsewhere. Keys are excluded. A restore saves a local recovery copy first. Optional daily copies keep up to five days of edits. Device data and recovery copies are unencrypted. Save a separate backup before uninstalling.
@@ -14,9 +16,9 @@ A personal stock and crypto tracker for the Home Screen. It opens without a conn
 date,symbol,asset,action,quantity,price,fee
 ```
 
-- **Watchlist → Price alerts** sets percentage-based price targets and shows recent hits. Alerts are checked while open. Recorded daily extremes can establish some crossings but cannot reconstruct the exact time.
-- **Charts** support expanded view, a percentage axis, buy and sale markers, and on individual securities, moving averages, Bollinger Bands (20 closes, two population standard deviations), logarithmic scaling, RSI and MACD. Each period uses one available sample. Zooming into sparse historical data does not create new observations.
-- **Screener** supports saved screens, comparison and additional liquidity, event and risk filters. Follow a rumor to review possible updates under News. A shared company and topic can still connect unrelated stories. Outlet counts do not establish independent confirmation. Headline tone does not predict a trade outcome.
+- **Watchlist → Price alerts** includes trailing floors based on observed prices. Watchlist also offers bulk pinning and grouping, plus an equal-weight heatmap. Alerts are checked while open. Recorded daily extremes can establish some crossings but cannot reconstruct the exact time.
+- **Charts** support date windows, expanded view, price bars, candlesticks where available, a percentage axis, trade and split markers, and on individual securities, moving averages, Bollinger Bands (20 closes, two population standard deviations), logarithmic scaling, RSI, MACD, volume, earnings and ex-dividend markers and up to three comparisons. Approximate VWAP weights typical bar prices by volume starting at the left edge of the window. Each period uses one available sample. Zooming into sparse historical data does not create new observations.
+- **Screener** supports saved screens, a sector heatmap and liquidity, event, annual revenue growth, profitability and risk filters. Look for Financials & SEC filings in stock details when covered. Follow a rumor to review possible updates under News. A shared company and topic can still connect unrelated stories. Outlet counts do not establish independent confirmation. Headline tone does not predict a trade outcome.
 - **Outlook** uses completed aligned dates. The refreshed model uses trailing liquidity selection. The app withholds the annual fund estimate because its intended 80% range covered only about 34% of outcomes in the weakest test year.
 
 ## Install on an iPhone or iPad
@@ -53,6 +55,8 @@ Open **Screener** to compare US-listed stocks using a common daily close. The da
 - The scan requires sector information, 200 closes aligned with SPY and recent high and volume data. It omits new listings and symbols without adequate history. Volatility describes the last 21 sessions. Scores are descriptive and have no tested probability of future gains.
 
 ### Rumors and news
+
+**Rumor outcomes** shows a rolling 90-day paper journal of detected events. It starts with a close after observation and follows the position until a matched update or five trading sessions, with SPY over the same period. Events resolved before entry are skipped. The first observed outlet may have repeated another report. These are simulated price moves and provide no verification of rumors or evidence of a profitable strategy.
 
 Open [Rumors](https://azayfman.github.io/portfolio/#screener-rumors) for stocks mentioned in unverified reports over the past week. Rank by publication time, distinct outlets or the usual market metrics. Related headlines appear in publication order, newest first. The timeline compares the last available close before the earliest rumor in the feed with the latest close in the scan. It cannot attribute a price change to a story. Read linked sources before relying on a headline. Repeated coverage can come from one original report.
 
@@ -143,7 +147,7 @@ After changing an app file, run `node tools/stamp.mjs`. Without it, installed co
 
 With DuckDB installed, run `python -m unittest discover -s test` to check the indicator calculations used by the market publisher.
 
-CI runs the Node tests, the Python publisher tests with DuckDB 2.0.1, and the offline integration suite in Chromium. For local testing use Node 24, Python 3.12, and Playwright with its Chromium browser installed. See `.github/workflows/check.yml` for the installation commands.
+CI runs the Node tests, the Python publisher tests with DuckDB 2.0.1, the offline integration suite in Chromium and mobile checks in Chromium and WebKit. After a push to main, CI uses `python tools/verify_release.py` to compare the deployed files with the repository. For local testing use Node 24, Python 3.12, and Playwright with its Chromium browser installed. See `.github/workflows/check.yml` for the installation commands.
 
 ### Checking cash and reinvestments
 

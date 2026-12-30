@@ -120,7 +120,7 @@ export function rangedChart(ranges, draw, redraw) {
   const all = [...ranges, ...Object.keys(RANGES)], range = all.includes(store.state.range) ? store.state.range : '1W';
   return el('div', {class: 'chart-box'}, draw(range), chips('Chart range', all.map(r => [r, r]), range, r => { store.set({range: r}); drawCharts(); redraw(); }));
 }
-export const priceLine = (points, range, options) => lineChart(inRange(points, range), {onIdle: soon, history: points, range, ...options});
+export const priceLine = (points, range, options) => lineChart(inRange(points, range), {haptics: store.state.haptics, onIdle: soon, history: points, range, ...options});
 
 // One line that leads to the setting it is about.
 export const nudge = (title, text, place) => el('button', {type: 'button', class: 'nudge', onclick: () => app.go('settings', place)},

@@ -21,10 +21,12 @@ try {
     catch { await route.abort(); }
   });
   await page.addInitScript(()=>{
+    window.pulses = [];
+    Object.defineProperty(navigator,'vibrate',{value:ms=>window.pulses.push(ms)});
     const day = 86400000, end = Math.floor(Date.now()/day)*day;
     const symbols = ['AAPL','MSFT','QQQ','SPY'];
     const trades = [{k:'buy',n:8,p:95,d:end-150*day},{k:'sell',n:2,p:110,d:end-70*day}];
-    localStorage['pf:state'] = JSON.stringify({v:3,tab:'portfolio',range:'1Y',cover:true,hideUnits:true,
+    localStorage['pf:state'] = JSON.stringify({v:3,tab:'portfolio',range:'1Y',cover:true,hideUnits:true,haptics:true,
       items:symbols.map((symbol,i)=>({symbol,type:'stock',trades:i?[]:trades}))});
     localStorage['pf:quotes'] = JSON.stringify({'stock:AAPL':{price:100,prev:98,at:Date.now(),fetchedAt:Date.now()}});
     localStorage['pf:history'] = JSON.stringify(Object.fromEntries(symbols.map((symbol,i)=>['stock:'+symbol,{
@@ -45,6 +47,13 @@ try {
   await view.locator('.position').click();
   await sheet.getByRole('heading',{name:'Your position',exact:true}).waitFor();
   assert.doesNotMatch(await sheet.innerText(),/6 shares/);
+  const plot = sheet.locator('.plot').first();
+  await plot.tap({position:{x:15,y:15}});
+  assert.deepEqual(await page.evaluate(()=>window.pulses),[]);
+  await page.emulateMedia({reducedMotion:'no-preference'});
+  await plot.tap({position:{x:25,y:20}});
+  assert.deepEqual(await page.evaluate(()=>window.pulses),[6]);
+  await page.emulateMedia({reducedMotion:'reduce'});
   for (const [i,symbol] of ['SPY','MSFT','QQQ'].entries()) await sheet.locator('#versus'+(i?'-'+i:'')).selectOption('stock:'+symbol);
   assert.equal(await sheet.locator('.beside').count(),3);
   await click('Earnings and dividend dates');

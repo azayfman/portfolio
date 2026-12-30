@@ -137,7 +137,7 @@ function openResult(data, list, index, side = 0) {
       const bar = ranges.get(p[0]);
       return bar && bar[1] === p[1] ? bar : p;
     });
-    chart.replaceChildren(lineChart(series, {label: r.symbol + ' over 21 sessions', format: price, short: rough,
+    chart.replaceChildren(lineChart(series, {haptics: store.state.haptics, label: r.symbol + ' over 21 sessions', format: price, short: rough,
       other: compare.checked && {name: 'SPY', points: points(data, data.spy)}, level: {name: 'Prior high', value: r.high},
       splits: store.facts[id]?.splits}));
   }

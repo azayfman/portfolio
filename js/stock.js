@@ -53,7 +53,7 @@ function chartFor(item, redraw, compare) {
     if (range === '1D') {
       const d = daily.get(item.id);
       loadToday(item, redraw);
-      if (d?.points?.length > 1) return [lineChart(d.points, {format, short: rough, label, hours: true, onIdle: redraw}),
+      if (d?.points?.length > 1) return [lineChart(d.points, {haptics: store.state.haptics, format, short: rough, label, hours: true, onIdle: redraw}),
         el('p', {class: 'fine'}, `Chart through ${when(d.points.at(-1)[0])}${d.problem ? ' · Refresh failed' : ''}`)];
       if (d?.points && !d.loading) return el('p', {class: 'fine gap'}, 'Waiting for a second price to draw this chart.');
       return el('p', {class: 'fine gap'}, item.type === 'stock' && !store.state.chartKey ? 'A one-day chart for a stock needs a free Twelve Data key, which you can add in Settings.'

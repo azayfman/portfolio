@@ -385,7 +385,7 @@ function volumePlot(points, x) {
 }
 const volumeLabel = p => 'Volume ' + (hasVolume(p) ? p[6].toLocaleString('en-US',{maximumFractionDigits:4}) : 'unavailable');
 
-function drawColumns(points, {type, label, hours, short = price, format, onIdle, state}) {
+function drawColumns(points, {type, label, hours, short = price, format, onIdle, state, haptics}) {
   const delta = type === 'changes';
   if (delta) points = changes(points);
   const root = html('div', 'chart columns'), read = html('p', 'readout'), area = html('div', 'plot'), scale = html('div', 'scale'), ends = html('div', 'ends');
@@ -427,7 +427,7 @@ function drawColumns(points, {type, label, hours, short = price, format, onIdle,
     if (!delta && state.volume) read.append(html('span','',volumeLabel(points[i])));
     area.setAttribute('aria-valuetext', [...read.children].map(s => s.textContent).join(', '));
   }
-  track(root, area, points.length, label, onIdle, show, ratio => Math.floor(ratio * points.length));
+  track(root, area, points.length, label, onIdle, show, ratio => Math.floor(ratio * points.length), haptics);
   return root;
 }
 
@@ -536,12 +536,13 @@ function drawPlot(points, options) {
     let near = 0;
     points.forEach((p, i) => { if (Math.abs(p[0] - t) < Math.abs(points[near][0] - t)) near = i; });
     return near;
-  });
+  }, options.haptics);
   draw(picture, dot);
   return root;
 }
 
-function track(root, area, length, label, onIdle, read, locate) {
+function track(root, area, length, label, onIdle, read, locate, haptics) {
+  let lastPulse = -Infinity;
   let at = length - 1;
   for (const [k, v] of Object.entries({role: 'slider', tabindex: 0, 'aria-label': label, 'aria-valuemin': 0, 'aria-valuemax': length - 1})) area.setAttribute(k, v);
   function show(i, active) {
@@ -551,7 +552,13 @@ function track(root, area, length, label, onIdle, read, locate) {
   }
   function follow(e) {
     const box = area.getBoundingClientRect();
+    const before = at;
     show(locate((e.clientX - box.left) / box.width), true);
+    if (haptics && before !== at && e.pointerType === 'touch' && e.isPrimary &&
+        e.timeStamp - lastPulse >= 80 && navigator.vibrate && !matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      lastPulse = e.timeStamp;
+      navigator.vibrate(6);
+    }
   }
   const rest = () => {
     if (!('busy' in root.dataset)) return;
