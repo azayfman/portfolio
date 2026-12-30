@@ -79,20 +79,37 @@ export function convertItem(item,to,d,ratio,facts,end,undo=false) {
   return validConversions(result,end) ? result : null;
 }
 
-// Apply the issuer's basis allocation per eligible purchase lot. Do not
-// turn a distribution into a cash purchase or assume fractional liquidation.
-export function spinOffPreview(item,facts,date,ratio,percent) {
+function eligibleLots(item,facts,date,ratio) {
   if (!Number.isSafeInteger(date) || date%DAY || !Number.isFinite(ratio) || ratio<1e-6 ||
-      ratio>1e6 || !(percent>0 && percent<100) || !Number.isFinite(percent) ||
-      item.trades.some(t=>t.open)) return null;
+      ratio>1e6 || item.trades.some(t=>t.open)) return null;
   const adjusted=actionFacts(item,facts);
   if (adjusted?.conflicting) return null;
   const result=compareLots(item.trades.filter(t=>t.d<=date),
     adjusted?.splits?.filter(([d])=>d<=date),'recorded');
-  if (!result?.lots.length) return null;
+  return result?.lots.length?result:null;
+}
+
+// Apply the issuer's basis allocation per eligible purchase lot. Do not
+// turn a distribution into a cash purchase or assume fractional liquidation.
+export function spinOffPreview(item,facts,date,ratio,percent) {
+  if (!Number.isFinite(percent) || !(percent>0 && percent<100)) return null;
+  const result=eligibleLots(item,facts,date,ratio);
+  if (!result) return null;
   const lots=result.lots.map(({quantity,price,date})=>{
     const basis=price*quantity, child=basis*percent/100;
     return {date,shares:quantity*ratio,child,parent:basis-child};
   });
   return {lots,basis:result.basis};
+}
+
+// Compare a mixed offer with the statement. The tax treatment depends on
+// the transaction documents, so this computes consideration only.
+export function mergerPreview(item,facts,date,ratio,cash,price) {
+  if (![cash,price].every(n=>Number.isFinite(n) && n>0)) return null;
+  const result=eligibleLots(item,facts,date,ratio);
+  if (!result) return null;
+  const shares=result.lots.reduce((s,l)=>s+l.quantity,0);
+  const received=shares*ratio, payment=shares*cash, value=received*price+payment;
+  if (![received,payment,value,result.basis].every(Number.isFinite)) return null;
+  return {shares,received,payment,value,basis:result.basis};
 }

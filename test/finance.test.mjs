@@ -428,3 +428,12 @@ test('spin-off preview conserves basis per lot at eligibility, ignoring later sa
   assert.equal(spinOffPreview(item,facts,day(4),1,101),null);
   assert.equal(spinOffPreview(item,facts,day(4),0,25),null);
 });
+
+import {mergerPreview} from '../js/corporate.js';
+test('mixed offers value fractional shares and cash on eligible units only',()=>{
+  const item={trades:[buy(1,5,10,1),buy(6,8,10,0)]}, facts={splits:[[day(2),2]]};
+  assert.deepEqual(mergerPreview(item,facts,day(3),.25,4,30),
+    {shares:10,received:2.5,payment:40,value:115,basis:51});
+  assert.equal(mergerPreview(item,facts,day(3),.25,4,Infinity),null);
+  assert.equal(mergerPreview(item,facts,day(3),.25,-4,30),null);
+});

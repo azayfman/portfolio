@@ -1,6 +1,6 @@
 import {money} from './math.js';
 import {app, button, dateName, el, store, wake} from './core.js';
-import {spinOffPreview, actionFacts, validActions, validConversions, symbolOn} from './corporate.js';
+import {mergerPreview, spinOffPreview, actionFacts, validActions, validConversions, symbolOn} from './corporate.js';
 import {settle, splitLabel, today} from './trades.js';
 import {cleanAmount, cleanSymbol} from './store.js';
 
@@ -45,7 +45,7 @@ export function actionForm(item, done) {
       actions.map(a=>el('div',{class:'line'},dateName(a.d)+' · '+splitLabel(a.ratio),
         button('Remove entry',()=>apply(actions.filter(x=>x!==a)),'quiet'))),
       el('form',{onsubmit:submit},el('label',{},'Split effective date',date),el('label',{},'New shares',after),
-        el('label',{},'Old shares',before),el('button',{class:'secondary'},'Record split')),error, conversionForm(item), spinOffForm(item)));
+        el('label',{},'Old shares',before),el('button',{class:'secondary'},'Record split')),error, conversionForm(item), spinOffForm(item), mixedOfferForm(item)));
 }
 
 function conversionForm(item) {
@@ -110,4 +110,30 @@ function spinOffForm(item) {
       el('label',{},'Last eligible trade date',asOf),el('label',{},'New shares per parent share',ratio),
       el('label',{},'Basis allocated to new company (%)',percent),
       el('button',{class:'secondary'},'Preview spin-off lots'),output));
+}
+
+function mixedOfferForm(item) {
+  const input=()=>el('input',{required:true,inputmode:'decimal'});
+  const date=el('input',{type:'date',required:true,max:new Date(today()).toISOString().slice(0,10)});
+  const ratio=input(),cash=input(),price=input();
+  const result=el('div',{class:'stack','aria-live':'polite'});
+  const shares=n=>n.toLocaleString('en-US',{maximumFractionDigits:10});
+  function preview(e) {
+    e.preventDefault();
+    const r=mergerPreview(item,store.facts[item.id],Date.parse(date.value),
+      cleanAmount(ratio.value),cleanAmount(cash.value),cleanAmount(price.value));
+    if (!r) {
+      result.textContent='Check positive terms, eligibility date, trade costs and split history.';
+      return;
+    }
+    result.replaceChildren(el('b',{},'Total offer value · '+money(r.value)),
+      el('p',{},shares(r.shares)+' eligible shares → '+shares(r.received)+' new shares plus '+money(r.payment)),
+      el('p',{class:'fine'},'Original basis · '+money(r.basis)+' · Recorded lots or FIFO'));
+  }
+  return el('details',{},el('summary',{},'Cash and stock merger worksheet'),
+    el('form',{onsubmit:preview,oninput:()=>result.replaceChildren()},
+      el('p',{class:'fine'},'Check a mixed offer using the issuer’s exchange terms. Includes fractional shares before cash in lieu. This preview leaves holdings, cash and tax estimates unchanged.'),
+      el('label',{},'Last eligible trade date',date),el('label',{},'New shares per old share',ratio),
+      el('label',{},'Cash per old share ($)',cash),el('label',{},'Value per new share ($)',price),
+      el('button',{class:'secondary'},'Preview mixed offer'),result));
 }
