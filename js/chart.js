@@ -625,7 +625,8 @@ function drawPlot(points, options) {
       if (state.macd) notes.push('MACD ' + number(row?.macd) + ' · Signal ' + number(row?.signal));
       extra.textContent = notes.join(' / ') + (notes.some(n => n.includes('–')) ? ' · More history needed' : '');
     }
-    area.setAttribute('aria-valuetext', study ? read.textContent + ', ' + extra.textContent : active ? read.textContent : `${name(p[0], true)}, ${format(p[1])}`);
+    const description=active ? read.textContent : name(p[0], true)+', '+format(p[1]);
+    area.setAttribute('aria-valuetext', study && extra.textContent ? description+', '+extra.textContent : description);
   }
   track(root, area, points.length, label, onIdle, show, ratio => {
     const t = first[0] + ratio * (last[0] - first[0]);
@@ -671,7 +672,7 @@ function track(root, area, length, label, onIdle, read, locate, haptics) {
   for (const type of ['pointerup', 'pointercancel', 'pointerleave']) area.addEventListener(type, rest);
   area.addEventListener('lostpointercapture', e => { if (e.target === area) rest(); });
   area.addEventListener('keydown', e => {
-    const step = {ArrowLeft: at - 1, ArrowRight: at + 1, PageUp: at + 20, PageDown: at - 20, Home: 0, End: length - 1}[e.key];
+    const step = {ArrowLeft: at - 1, ArrowRight: at + 1, ArrowDown: at - 1, ArrowUp: at + 1, PageUp: at + 20, PageDown: at - 20, Home: 0, End: length - 1}[e.key];
     if (step === undefined) return;
     e.preventDefault();
     root.dataset.busy = '';

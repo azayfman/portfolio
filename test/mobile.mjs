@@ -64,6 +64,15 @@ try {
     assert.equal(await view.locator('.position .symbol-logo').count(),0);
   }
   const plot = sheet.locator('.plot').first();
+  const latest=await plot.getAttribute('aria-valuetext');
+  await click('Moving averages (20 and 50)');
+  assert.ok((await plot.getAttribute('aria-valuetext')).startsWith(latest+', MA20'));
+  const last=Number(await plot.getAttribute('aria-valuemax'));
+  await plot.press('ArrowDown');
+  assert.equal(await plot.getAttribute('aria-valuenow'),String(last-1));
+  await plot.press('ArrowUp');
+  assert.equal(await plot.getAttribute('aria-valuenow'),String(last));
+  await click('Moving averages (20 and 50)');
   await plot.tap({position:{x:15,y:15}});
   assert.deepEqual(await page.evaluate(()=>window.pulses),[]);
   await page.emulateMedia({reducedMotion:'no-preference'});
