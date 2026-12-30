@@ -76,15 +76,17 @@ const status = () => page.locator('#status-text').textContent();
 async function checkChartDrag(p) {
   const plot = p.locator('#view .plot');
   await p.locator('#sheet').waitFor({state: 'hidden'});
-  await p.waitForFunction(() => {
+  // Price updates may replace the plot. Measure the visible element and
+  // page scroll together in the same frame that verifies its position.
+  const box = await p.waitForFunction(() => {
     const area = document.querySelector('#view .plot');
     if (!area) return false;
-    const shift = area.getBoundingClientRect().top - 180;
-    if (Math.abs(shift) < 1) return true;
-    scrollBy({top: shift, behavior: 'instant'});
+    const {x, y, width, height} = area.getBoundingClientRect();
+    if (!width || !height) return false;
+    if (Math.abs(y - 180) < 1) return {x, y, width, height, top:scrollY};
+    scrollBy({top: y - 180, behavior: 'instant'});
   });
-  const {x, y, width, height} = await plot.boundingBox();
-  const top = await p.evaluate(() => scrollY);
+  const {x, y, width, height, top} = await box.jsonValue();
   assert.ok(top > 0, 'the page must be able to scroll down under the finger');
   const client = await p.context().newCDPSession(p);
   const touch = (type, x, y) => client.send('Input.dispatchTouchEvent', {
