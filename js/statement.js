@@ -1,4 +1,4 @@
-import {actionFacts} from './corporate.js';
+import {actionFacts, symbolOn} from './corporate.js';
 // Compare statement positions at close of business. Never synthesize entries
 // from a discrepancy: missing fills, different lot conventions and corporate
 // actions can all produce the same apparent difference.
@@ -33,7 +33,7 @@ export function readStatement(text) {
 
 export function statementComparison({date,positions}, state, facts) {
   const matching=[], differences=[];
-  const items = new Map(state.items.filter(i=>i.trades.length).map(i=>[i.id,i]));
+  const items = new Map(state.items.filter(i=>i.trades.length).map(i=>[i.type+':'+symbolOn(i,date),i]));
   for (const id of new Set([...positions.keys(),...items.keys()])) {
     const item=items.get(id), reported=positions.get(id), {type,symbol}=reported ?? item;
     let n=0, cost=0, issue;
@@ -44,7 +44,7 @@ export function statementComparison({date,positions}, state, facts) {
       if (n==null) issue='No cash history for this date';
     } else if (item) {
       const trades=item.trades.filter(t=>t.d<=date);
-      const splits=(actionFacts(item,facts[id])?.splits ?? []).filter(([d])=>d<=date);
+      const splits=(actionFacts(item,facts[item.id])?.splits ?? []).filter(([d])=>d<=date);
       const sum=settle(trades,{splits});
       n=sum.shares ?? 0;
       cost=sum.cost==null && n ? null : n*(sum.cost ?? 0);

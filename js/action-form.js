@@ -1,7 +1,7 @@
-import {button, dateName, el, store} from './core.js';
-import {actionFacts, validActions} from './corporate.js';
+import {app, button, dateName, el, store, wake} from './core.js';
+import {actionFacts, validActions, validConversions, symbolOn} from './corporate.js';
 import {settle, splitLabel, today} from './trades.js';
-import {cleanAmount} from './store.js';
+import {cleanAmount, cleanSymbol} from './store.js';
 
 export function actionForm(item, done) {
   if (item.type !== 'stock') return null;
@@ -12,7 +12,7 @@ export function actionForm(item, done) {
   const actions = item.actions ?? [];
   function apply(next) {
     const draft = {...item,actions:next};
-    if (!validActions(draft,today())) {
+    if (!validActions(draft,today()) || !validConversions(draft,today())) {
       error.textContent = 'Enter a real split ratio and a unique effective date through today.';
       return;
     }
@@ -44,5 +44,45 @@ export function actionForm(item, done) {
       actions.map(a=>el('div',{class:'line'},dateName(a.d)+' · '+splitLabel(a.ratio),
         button('Remove entry',()=>apply(actions.filter(x=>x!==a)),'quiet'))),
       el('form',{onsubmit:submit},el('label',{},'Split effective date',date),el('label',{},'New shares',after),
-        el('label',{},'Old shares',before),el('button',{class:'secondary'},'Record split')),error));
+        el('label',{},'Old shares',before),el('button',{class:'secondary'},'Record split')),error, conversionForm(item)));
+}
+
+function conversionForm(item) {
+  const symbol=el('input',{required:true,autocapitalize:'characters',maxLength:12,autocomplete:'off'});
+  const date=el('input',{required:true,type:'date',max:new Date(today()).toISOString().slice(0,10)});
+  const rate=el('input',{required:true,inputmode:'decimal',value:'1'});
+  const error=el('p',{class:'error',role:'alert'});
+  const previous=item.conversions?.at(-1);
+  function save(undo) {
+    const to=undo ? previous.from : cleanSymbol('stock',symbol.value);
+    const d=undo ? previous.d : Date.parse(date.value);
+    const ratio=undo ? 1/previous.ratio : cleanAmount(rate.value);
+    if (!to || !(ratio>0) || ratio>1e6 || ratio<1e-6) {
+      error.textContent='Check the new symbol and exchange ratio.';
+      return;
+    }
+    if (store.find('stock:'+to)) {
+      error.textContent=to+' is already on your list. Two records cannot be combined here.';
+      return;
+    }
+    if (!item.shares || item.trades.some(t=>t.open || t.d>=d) || item.actions?.some(a=>a.d>=d) || (!undo && d<=previous?.d)) {
+      error.textContent='This needs an open position with dated trades and no entries on or after the conversion date.';
+      return;
+    }
+    if (!confirm((undo?'Reverse the latest conversion and return':'Move the full position')+' to '+to+'? Each '+item.symbol+' share becomes '+ratio+' '+to+' shares. Existing alerts for this position will be cleared.')) return;
+    const next=store.convert(item,to,d,ratio,undo);
+    if (!next) { error.textContent='No changes saved. Review dates, splits and sale quantities or reopen this position.'; return; }
+    app.render();
+    app.openItem(next.id);
+    wake();
+  }
+  return el('div',{class:'stack'},
+    item.conversions?.map(c=>el('p',{class:'fine'},dateName(c.d)+' · '+c.from+' → '+symbolOn(item,c.d)+' · '+c.ratio+' for 1')) ?? [],
+    previous ? button('Reverse latest conversion',()=>save(true),'quiet') : null,
+    el('details',{},el('summary',{},'Ticker change or stock merger'),
+      el('form',{onsubmit:e=>{e.preventDefault();save(false);}},
+        el('p',{class:'fine'},'For the entire position with unchanged total cost basis. Use 1 for a rename. Do not use for cash payments, spin-offs, taxable exchanges or cash in lieu of fractions.'),
+        el('label',{},'Successor ticker',symbol),el('label',{},'Conversion date',date),el('label',{},'New shares per old share',rate),
+        el('button',{class:'secondary'},'Review conversion'))),error);
+
 }

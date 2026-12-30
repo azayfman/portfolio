@@ -14,6 +14,12 @@ const same = (a,b) => Math.abs(splitRatio(a)-splitRatio(b)) <= Math.max(a,b)*1e-
 // A manual record supplements the public feed. Never multiply two versions
 // of a split together. Retain the local record when the feed disappears.
 export function actionFacts(item, facts) {
+  const converted = item?.conversions?.at(-1)?.d;
+  if (converted != null) {
+    const old=item.conversions.flatMap(c=>[...c.priorSplits,[c.d,c.ratio]]);
+    facts={...facts,converted,splits:[...old,...(facts?.splits ?? []).filter(([d])=>d>converted)],
+      dividends:facts?.dividends?.filter(([d])=>d>converted)};
+  }
   if (!item?.actions?.length) return facts;
   const splits = new Map(facts?.splits ?? []);
   let adjustedFrom, conflicting = false;
@@ -23,7 +29,7 @@ export function actionFacts(item, facts) {
     // A provider can use an announcement or payment date a few days away
     // from the effective date. Suspend older charts until this is resolved.
     for (const [d,ratio] of facts?.splits ?? []) {
-      if (d!==a.d && Math.abs(a.d-d)<=3*DAY && same(ratio,a.ratio)) {
+      if (!item.conversions?.some(c=>c.d===d) && d!==a.d && Math.abs(a.d-d)<=3*DAY && same(ratio,a.ratio)) {
         splits.delete(d);
         conflicting = true;
       }
@@ -34,4 +40,41 @@ export function actionFacts(item, facts) {
   }
   return {...facts,splits:[...splits].sort((a,b)=>a[0]-b[0]), adjustedFrom,conflicting,
     dividends:adjustedFrom == null ? facts?.dividends : facts?.dividends?.filter(([d])=>d>=adjustedFrom)};
+}
+
+// Conversions are tax-neutral, all-share exchanges affecting the entire
+// position. Keep old trade units and dated split factors, never invent a
+// sale, a dividend or a gain. The successor has its own market history.
+export const symbolOn = (item,d) => item.conversions?.find(c=>d<c.d)?.from ?? item.symbol;
+
+export function validConversions(item,today) {
+  const history = item?.conversions;
+  if (history===undefined) return true;
+  if (item.type!=='stock' || !Array.isArray(history) || history.length>40) return false;
+  return history.every((c,i)=>{
+    const start=i ? history[i-1].d : -8.64e15;
+    return c && typeof c.from==='string' && /^[A-Z0-9][A-Z0-9.-]{0,11}$/.test(c.from) &&
+      c.from !== (history[i+1]?.from ?? item.symbol) && Number.isSafeInteger(c.d) &&
+      c.d > start && c.d <= today && c.d%DAY===0 && Number.isFinite(c.ratio) &&
+      c.ratio>=1e-6 && c.ratio<=1e6 && !item.actions?.some(a=>a.d===c.d) &&
+      Array.isArray(c.priorSplits) && c.priorSplits.length<=300 && c.priorSplits.every((p,j)=>
+        Array.isArray(p) && p.length===2 && Number.isSafeInteger(p[0]) && p[0]%DAY===0 &&
+        p[0]<c.d && p[0]>(j ? c.priorSplits[j-1][0] : start) &&
+        Number.isFinite(p[1]) && p[1]>=1e-6 && p[1]<=1e6);
+  });
+}
+
+export function convertItem(item,to,d,ratio,facts,end,undo=false) {
+  const prior = item.conversions ?? [];
+  if (undo) {
+    const latest=prior.at(-1);
+    if (!latest || item.trades.some(t=>t.d>=latest.d) || item.actions?.some(a=>a.d>=latest.d)) return null;
+    to=latest.from;
+  } else if (!(item.shares>0) || item.trades.some(t=>t.open || t.d>=d) ||
+      item.actions?.some(a=>a.d>=d) || !/^[A-Z0-9][A-Z0-9.-]{0,11}$/.test(to)) return null;
+  const priorSplits = (facts?.splits ?? []).filter(([day])=>day<d && (!prior.length || day>prior.at(-1).d));
+  const conversions = undo ? prior.slice(0,-1) : [...prior,{from:item.symbol,d,ratio,priorSplits}];
+  const result = {...item,id:'stock:'+to,symbol:to,conversions,name:null,above:null,below:null,
+    trail:null,hit:null,trailAt:null,targetAt:null};
+  return validConversions(result,end) ? result : null;
 }

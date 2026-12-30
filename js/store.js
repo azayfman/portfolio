@@ -1,4 +1,4 @@
-import {actionFacts, validActions} from './corporate.js';
+import {actionFacts, validActions, validConversions, convertItem} from './corporate.js';
 import {validTransfer} from './currency.js';
 import {validOpening, linkedCash} from './cash.js';
 import {validLotReferences} from './lots.js';
@@ -10,7 +10,7 @@ import {cleanTrades, settle, today} from './trades.js';
 // Everything the app remembers, kept on this device.
 // Keys start with "pf:" because every GitHub Pages site under one account shares the same browser storage.
 const STATE = 'pf:state', QUOTES = 'pf:quotes', HISTORY = 'pf:history', COINS = 'pf:coins', NEWS = 'pf:news', FACTS = 'pf:facts', INDEX = 'pf:index', LOG = 'pf:log', SEEN = 'pf:seen';
-export const VERSION = 8;
+export const VERSION = 9;
 
 // What a new install follows. A rule picks it, not a forecast: three broad funds, the ten largest US companies, the largest
 // company in each sector those miss, and the two largest coins. Sizes are from December 21, 2026.
@@ -55,6 +55,11 @@ function work(item, facts) {
     sum.adjustedFrom = adjusted.adjustedFrom;
     sum.conflicting = adjusted.conflicting;
   }
+  if (adjusted?.converted!=null) {
+    sum.converted=adjusted.converted;
+    sum.splits=sum.splits.filter(([d])=>!item.conversions.some(c=>c.d===d));
+  }
+  if (sum.converted!=null || sum.adjustedFrom!=null) sum.marketFrom=Math.max(sum.converted ?? -Infinity,sum.adjustedFrom ?? -Infinity);
   return {...item, shares, cost, sum};
 }
 // An amount given without a date. Splits and dividends count from the day it was entered.
@@ -87,8 +92,9 @@ function cleanItems(list, day) {
   const items = new Map();
   for (const i of list) {
     const type = i?.type === 'crypto' ? 'crypto' : 'stock', symbol = cleanSymbol(type, i?.symbol);
-    if (symbol && validActions(i,today())) {
+    if (symbol && validActions(i,today()) && validConversions(i,today())) {
       const item = makeItem(type, symbol, words(i.name, 80) || null, {
+        ...(i.conversions && {conversions:i.conversions.map(({d,from,ratio,priorSplits})=>({d,from,ratio,priorSplits}))}),
         ...(i.actions && {actions:i.actions.map(({kind,d,ratio})=>({kind,d,ratio}))}),
         trades: Array.isArray(i.trades) ? cleanTrades(i.trades) : cleanTrades(openAmount(cleanAmount(i.shares), cleanAmount(i.cost), day)),
         trail: Number.isFinite(i.trail) && i.trail > 0 && i.trail < 100 && cleanAmount(i.below) ? i.trail : null,
@@ -383,6 +389,15 @@ export function createStore(storage) {
     missingStarters: () => STARTERS.filter(([type, symbol]) => !store.find(idOf(type, symbol))).length,
     addStarters() { return store.setItems([...store.state.items, ...STARTERS.map(s => makeItem(...s)).filter(i => !store.find(i.id))]); },
     edit(id, patch) { return !!store.find(id) && store.setItems(store.state.items.map(i => i.id === id ? work({...i, ...patch}, store.facts[id]) : i)); },
+    convert(item,to,d,ratio,undo=false) {
+      if (store.find(item.id)!==item) return null;
+      const next = convertItem(item,to,d,ratio,store.facts[item.id],today(),undo);
+      if (!next || store.find(next.id)) return null;
+      const ready=work(next,store.facts[next.id]);
+      if (ready.sum.short || ready.sum.lotProblem || !Number.isFinite(ready.shares) ||
+          (ready.cost!=null && !Number.isFinite(ready.cost))) return null;
+      return store.setItems(store.state.items.map(i=>i===item ? ready : i)) ? ready : null;
+    },
     // Moves an item to just before another, or to the end.
     move(id, before) {
       const item = store.find(id), rest = store.state.items.filter(i => i.id !== id), at = before ? rest.findIndex(i => i.id === before) : rest.length;

@@ -78,7 +78,7 @@ function chartFor(item, redraw, compare) {
     if (!points) return el('p', {class: 'fine gap'}, sync.problems[item.id] === 'unknown' ? '' : chartGap([item]));
     const older = item.type === 'crypto' && (range === '5Y' || range === 'All') && !store.history[item.id]?.long;
     if (older) loadLong(item, redraw);
-    return [priceLine(points, range, {format, short: rough, label, trades: store.state.hidden === 'all' ? [] : item.trades, splits: actionFacts(item,store.facts[item.id])?.splits, level: store.state.hidden ? null : level, comparisons, events, onIdle: redraw}),
+    return [priceLine(points, range, {format, short: rough, label, trades: store.state.hidden === 'all' ? [] : item.trades, splits: actionFacts(item,store.facts[item.id])?.splits?.filter(([d])=>!item.conversions?.some(c=>c.d===d)), level: store.state.hidden ? null : level, comparisons, events, onIdle: redraw}),
       older && failedLong.has(item.id) ? button('Retry older prices', () => { failedLong.delete(item.id); redraw(); }, 'quiet')
         : older ? el('p', {class: 'fine'}, online() ? 'Loading older prices.' : 'Older prices need a connection.') : null];
   }, redraw);
@@ -284,6 +284,7 @@ function ownSection(item, hidden, reveal, redraw) {
   const paid = purchaseFacts([item], false, hidden);
   if (paid) box.append(paid);
   const split = looksSplit(q, store.history[item.id]?.points);
+  if (s.converted != null) box.append(el('p',{class:'fine'},'Original purchase dates and total basis carried over. Chart prices and estimated dividends start with the latest ticker. Record earlier dividends from statements.'));
   if (s.adjustedFrom != null) box.append(el('p',{class:'notice'},(s.conflicting ? 'Split records differ. Check the date and ratio. ' : '') + 'Statement split applied. Earlier price history, dividend estimates and target checks are paused until market data confirms it.'));
   if (held && split && s.adjustedFrom==null) box.append(el('p', {class: 'notice'}, `This looks like a ${split} split. Your amount will adjust once the daily prices confirm it, usually within two days. Until then the value and gain here are wrong.`));
   for (const [day, ratio] of s.splits) box.append(el('p', {class: 'split-note'}, `Adjusted for the ${splitLabel(ratio)} split on ${dateName(day)}.`));

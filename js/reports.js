@@ -4,10 +4,10 @@ export {reconcileCash} from './cash.js';
 // Treat purchases as opening flows and sales and distributions as closing flows.
 const DAY = 86400000;
 export function returns(gains, rows) {
-  if (!gains?.length || rows.some(t => t.open || (t.k !== 'split' && t.amount == null))) return [];
+  if (!gains?.length || rows.some(t => t.open || (t.k !== 'split' && t.k !== 'conversion' && t.amount == null))) return [];
   const flows = new Map();
   for (const t of rows) {
-    if (t.k === 'split') continue;
+    if (t.k === 'split' || t.k === 'conversion') continue;
     const f = flows.get(t.d) ?? {paid: 0, received: 0};
     if (t.k === 'buy') f.paid += t.amount;
     else f.received += t.amount;

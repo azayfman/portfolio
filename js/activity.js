@@ -19,6 +19,10 @@ function summary(rows, hidden) {
 }
 
 function entry(t, back, hidden) {
+  if (t.k === 'conversion') return el('li', {}, button([
+    el('span', {}, el('b', {}, t.from+' → '+t.symbol), el('small', {},dateName(t.d))),
+    el('span', {},el('b', {},t.ratio+' for 1'),el('small', {},'Basis carried over'))
+  ],() => app.openItem(t.id,0,back),'trade split-entry'));
   if (t.k === 'split') return el('li', {}, button([
     el('span', {}, el('b', {}, t.symbol + (t.manual ? ' · Statement split' : ' · Stock split')), el('small', {}, dateName(t.d))),
     el('span', {}, el('b', {}, splitLabel(t.ratio)), el('small', {}, 'Cost unchanged')),
@@ -61,7 +65,7 @@ export function openActivity() {
       el('div', {class: 'filters'},
         pick('Activity year', [['', 'All years'], ...yearsList], year, v => year = v),
         pick('Activity symbol', [['', 'All symbols'], ...items.map(i => [i.id, i.type === 'crypto' ? i.symbol + ' · Crypto' : i.symbol])], id, v => id = v)),
-      chips('Activity type', [['', 'All'], ['buy', 'Buys'], ['sell', 'Sales'], ['dividend', 'Dividends'], ['split', 'Splits']], kind, v => { kind = v; reset(); }),
+      chips('Activity type', [['', 'All'], ['buy', 'Buys'], ['sell', 'Sales'], ['dividend', 'Dividends'], ['split', 'Splits'],...(rows.some(r=>r.k==='conversion') ? [['conversion','Conversions']] : [])], kind, v => { kind = v; reset(); }),
       ...(!selected.length ? [el('p', {class: 'fine'}, 'No activity matches these filters.')] : [
         summary(selected, hidden),
         el('div', {class: 'line'}, el('b', {}, hidden === 'all' ? 'Entries' : `${selected.length} ${selected.length === 1 ? 'entry' : 'entries'}`),
@@ -69,7 +73,7 @@ export function openActivity() {
             : button('Export CSV', () => download(selected), 'quiet')),
         el('ul', {}, selected.slice(0, limit).map(t => entry(t, show, hidden))),
         ...(selected.length > limit ? [button('Show more', () => { limit += 40; draw(); }, 'secondary')] : []),
-        el('p', {class: 'fine'}, 'Tap a row to open the symbol. Realized gains use average cost unless specific lots were recorded for a symbol. Only JSON backups preserve lot selections. Estimated dividends use the available ex-dividend dates and may be incomplete. Use a matching ex-dividend date to replace one estimate. Other manual dividends override all estimates for that symbol. Purchase and sale amounts include recorded fees.'),
+        el('p', {class: 'fine'}, 'Tap a row to open the symbol. Realized gains use average cost unless specific lots were recorded for a symbol. Use a JSON backup for all activity, including ticker changes and manual splits. Estimated dividends use the available ex-dividend dates and may be incomplete. Use a matching ex-dividend date to replace one estimate. Other manual dividends override all estimates for that symbol. Purchase and sale amounts include recorded fees.'),
       ]));
   }
   function refresh() {

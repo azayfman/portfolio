@@ -336,3 +336,30 @@ test('a missing split from a statement adjusts shares only once and prevents use
   assert.equal(validActions(item,day(5)),false);
   assert.equal(read(),null);
 });
+
+test('stock mergers preserve fill units, prior splits, historical symbols and cash without false proceeds', () => {
+  const data={}, storage={getItem:k=>data[k] ?? null,setItem:(k,v)=>data[k]=v};
+  const store=createStore(storage), id='stock:AAA';
+  store.facts[id]={splits:[[day(2),2]]};
+  const item=store.add('stock','AAA',{shares:10,cost:10,day:day(1)});
+  assert.equal(item.shares,20);
+  assert.equal(store.convert(item,'AAPL',day(3),1),null);
+  assert.equal(store.convert(item,'BBB',day(1),.5),null);
+  const next=store.convert(item,'BBB',day(3),.5);
+  assert.equal(next.shares,10);
+  assert.equal(next.cost,10);
+  assert.equal(next.sum.sales,0);
+  assert.equal(next.sum.splits.length,1);
+  assert.equal(next.trades[0].n,10);
+  assert.equal(spending([next]).gross,100);
+  assert.equal(reconcileCash(store.state,day(1),500,day(3)).balance,400);
+  assert.deepEqual(activity([next],{}).map(t=>[t.symbol,t.k]),[['BBB','conversion'],['AAA','split'],['AAA','buy']]);
+  assert.equal(statementComparison(readStatement(statementHeader+'\n2025-01-02,AAA,stock,20,100'),store.state,{}).matching.length,1);
+  assert.equal(createStore(storage).find(next.id).shares,10);
+  const restored=readBackup(makeBackup(store.state)).items.find(i=>i.id===next.id);
+  assert.equal(restored.cost,10);
+  const rename=store.convert(next,'CCC',day(4),1);
+  assert.equal(rename.shares,10);
+  assert.equal(store.convert(rename,null,null,null,true).symbol,'BBB');
+  assert.equal(store.convert(store.find('stock:BBB'),null,null,null,true).shares,20);
+});

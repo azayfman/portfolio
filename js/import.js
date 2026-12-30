@@ -73,6 +73,7 @@ export function importTrades(text, state, facts) {
     let matchDate = !broker;
     if (activity) {
       const [day,symbol,asset,label,units,price,amount,,source,fee] = line;
+      if (source === 'Conversion') throw Error('Use a JSON backup to preserve ticker changes and merger ratios.');
       if (source === 'Statement split') throw Error('Use a JSON backup for manual splits so the exact ratio and date are preserved.');
       if ((source === 'Estimated' && label === 'Dividend') || (source === 'Market data' && label.endsWith(' split'))) { ignored++; continue; }
       if (!['Entered','Entered (ex-date)','Broker fill'].includes(source) || !['Bought','Sold','Dividend','Reinvested'].includes(label)) throw Error('Unsupported or undated activity on record '+(index+2)+'. Use a JSON backup for opening balances.');

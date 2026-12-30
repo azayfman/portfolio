@@ -24,7 +24,7 @@ export function keyNotice(items = store.state.items) {
 
 export function rowNote(item, quote) {
   const problem = sync.problems[item.id];
-  if (item.sum?.adjustedFrom != null && !position(item,quote)) return 'Waiting for a post-split price';
+  if (item.sum?.marketFrom != null && !position(item,quote)) return 'Waiting for a post-action price';
   if (problem === 'unknown' && !quote) return 'Symbol not found';
   if (!quote) return problem === 'key' && store.facts[item.id] ? null : 'No price yet'; // the notice above the list covers a missing key
   if (!quote.at) return 'Price time unavailable';
