@@ -555,3 +555,9 @@ html:has(.viewer.expanded) { overflow: hidden; }
 .csv-example { font-size:.77rem; white-space:pre-wrap; overflow-wrap:anywhere; color:var(--soft); }
 .chart .band-edge { stroke: #9874df; stroke-width: 1.25; stroke-dasharray: 4 2; fill: none; }
 .chart > .chart-caption { grid-column: 1 / -1; }
+.chart .vwap { fill:none;stroke:#00a59d;stroke-width:1.6; }
+.volume-plot { display:block;width:100%;height:54px;fill:currentColor;opacity:.65; }
+.chart-dates:not([hidden]) { display:flex;flex-wrap:wrap;align-items:end;gap:8px;margin:10px 0; }
+.chart-dates label { flex:1;min-width:120px;font-size:.75rem; }
+.chart-dates input { width:100%;min-width:0;padding:6px;font-size:.84rem; }
+.chart-dates button { color:var(--ink);background:var(--sunk);border-radius:18px;padding:4px 12px; }

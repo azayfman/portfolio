@@ -219,7 +219,7 @@ async function checkScreener() {
     stocks: [row, {...row, symbol: 'DEF', name: 'Delta', sector: 'Energy', high: 111, volume: .5, eps: null}]};
   dailyFiles[file] = data;
   const barsFile = 'market/s/ABC.bars.json';
-  dailyFiles[barsFile] = data.days.map((day, i) => [day, row.closes[i], 99, 112, 98]);
+  dailyFiles[barsFile] = data.days.map((day, i) => [day, row.closes[i], 99, 112, 98, day, 1000+i]);
   extraHeadlines = [
     {t: 'Alpha reportedly in talks to buy a supplier', u: 'https://example.com/a', s: 'Reuters', k: 'news', at: Date.now() - HOUR * 3},
     {t: 'Alpha denies takeover talks', u: 'https://example.com/b', s: 'BBC', k: 'news', at: Date.now() - HOUR},
@@ -259,6 +259,17 @@ async function checkScreener() {
   assert.doesNotMatch(await sheet.locator('.plot svg').first().innerHTML(), /NaN|Infinity/);
   await click('Logarithmic price scale');
   await click('Bollinger Bands (20, 2)');
+  await click('Trading volume');
+  await click('Volume-weighted average price');
+  assert.equal(await sheet.locator('.volume-plot rect').count(),22);
+  assert.equal(await sheet.locator('.vwap').count(),1);
+  await click('Custom chart dates');
+  await sheet.getByLabel('Chart start').fill(new Date(data.days.at(-5)*DAY).toISOString().slice(0,10));
+  await click('Apply chart dates');
+  assert.equal(await sheet.locator('.volume-plot rect').count(),5);
+  await click('Reset chart zoom');
+  await click('Volume-weighted average price');
+  await click('Trading volume');
   await click('Candles');
   assert.match(await sheet.locator('.readout').innerText(), /H \$112.00/);
   await click('Zoom in');

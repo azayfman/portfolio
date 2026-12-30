@@ -1,6 +1,6 @@
 // Price charts. Points are [time, value], oldest first. Daily ones are at midnight UTC of their day.
 import {splitLabel} from './trades.js';
-import {aggregate, validBar} from './bars.js';
+import {aggregate, validBar, hasVolume, weightedPrices} from './bars.js';
 import {alongside, percent, price, tone} from './math.js';
 import {draw} from './motion.js';
 import {indicators} from './chart-tools.js';
@@ -119,6 +119,10 @@ export function lineChart(points, options) {
   };
   if (!options.cumulative && !options.invested) choice('relative', '% axis', 'Percentage axis');
   if (!portfolio) {
+    if (history.some(hasVolume)) {
+      choice('volume', 'Vol', 'Trading volume');
+      choice('vwap', 'VWAP', 'Volume-weighted average price');
+    }
     choice('averages', 'MA', 'Moving averages (20 and 50)');
     choice('bands', 'Bands', 'Bollinger Bands (20, 2)');
     choice('log', 'Log', 'Logarithmic price scale');
@@ -166,8 +170,45 @@ export function lineChart(points, options) {
       fullscreen(false);
     }
   });
+  const dates = html('div','chart-dates');
+  dates.hidden = true;
+  if (!hours && total >= 2) {
+    const iso = p => new Date(p[0]).toISOString().slice(0,10);
+    const input = (name,p) => {
+      const label = html('label','',name), field = html('input','');
+      field.type = 'date';
+      field.min = iso(history[0]);
+      field.max = iso(history.at(-1));
+      field.value = iso(p);
+      field.required = true;
+      label.append(field);
+      dates.append(label);
+      return field;
+    };
+    const from = input('Chart start',points[0]), to = input('Chart end',points.at(-1));
+    const issue = html('span','error');
+    issue.setAttribute('role','alert');
+    const toggle = control('Dates','Custom chart dates', () => {
+      dates.hidden = !dates.hidden;
+      toggle.setAttribute('aria-expanded',String(!dates.hidden));
+      if (!dates.hidden) from.focus();
+    });
+    toggle.setAttribute('aria-expanded','false');
+    analysis.append(toggle);
+    dates.append(control('Apply','Apply chart dates', () => {
+      if (!from.reportValidity() || !to.reportValidity()) return;
+      const start = history.findIndex(p => p[0] >= from.valueAsNumber);
+      const end = history.findLastIndex(p => p[0] <= to.valueAsNumber);
+      if (start < 0 || end <= start) { issue.textContent = 'Choose at least two available prices.'; return; }
+      issue.textContent = '';
+      state.size = end-start+1;
+      move(total-end-1);
+      toggle.click();
+      toggle.focus();
+    }),issue);
+  }
   analysis.append(expand);
-  root.append(title, stage, tools, pan, analysis, caption, events);
+  root.append(title, stage, tools, pan, analysis, dates, caption, events);
 
   function paint() {
     state.offset = clamp(state.offset, total - size());
@@ -176,7 +217,7 @@ export function lineChart(points, options) {
     const type = types.some(([id]) => id === state.type) ? state.type : 'line';
     root.dataset.type = type;
     for (const [name, b] of selectors) {
-      b.hidden = type !== 'line';
+      b.hidden = type !== 'line' && !(name === 'volume' && type !== 'changes');
       b.setAttribute('aria-pressed', String(!!state[name]));
     }
     for (const b of modes.children) b.setAttribute('aria-pressed', String(b.dataset.type === type));
@@ -196,7 +237,10 @@ export function lineChart(points, options) {
       complete.length < shown.length ? 'Missing ranges omitted.' : ''].filter(Boolean).join(' ')
       : type === 'changes' ? 'Change between displayed values. Zoom in for detail.' : '';
     const notes = [hint];
-    const technical = type === 'line' && !portfolio && (state.averages || state.bands || state.rsi || state.macd);
+    const weighted = state.vwap && type === 'line' ? weightedPrices(visible) : [];
+    if (state.vwap && type === 'line') notes.push(weighted.length ? 'Teal VWAP uses typical bar prices weighted by volume from the left edge.' : 'VWAP unavailable · Missing ranges or volume in this window.');
+    if (state.volume && type !== 'changes' && !visible.every(hasVolume)) notes.push('Some volumes are unavailable.');
+    const technical = type === 'line' && !portfolio && (state.averages || state.bands || state.rsi || state.macd || state.volume || state.vwap);
     if (technical) {
       if (state.averages || state.macd) notes.push('Blue shows MA20 or MACD. Amber shows MA50 or signal.');
       if (state.bands) notes.push('Purple bands show two standard deviations above and below the 20-period average.');
@@ -210,7 +254,7 @@ export function lineChart(points, options) {
     caption.textContent = notes.filter(Boolean).join(' ');
     caption.hidden = !caption.textContent;
     stage.replaceChildren(visible.length < 2 ? html('p', 'fine gap', bars ? 'No complete price ranges here. Switch to Line or zoom out.' : 'Too few samples. Select a longer range or zoom out.')
-      : drawPlot(visible, {...options, type, short, study: technical ? studies : null, state}));
+      : drawPlot(visible, {...options, type, short, weighted, study: technical ? studies : null, state}));
     events.replaceChildren();
     const plot = stage.querySelector('.plot');
     if (plot && type === 'line' && trades.length && state.marks) {
@@ -307,7 +351,21 @@ function changes(points) {
   }
   return out;
 }
-function drawColumns(points, {type, label, hours, short = price, format, onIdle}) {
+function volumePlot(points, x) {
+  const bars = svg('svg', {class:'volume-plot', viewBox:'0 0 300 50', preserveAspectRatio:'none', 'aria-hidden':'true'});
+  const max = Math.max(...points.map(p => p[6] || 0));
+  if (!max) return bars;
+  const width = Math.max(.3, Math.min(14, W / points.length * .68));
+  points.forEach((p,i) => {
+    if (!hasVolume(p)) return;
+    const height = p[6]/max * 49;
+    bars.append(svg('rect', {class:tone(p[1]-p[2]), x:x(p,i)-width/2, y:50-height, height, width}));
+  });
+  return bars;
+}
+const volumeLabel = p => 'Volume ' + (hasVolume(p) ? p[6].toLocaleString('en-US',{maximumFractionDigits:4}) : 'unavailable');
+
+function drawColumns(points, {type, label, hours, short = price, format, onIdle, state}) {
   const delta = type === 'changes';
   if (delta) points = changes(points);
   const root = html('div', 'chart columns'), read = html('p', 'readout'), area = html('div', 'plot'), scale = html('div', 'scale'), ends = html('div', 'ends');
@@ -339,12 +397,14 @@ function drawColumns(points, {type, label, hours, short = price, format, onIdle}
   }
   ends.append(html('span', '', name(points[0][5] ?? points[0][0])), html('span', '', name(points.at(-1)[0])));
   root.append(read, area, scale, ends);
+  if (!delta && state.volume) root.append(volumePlot(points, (_,i) => spacing*(i+.5)));
   function show(i, active) {
     const [t, c, o, h, l, start = t] = points[i];
     hair.style.left = (i + .5) / points.length * 100 + '%';
     hair.hidden = !active;
     read.replaceChildren(html('b', '', start === t ? name(t) : name(start) + ' – ' + name(t)),
       ...(delta ? [html('span', tone(c), 'Change ' + format(c))] : [['O', o], ['H', h], ['L', l], ['C', c]].map(([k, v]) => html('span', k === 'C' ? tone(c - o) : '', k + ' ' + format(v)))));
+    if (!delta && state.volume) read.append(html('span','',volumeLabel(points[i])));
     area.setAttribute('aria-valuetext', [...read.children].map(s => s.textContent).join(', '));
   }
   track(root, area, points.length, label, onIdle, show, ratio => Math.floor(ratio * points.length));
@@ -360,12 +420,12 @@ function drawPlot(points, options) {
   const first = points[0], last = points.at(-1), values = points.map(p => p[1]), low = points[values.indexOf(Math.min(...values))], high = points[values.indexOf(Math.max(...values))];
   const beside = other ? alongside(points, other.points) : null, room = (high[1] - low[1]) * .6;
   const flat = level && level.value > low[1] - room && level.value < high[1] + room ? level : null; // left out when it would squash the line
-  const {study, state} = options;
+  const {study, state, weighted} = options;
   const data = key => points.map(([t]) => [t, study.get(t)?.[key]]).filter(p => Number.isFinite(p[1]));
   const averages = study && state.averages ? [data('fast'), data('slow')] : [];
   const bands = study && state.bands ? [data('upper'), data('lower')] : [];
   if (bands.length && !state.averages) averages.push(data('fast'));
-  const overlays = [...(beside ?? []).map(p => p[1]), ...(flat ? [flat.value] : []),
+  const overlays = [...weighted.map(p=>p[1]),...(beside ?? []).map(p => p[1]), ...(flat ? [flat.value] : []),
     ...averages.flat().map(p => p[1]), ...bands.flat().map(p => p[1])];
   const logarithmic = state.log && [...values, ...overlays].every(v => v > 0);
   const {x, y, line} = plot(points, W, H, PAD, overlays, logarithmic);
@@ -375,6 +435,7 @@ function drawPlot(points, options) {
   const path = line(points);
   shade(picture, path, W, H);
   if (flat) picture.append(svg('path', {class: 'level', d: `M0 ${y([0, flat.value]).toFixed(2)}H${W}`}));
+  if (weighted.length) picture.append(svg('path',{class:'vwap',d:line(weighted)}));
   for (const values of bands) {
     if (values.length > 1) picture.append(svg('path', {class:'band-edge', d:line(values)}));
   }
@@ -401,6 +462,7 @@ function drawPlot(points, options) {
   const extra = html('div', 'chart-caption');
   extra.style.gridColumn = '1 / -1';
   if (study) {
+    if (state.volume) root.append(volumePlot(points,x));
     root.append(extra);
     if (state.rsi || state.macd) {
       const curves = state.rsi ? [data('rsi')] : [data('macd'), data('signal')];
@@ -433,6 +495,8 @@ function drawPlot(points, options) {
       const row = study.get(p[0]);
       const number = v => Number.isFinite(v) ? v.toFixed(2) : '–';
       const notes = [];
+      if (state.volume) notes.push(volumeLabel(p));
+      if (weighted.length) notes.push('VWAP ' + format(weighted[at][1]));
       if (state.averages) notes.push('MA20 ' + number(row?.fast) + ' · MA50 ' + number(row?.slow));
       if (state.bands) notes.push('Bands ' + number(row?.lower) + ' · ' + number(row?.fast) + ' · ' + number(row?.upper));
       if (state.rsi) notes.push('RSI14 ' + number(row?.rsi) + ' · guides 30 and 70');
