@@ -8,7 +8,7 @@ import {cleanTrades, settle, today} from './trades.js';
 // Everything the app remembers, kept on this device.
 // Keys start with "pf:" because every GitHub Pages site under one account shares the same browser storage.
 const STATE = 'pf:state', QUOTES = 'pf:quotes', HISTORY = 'pf:history', COINS = 'pf:coins', NEWS = 'pf:news', FACTS = 'pf:facts', INDEX = 'pf:index', LOG = 'pf:log', SEEN = 'pf:seen';
-export const VERSION = 6;
+export const VERSION = 7;
 
 // What a new install follows. A rule picks it, not a forecast: three broad funds, the ten largest US companies, the largest
 // company in each sector those miss, and the two largest coins. Sizes are from December 21, 2026.
@@ -53,7 +53,7 @@ function work(item, facts) {
 // An amount given without a date. Splits and dividends count from the day it was entered.
 const openAmount = (shares, cost, day = today()) => shares ? [{k: 'buy', d: day, n: shares, p: cost ?? null, open: true}] : [];
 
-const purchase = (shares, cost, day, fee) => shares ? cleanTrades([{k: 'buy', d: day ?? today(), n: shares, p: cost ?? null, open: day == null, fee}]) : [];
+const purchase = (shares, cost, day, fee, fx) => shares ? cleanTrades([{k: 'buy', d: day ?? today(), n: shares, p: cost ?? null, open: day == null, fee, fx}]) : [];
 
 function defaults() {
   return {v: VERSION, items: STARTERS.map(s => makeItem(...s)), key: '', chartKey: '', tab: 'watchlist', sort: 'added', holdSort: 'value', split: 'company', treemap: false, group: '', range: '1Y', horizon: 2, oddsSort: 'added', newsKind: 'all', free: false, outlets: {}, saved: [], screens: [], goal: null, flows: [], cash: null, cashLedger: null, theme: 'auto', hidden: false, autoHide: false, archive: false, compact: false, syncedAt: null, backedUp: null, changed: 0};
@@ -362,13 +362,14 @@ export function createStore(storage) {
     },
     // The user's own list changed, which is what a backup is for.
     setItems(items) { return store.set({items, changed: store.state.changed + 1}); },
-    add(type, symbol, {name, shares, cost, day, fee} = {}) {
+    add(type, symbol, {name, shares, cost, day, fee, fx} = {}) {
+      if (shares && !purchase(shares,cost,day,fee,fx).length) return null;
       const existing = store.find(idOf(type, symbol));
       if (existing) {
-        if (shares && !store.edit(existing.id, {trades: cleanTrades([...existing.trades, ...purchase(shares, cost, day, fee)])})) return null;
+        if (shares && !store.edit(existing.id, {trades: cleanTrades([...existing.trades, ...purchase(shares, cost, day, fee, fx)])})) return null;
         return store.find(existing.id);
       }
-      const item = work(makeItem(type, symbol, name, {trades: purchase(shares, cost, day, fee)}), store.facts[idOf(type, symbol)]);
+      const item = work(makeItem(type, symbol, name, {trades: purchase(shares, cost, day, fee, fx)}), store.facts[idOf(type, symbol)]);
       return store.setItems([...store.state.items, item]) ? item : null;
     },
     missingStarters: () => STARTERS.filter(([type, symbol]) => !store.find(idOf(type, symbol))).length,

@@ -278,3 +278,22 @@ test('statement check uses the shares, basis, split factors and cash on the stat
   assert.throws(()=>read(rows.replace('03,USD','04,USD')),/Check row/);
   assert.throws(()=>read(rows.replace('cash,59','cash,-1')),/Check row/);
 });
+
+import {exchange, originalFill} from '../js/currency.js';
+test('dated foreign prices, income and fees convert once and keep the original statement amounts', () => {
+  const a=exchange(buy(1,2,100,1),'EUR',1.2), b=exchange(sell(2,1,150,1),'EUR',1.1);
+  const c=exchange({k:'dividend',d:day(2),n:5},'GBP',1.3);
+  const item=stock(a,b,c);
+  assert.equal(originalFill(item.trades[0]).p,100);
+  assert.equal(item.sum.bought,241.2);
+  assert.equal(item.sum.dividends,6.5);
+  assert.ok(Math.abs(item.sum.realized-43.3)<1e-8);
+  assert.equal(reconcileCash({items:[item],flows:[]},day(1),300,day(2)).balance,229.2);
+  const data={app:'portfolio',v:7,items:[item]};
+  assert.equal(readBackup(JSON.stringify(data)).items[0].trades[1].fx.rate,1.1);
+  item.trades[1].fx.rate=3;
+  assert.equal(readBackup(JSON.stringify(data)),null);
+  assert.equal(exchange(buy(1,1,null),'EUR',1.25),null);
+  assert.equal(exchange(buy(1,1,1),'JPY',0),null);
+  assert.equal(exchange(buy(1,1,1),'XX',12),null);
+});

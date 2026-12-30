@@ -1,3 +1,4 @@
+import {currencies, exchange, originalFill} from './currency.js';
 // The page for one stock or coin, and the page that adds one.
 import {$, ICONS, el, app, button, chartGap, count, icon, dateName, dayName, link, listed, online, own, past, priceLine, rangedChart, store, sync, backfill, toast, wake} from './core.js';
 import {MARKET, cleanAmount, cleanSymbol, idOf} from './store.js';
@@ -149,6 +150,24 @@ function figures(item, q, points, redraw) {
 
 // ---- your position ----
 const inDay = day => new Date(day).toISOString().slice(0, 10);
+function currencyFields(trade, changed) {
+  const choose = el('select', {name:'currency'}, currencies.map(code => el('option',{value:code},code)));
+  choose.value = trade?.fx?.code || 'USD';
+  const rate = el('input',{name:'fxRate', inputmode:'decimal', autocomplete:'off', value:trade?.fx?.rate});
+  const label = el('span'), fields = el('div',{class:'stack'}, el('label',{},label,rate),
+    el('p',{class:'fine'},'Enter the statement rate for the transaction date. Price, dividend and fee use the selected currency. Quotes, cash and returns stay in USD. Changing currency reinterprets the numbers you entered.'));
+  const summary = el('summary');
+  function render() {
+    fields.hidden = choose.value==='USD';
+    rate.disabled = fields.hidden;
+    summary.textContent = 'Currency · '+choose.value;
+    label.textContent = 'USD per 1 '+choose.value;
+  }
+  choose.addEventListener('change',() => {rate.value=''; render(); changed(choose.value);});
+  render();
+  return el('details', {open:!!trade?.fx},summary,el('div',{class:'inside stack'},el('label',{},'Transaction currency',choose),fields));
+}
+
 function readTrade(root, error, original) {
   const get = name => root.querySelector(`[name=${name}]`), k = root.querySelector('[name=kind]:checked')?.value ?? 'buy';
   const n = cleanAmount(get('n').value), p = k === 'dividend' ? null : cleanAmount(get('p').value), d = get('d').value ? Date.parse(get('d').value) : null;
@@ -162,16 +181,22 @@ function readTrade(root, error, original) {
   if (k === 'sell' && fee > n * p) { error.textContent = 'The fee exceeds the sale proceeds.'; return null; }
   const matchDate = k === 'dividend' && get('matchDate').checked;
   const sameFill = original && k === original.k && n === original.n && p === original.p && d === original.d && (fee||0) === (original.fee||0);
-  return {k, n, p, ...(original?.drip && k === 'buy' && d!=null && p>0 && {drip:true}), ...(sameFill && original.net && {net:original.net}), ...(fee && {fee}), ...(matchDate && {matchDate}), d: d ?? (original?.open ? original.d : today()), ...(d === null && {open: true})};
+  const draft = {k, n, p, ...(original?.drip && k === 'buy' && d!=null && p>0 && {drip:true}), ...(sameFill && original.net && {net:original.net}), ...(fee && {fee}), ...(matchDate && {matchDate}), d: d ?? (original?.open ? original.d : today()), ...(d === null && {open: true})};
+  const code = get('currency').value;
+  if (code !== 'USD') delete draft.net;
+  const converted = exchange(draft,code,cleanAmount(get('fxRate').value));
+  if (!converted) error.textContent = 'Enter the date, transaction price or dividend, and a positive USD exchange rate.';
+  return converted;
 }
 const feeField = (id, fee) => field(id, 'Total fee in US dollars (optional)', {name: 'fee', inputmode: 'decimal'}, fee);
 let serial = 0;
 function tradeForm(item, trade, done) {
   const error = el('p', {class: 'error', role: 'alert'}), id = `t${++serial}`, unit = item.type === 'crypto' ? item.symbol : 'shares';
   const kind = (value, text) => el('label', {class: 'choice'}, el('input', {type: 'radio', name: 'kind', value, checked: (trade?.k ?? 'buy') === value, onchange: words}), el('span', {}, text));
-  const amount = field(`${id}n`, '', {name: 'n', inputmode: 'decimal'}, trade?.n), each = field(`${id}p`, '', {name: 'p', inputmode: 'decimal'}, trade?.p), date = field(`${id}d`, '', {name: 'd', type: 'date', max: inDay(today())}, trade && !trade.open ? inDay(trade.d) : trade ? '' : inDay(today()));
+  const entered = originalFill(trade);
+  const amount = field(`${id}n`, '', {name: 'n', inputmode: 'decimal'}, entered?.n), each = field(`${id}p`, '', {name: 'p', inputmode: 'decimal'}, entered?.p), date = field(`${id}d`, '', {name: 'd', type: 'date', max: inDay(today())}, trade && !trade.open ? inDay(trade.d) : trade ? '' : inDay(today()));
   const lots = lotPicker(item,trade,date[1]);
-  const fees = feeField(id + 'fee', trade?.fee);
+  const fees = feeField(id + 'fee', entered?.fee);
   const byDate = el('input', {type: 'checkbox', name: 'matchDate', checked: trade?.matchDate});
   const reinvestFields = el('div', {class:'stack', hidden:true},
     field(id+'units', 'Shares received', {name:'units', inputmode:'decimal'}),
@@ -208,7 +233,7 @@ function tradeForm(item, trade, done) {
     if (!store.edit(item.id, {trades})) { error.textContent = store.editError || 'Activity was not saved. Check device storage and retry.'; return; }
     done();
   }}, el('fieldset', {class: 'choices three'}, el('legend', {}, 'What happened'), kind('buy', 'Bought'), kind('sell', 'Sold'), kind('dividend', 'Dividend')),
-  hint, amount, each, fees, date, lots.element,
+  currencyFields(trade,words), hint, amount, each, fees, date, lots.element,
   trade?.net ? el('p',{class:'fine'},'Broker total ' + money(trade.net) + '. Editing the quantity, price, fee, type or date recalculates this amount.') : null,
   store.state.cashLedger ? el('p', {class:'fine'}, 'Automatic cash includes dated activity from ' + dateName(store.state.cashLedger.start) + '.') : null,
   el('p', {class: 'fine'}, 'Enter same-day trades in execution order. Fees increase purchase costs and reduce sale proceeds.'), error, el('div', {class: 'pair-buttons'}, trade ? button('Delete', () => {
@@ -225,10 +250,13 @@ function tradeForm(item, trade, done) {
     lots.element.hidden = k !== 'sell';
     hint.hidden = k !== 'dividend';
     if (form.elements.fill) form.elements.fill.disabled = hint.hidden || !reinvest.checked;
-    amount[0].textContent = k === 'dividend' ? 'Total paid to you, in US dollars' : `How many ${unit}`;
-    each[0].textContent = 'Price for each, in US dollars (optional)';
+    const currency = form.elements.currency.value;
+    const inUnit = currency === 'USD' ? 'US dollars' : currency;
+    fees[0].textContent = 'Total fee in ' + inUnit + ' (optional)';
+    amount[0].textContent = k === 'dividend' ? 'Total paid to you, in ' + inUnit : `How many ${unit}`;
+    each[0].textContent = 'Price for each, in ' + inUnit + (currency === 'USD' ? ' (optional)' : '');
     for (const node of [...each, ...fees]) node.hidden = k === 'dividend';
-    date[0].textContent = k === 'buy' ? 'Date (optional)' : 'Date';
+    date[0].textContent = k === 'buy' && currency === 'USD' ? 'Date (optional)' : 'Date';
   }
   words();
   return form;
@@ -264,7 +292,7 @@ function ownSection(item, hidden, reveal, redraw) {
   const history = el('details', {}, el('summary', {}, `Buys and sales (${item.trades.length})`)), rows = el('div', {class: 'inside plain'});
   const show = editing => rows.replaceChildren(...item.trades.toReversed().map(trade => trade === editing ? tradeForm(item, trade, redraw)
     : el('button', {type: 'button', class: 'trade', onclick: () => show(trade)}, el('span', {}, el('b', {}, trade.k === 'dividend' ? `Dividend ${money(trade.n)}` : `${trade.open ? 'Owned' : trade.drip ? 'Reinvested' : trade.lots ? 'Sold · selected lots' : KINDS[trade.k]} ${count(trade.n, item)}`),
-      el('small', {}, trade.open ? `No purchase date. Entered ${dateName(trade.d)}` : dateName(trade.d))), el('span', {}, trade.p === null ? '' : `at ${price(trade.p)}${trade.fee ? ' · fee ' + money(trade.fee) : ''}`))),
+      el('small', {}, trade.open ? `No purchase date. Entered ${dateName(trade.d)}` : dateName(trade.d), trade.fx ? ' · ' + trade.fx.code : '')), el('span', {}, trade.p === null ? '' : `at ${price(trade.p)}${trade.fee ? ' · fee ' + money(trade.fee) : ''}`))),
     editing === 'new' ? tradeForm(item, null, redraw) : button('Add another', () => show('new')));
   show();
   history.append(rows);
@@ -460,7 +488,12 @@ export function openAdd() {
     try { await submit(); } finally { checking = false; }
   }}, el('fieldset', {class: 'choices'}, el('legend', {}, 'Type'), choice('stock', 'Stock or ETF', true), choice('crypto', 'Crypto')),
   field('symbol', 'Name or symbol', {autocapitalize: 'off', autocorrect: 'off', spellcheck: 'false', placeholder: 'Apple, or several: AAPL, MSFT', oninput: search}),
-  found, done, field('n', 'Amount you own (optional)', {name: 'n', inputmode: 'decimal', placeholder: 'Leave blank to only watch it'}), field('p', 'Price you paid for each, in US dollars (optional)', {name: 'p', inputmode: 'decimal'}),
+  found, done, currencyFields(null,code => {
+    const unit = code==='USD' ? 'US dollars' : code;
+    form.querySelector('label[for=p]').textContent = 'Price you paid for each, in '+unit+(code==='USD'?' (optional)':'');
+    form.querySelector('label[for=new-fee]').textContent = 'Total fee in '+unit+' (optional)';
+    form.querySelector('label[for=d]').textContent = 'Date you bought it'+(code==='USD'?' (optional)':'');
+  }), field('n', 'Amount you own (optional)', {name: 'n', inputmode: 'decimal', placeholder: 'Leave blank to only watch it'}), field('p', 'Price you paid for each, in US dollars (optional)', {name: 'p', inputmode: 'decimal'}),
   feeField('new-fee'), field('d', 'Date you bought it (optional)', {name: 'd', type: 'date', max: inDay(today())}), error, el('button', {class: 'primary'}, 'Add'));
   async function submit() {
     clearTimeout(timer);
@@ -480,7 +513,7 @@ export function openAdd() {
     if (!bare() && !trade) return;
     if (existing) {
       if (existing.trades.length && !confirm(`Record ${count(trade.n, existing)} as an additional purchase of ${symbol}?`)) return;
-      if (!store.add(kind, symbol, {shares: trade.n, cost: trade.p, fee: trade.fee, day: trade.open ? null : trade.d})) {
+      if (!store.add(kind, symbol, {shares: trade.n, cost: trade.p, fee: trade.fee, fx:trade.fx, day: trade.open ? null : trade.d})) {
         error.textContent = store.editError || 'Purchase was not saved. Check device storage and retry.';
         return;
       }
@@ -500,7 +533,7 @@ export function openAdd() {
       return;
     }
     if (!match && sure !== symbol) { error.textContent = `${symbol} can't be checked right now. Tap Add again to add it anyway.`; sure = symbol; return; }
-    if (!put(symbol, match?.name, trade ? {shares: trade.n, cost: trade.p, fee: trade.fee, day: trade.open ? null : trade.d} : {})) return;
+    if (!put(symbol, match?.name, trade ? {shares: trade.n, cost: trade.p, fee: trade.fee, fx:trade.fx, day: trade.open ? null : trade.d} : {})) return;
     closeSheet();
   }
   async function several(names) {

@@ -1,3 +1,4 @@
+import {validFX} from './currency.js';
 import {compareLots, splitSince, splitRatio, tradeAmount, validNet, validLotFields} from './lots.js';
 export {splitSince, splitRatio, tradeAmount} from './lots.js';
 // What someone owns, worked out from their buys, sales and dividends.
@@ -9,9 +10,9 @@ export const today = (now = Date.now()) => { const d = new Date(now); return Dat
 
 export function cleanTrades(list) {
   if (!Array.isArray(list)) return [];
-  return list.filter(t => t && (t.drip === undefined || (t.drip === true && t.k === 'buy' && t.p > 0 && !t.open)) && validNet(t) && validLotFields(t) && Object.hasOwn(KINDS, t.k) && Number.isFinite(t.d) && Math.abs(t.d) <= 8.64e15 && t.n > 0 && Number.isFinite(t.n))
+  return list.filter(t => t && validFX(t) && (t.drip === undefined || (t.drip === true && t.k === 'buy' && t.p > 0 && !t.open)) && validNet(t) && validLotFields(t) && Object.hasOwn(KINDS, t.k) && Number.isFinite(t.d) && Math.abs(t.d) <= 8.64e15 && t.n > 0 && Number.isFinite(t.n))
     .map(t => ({k: t.k, d: Math.floor(t.d / DAY) * DAY, n: t.n, p: t.k !== 'dividend' && Number.isFinite(t.p) && t.p >= 0 && t.p !== null ? t.p : null, ...(t.open && {open: true}),
-      ...(t.drip && {drip:true}), ...(t.net && {net:t.net}), ...(t.lotId && {lotId:t.lotId}), ...(t.lots && {lots:t.lots.map(({id,n}) => ({id,n}))}),
+      ...(t.fx && {fx:{code:t.fx.code,rate:t.fx.rate,value:t.fx.value,fee:t.fx.fee}}), ...(t.drip && {drip:true}), ...(t.net && {net:t.net}), ...(t.lotId && {lotId:t.lotId}), ...(t.lots && {lots:t.lots.map(({id,n}) => ({id,n}))}),
       ...(t.k !== 'dividend' && Number.isFinite(t.p) && t.p >= 0 && t.fee > 0 && Number.isFinite(t.fee) &&
         (t.k === 'buy' || t.fee <= t.n * t.p) && {fee: t.fee}),
       ...(t.k === 'dividend' && t.matchDate === true && {matchDate: true})}))

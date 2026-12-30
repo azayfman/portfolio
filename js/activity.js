@@ -27,7 +27,7 @@ function entry(t, back, hidden) {
   const detail = t.k !== 'dividend' && hidden !== 'all' && !(hidden && store.state.hideUnits)
     ? el('small', {}, count(t.n, t), hidden || t.p === null ? '' : ` at ${price(t.p)}`, t.fee && !hidden ? ` · fee ${money(t.fee)}` : '') : null;
   return el('li', {}, button([
-    el('span', {}, el('b', {}, `${t.symbol} · ${title}`), el('small', {}, t.open ? 'No purchase date' : dateName(t.d)), detail),
+    el('span', {}, el('b', {}, `${t.symbol} · ${title}`), el('small', {}, t.open ? 'No purchase date' : dateName(t.d)), t.fx && !hidden ? el('small',{},t.fx.value+' '+t.fx.code+(t.k==='dividend'?'':' per unit')+' · rate '+t.fx.rate+' USD') : null, detail),
     el('span', {}, el('b', {}, t.amount === null ? 'No price' : own(money(t.amount), hidden)),
       t.k === 'sell' ? el('small', {}, t.profit === null ? 'Gain unknown' : el('span', {class: tone(t.profit)}, own(change(t.profit), hidden), t.profit < 0 ? ' loss' : ' gain')) : null),
   ], () => app.openItem(t.id, 0, back), 'trade'));
