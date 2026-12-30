@@ -61,22 +61,25 @@ export const horizonName = days => days < 45 ? '1 month' : days < 150 ? '3 month
 // Two points either way is about as far as the tested lean goes, so anything less is called level.
 export const leaning = h => h.up - h.usual >= .015 ? 'better' : h.up - h.usual <= -.015 ? 'worse' : 'level';
 
-// A log of the one-month estimates, one a week for each symbol: [day, up, fall10, low, high]. Looking back at it later shows how they did.
+// A log of the one-month estimates, one a week for each symbol: [day, up, fall10, low, high, horizon, usual]. Looking back at it later shows how they did.
 const DAY = 86_400_000;
 export function noteEstimate(log, id, o) {
   const h = o.horizons[0], list = log[id] ?? [], last = list.at(-1)?.[0] ?? 0, short = n => +n.toFixed(4);
   if (h.days && h.days !== 21 && h.days !== 30) return null;
   if (o.asOf - last < 7 * DAY) return null;
-  return {...log, [id]: [...list, [o.asOf, short(h.up), short(h.fall10), short(h.low), short(h.high), h.days ?? null]].slice(-104)};
+  return {...log, [id]: [...list, [o.asOf, short(h.up), short(h.fall10), short(h.low), short(h.high), h.days ?? null, Number.isFinite(h.usual) ? short(h.usual) : null]].slice(-104)};
 }
 // Prices come from the saved history, which is adjusted for splits.
 export function review(log, history) {
   const r = {n: 0, up: 0, rose: 0, fall: 0, fell: 0, inside: 0};
+  const paired = {n:0, model:0, baseline:0, symbols:0, dates:0};
+  const dates = new Set();
   for (const [id, list] of Object.entries(log)) {
+    let next = -Infinity;
     const points = history[id]?.points;
     if (!points) continue;
     const prices = new Map(points);
-    for (const [day, up, fall, low, high, horizon] of list) {
+    for (const [day, up, fall, low, high, horizon, usual] of list) {
       if (!Number.isSafeInteger(day) || Math.abs(day) > 8e15 || !prices.has(day)) continue;
       let due = day + 30 * DAY;
       if (horizon === 21) {
@@ -90,10 +93,25 @@ export function review(log, history) {
       const start = prices.get(day), end = horizon ? prices.get(due) : points.find(p => p[0] >= due && p[0] <= due + 7 * DAY)?.[1];
       if (!start || !end) continue;
       const move = end / start - 1;
-      r.n++; r.up += up; r.fall += fall; r.rose += move > 0; r.fell += move <= -.1; r.inside += move >= low && move <= high;
+      // Compare only forecasts whose baseline was stored at prediction time.
+      // Avoid overlapping outcomes for a single instrument.
+      if (day >= next && [21,30].includes(horizon) &&
+          [usual,up].every(v => Number.isFinite(v) && v >= 0 && v <= 1)) {
+        if (next === -Infinity) paired.symbols++;
+        next = due;
+        dates.add(day);
+        paired.n++;
+        paired.model += (up - Number(end > start)) ** 2;
+        paired.baseline += (usual - Number(end > start)) ** 2;
+      }
+      r.n++; r.up += up; r.fall += fall; r.rose += move > 0; r.fell += end <= start * .9; r.inside += move >= low && move <= high;
     }
   }
   for (const k of ['up', 'rose', 'fall', 'fell', 'inside']) r[k] /= r.n || 1;
+  paired.dates = dates.size;
+  paired.model /= paired.n || 1;
+  paired.baseline /= paired.n || 1;
+  r.paired = paired;
   return r;
 }
 

@@ -68,6 +68,11 @@ function record() {
       el('div', {}, el('dt', {}, 'Rose'), el('dd', {}, `${whole(r.rose)}, expected ${whole(r.up)}`)),
       el('div', {}, el('dt', {}, 'Fell 10% or more'), el('dd', {}, `${whole(r.fell)}, expected ${whole(r.fall)}`)),
       el('div', {}, el('dt', {}, 'Landed in the likely range'), el('dd', {}, `${whole(r.inside)}, meant to be 80%`))),
+    r.paired.n >= 10 ? el('details', {}, el('summary', {}, 'Forecast accuracy vs usual odds'),
+      el('p', {}, 'Rise probability · Brier score'),
+      el('dl', {class:'facts'}, ...[['Model', r.paired.model], ['Usual odds', r.paired.baseline]].map(([name,value]) =>
+        el('div', {}, el('dt', {}, name), el('dd', {}, value.toFixed(4))))),
+      el('p', {class:'fine'}, `Lower is better. Mean squared probability error over ${r.paired.n} non-overlapping windows per instrument combined, across ${r.paired.symbols} symbols and ${r.paired.dates} start dates. Only saved forecasts with their original baseline and both prices qualify. Shared market moves and missing histories can bias results.`)) : null,
     el('p', {class: 'fine'}, `From ${r.n} one-month estimates made on this device. ${r.n < 100 ? "That's still too few to judge by." : 'Stocks tend to move together, so one good or bad month can sway this.'}`)]);
 }
 

@@ -92,3 +92,14 @@ test('a new rumor after a denial waits for a newer follow-up on the same counter
   list.push(article('Alpha agrees to acquire Beta',now));
   assert.equal(current().followUp, list.at(-1));
 });
+
+test('forecast evaluation pairs original baseline odds and disjoint windows within each symbol', () => {
+  const f = i => [i*DAY, .8,.1,-.2,.2,30,.5];
+  const points = [[0,100],[7*DAY,99],[30*DAY,90],[37*DAY,100],[60*DAY,91]];
+  const r = review({a:[f(0),f(7),f(30)], b:[f(0).slice(0,6)]},{a:{points}, b:{points}});
+  assert.equal(r.n,4);
+  assert.equal(r.fell,.5);
+  assert.equal(r.paired.n,2);
+  assert.equal(r.paired.baseline,.25);
+  assert.ok(Math.abs(r.paired.model-.34)<1e-10);
+});
