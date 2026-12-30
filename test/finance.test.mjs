@@ -263,3 +263,18 @@ test('account value pairs closing shares and cash on each date including transfe
   assert.equal(accountSeries({...state,cashLedger:null},hist,{},facts,day(5)),null);
   assert.equal(accountSeries({...state,items:[stock(buy(2,1,20))]},hist,{[item.id]:quote},{},day(10)),null);
 });
+
+import {readStatement, statementComparison, statementHeader} from '../js/statement.js';
+test('statement check uses the shares, basis, split factors and cash on the statement date only', () => {
+  const item=stock(buy(1,2,20,1),sell(4,1,20)), facts={[item.id]:{splits:[[day(2),2],[day(4),3]]}};
+  const state={items:[item],cashLedger:{start:day(1),opening:100},flows:[]};
+  const read = rows => readStatement(statementHeader+'\n'+rows);
+  const rows = '2025-01-03,ABC,stock,4,41\n2025-01-03,USD,cash,59,';
+  const check = rows => statementComparison(read(rows),state,facts);
+  assert.equal(check(rows).matching.length,2);
+  assert.deepEqual(check(rows.replace('4,41','4,45').replace('59','50')).differences.map(r=>r.issue),['Cost basis differs','Cash differs']);
+  assert.deepEqual(check(rows.replace('ABC','ZZZ')).differences.map(r=>r.issue),['Missing in portfolio','Missing on statement']);
+  assert.throws(()=>read(rows+'\n'+rows),/Combine/);
+  assert.throws(()=>read(rows.replace('03,USD','04,USD')),/Check row/);
+  assert.throws(()=>read(rows.replace('cash,59','cash,-1')),/Check row/);
+});

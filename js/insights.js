@@ -1,3 +1,4 @@
+import {readStatement, statementComparison, statementHeader} from './statement.js';
 import {app, button, dateName, el, own, store} from './core.js';
 import {openSheet} from './sheet.js';
 import {activity, today} from './trades.js';
@@ -222,6 +223,41 @@ function plan(t) {
     }), store.state.goal && !t.unpriced ? note('Current progress · '+(100*t.value/store.state.goal).toFixed(1)+'%') : null);
 }
 
+function statementCheck() {
+  const result = el('div',{class:'stack','aria-live':'polite'});
+  const show = (v,type) => v == null ? '—' : type==='cash' ? money(v) : v.toLocaleString('en-US',{maximumFractionDigits:12});
+  const input = el('input',{type:'file',accept:'.csv,text/csv',hidden:true,onchange:async()=>{
+    const file = input.files[0];
+    input.value='';
+    if (!file) return;
+    try {
+      if (file.size > 4_000_000) throw Error('Use a positions CSV under 4 MB.');
+      const parsed = readStatement(await file.text());
+      if (!input.isConnected || store.state.hidden) return;
+      const {matching,differences} = statementComparison(parsed,store.state,store.facts);
+      result.replaceChildren(note(dateName(parsed.date) + ' · ' + matching.length + ' matched · ' + differences.length + ' to check'));
+      const more = button('Show more differences',append,'quiet');
+      function append() {
+        more.remove();
+        for (const row of differences.splice(0,25)) {
+          const {type,symbol,issue,n,cost,reported} = row;
+          result.append(el('div',{class:'stack part'},el('b',{},symbol+' · '+type),note(issue),
+            grid(fact('Portfolio',show(n,type)),fact('Statement',show(reported?.n,type)),
+              reported?.cost != null ? [fact('Basis here',show(cost,'cash')),fact('Reported basis',money(reported.cost))] : null)));
+        }
+        if (differences.length) result.append(more);
+      }
+      append();
+    } catch (e) { result.replaceChildren(note(e.message)); }
+  }});
+  return el('details',{},el('summary',{},'Compare a broker statement'),el('div',{class:'inside stack'},
+    note('Check all positions on one closing date. This reads a CSV on this device and leaves your records unchanged.'),
+    el('code',{},statementHeader),el('code',{},'2025-12-31,AAPL,stock,2,400'),el('code',{},'2025-12-31,USD,cash,750,'),
+    note('Use stock, crypto or cash. Combine lots into one row per symbol. Total cost basis in USD and cash are optional. Use plain decimals. Earlier balances require automatic cash.'),
+    note('Verify differences against your fills. Split coverage and how your broker assigns lots or adjusts tax basis can affect the result.'),
+    input,button('Check positions CSV',()=>input.click()),result));
+}
+
 function cashHistory(history) {
   if (!history.length) return note('No dated cash movements in this period.');
   const rows = history.slice().reverse(), list = el('div', {class:'stack'});
@@ -323,5 +359,5 @@ export function openInsights() {
   const {items, hidden, cash} = store.state, t = totals(items, store.quotes, cash), rows = activity(items, store.facts);
   openSheet('Performance & planning',el('div',{class:'stack'},
     hidden === 'all' ? note('Show percentages on Portfolio to view performance.') : [performance(rows),income(rows)],
-    hidden ? note('Show amounts on Portfolio to plan goals and record cash transfers.') : [lotReport(items),ledger(),reconciliation(),allocation(items,cash),simulation(items),plan(t),retirementPlan(t)]));
+    hidden ? note('Show amounts on Portfolio to plan goals and record cash transfers.') : [lotReport(items),ledger(),reconciliation(),statementCheck(),allocation(items,cash),simulation(items),plan(t),retirementPlan(t)]));
 }

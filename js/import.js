@@ -4,7 +4,7 @@ import {cleanSymbol, makeBackup, readBackup} from './store.js';
 import {settle, today} from './trades.js';
 export const columns = 'date,symbol,asset,action,quantity,price,fee';
 // Parse quoted descriptions, escaped quotes and embedded newlines locally.
-function csv(text) {
+export function csv(text) {
   const rows = [];
   let row = [], cell = '', quoted = false, closed = false;
   for (let i = 0; i <= text.length; i++) {
