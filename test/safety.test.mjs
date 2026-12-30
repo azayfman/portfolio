@@ -263,3 +263,22 @@ test('Activity exports round-trip currency and purchase IDs without spreadsheet 
   assert.throws(()=>importTrades(csv.replace('lot_-two=1','lot_none=1'),createStore(memory()).state,{}));
   assert.throws(()=>importTrades(csv.replace('EUR,1.2','EUR,1.3'),createStore(memory()).state,{}));
 });
+
+test('snapshot quota failures retry, then skip same-day archive reads and preserve the first copy',()=>{
+  const disk=memory(),read=disk.getItem,write=disk.setItem;
+  let reads=0;
+  disk.getItem=k=>{if(k==='pf:archives') reads++;return read(k);};
+  disk.setItem=(k,v)=>{if(k==='pf:archives') throw Error('quota');write(k,v);};
+  const s=createStore(disk);
+  s.set({archive:true});
+  s.edit('stock:AAPL',{note:'one'});
+  assert.ok(s.archiveFailed);
+  disk.setItem=write;
+  s.edit('stock:AAPL',{note:'two'});
+  assert.equal(s.archiveFailed,false);
+  const count=reads,copy=disk.data['pf:archives'];
+  s.edit('stock:AAPL',{note:'three'});
+  assert.equal(reads,count);
+  assert.equal(disk.data['pf:archives'],copy);
+  assert.match(copy,/one/);
+});

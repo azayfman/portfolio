@@ -242,7 +242,7 @@ export function createStore(storage) {
   }
   const writeHistory = () => write(HISTORY, Object.fromEntries(Object.entries(store.history).map(([id, h]) => [id, {...pack(h.points), fetchedAt: h.fetchedAt, long: h.long}])));
   const source = () => { try { return storage.getItem(STATE) ?? null; } catch { return null; } };
-  let last = source();
+  let last = source(), archivedDay;
   const raw = read(STATE);
   let state;
   try { state = restore(raw); } catch {}
@@ -360,7 +360,14 @@ export function createStore(storage) {
         patch = {...patch, cash: result.cash};
       }
       if (patch.screens || patch.saved || patch.outlets) patch.changed ??= store.state.changed + 1;
-      const prior = patch.changed && store.state.archive ? makeBackup(store.state) : null;
+      // Avoid re-parsing five full portfolios on every edit after today's copy.
+      const archiveDay=patch.changed && store.state.archive ? new Date().toISOString().slice(0,10) : null;
+      const copies=archiveDay && archiveDay!==archivedDay ? store.archives() : null;
+      if (copies?.length) {
+        try { if (JSON.parse(copies[0]).saved?.slice(0,10)===archiveDay) archivedDay=archiveDay; }
+        catch {} // Replace a damaged first entry on the next successful edit.
+      }
+      const prior=copies && archivedDay!==archiveDay ? makeBackup(store.state) : null;
       // Do not show, or inadvertently save later, a failed purchase.
       // Masking must still take effect locally if storage is unavailable.
       const saved = write(STATE, {...store.state, ...patch});
@@ -373,11 +380,11 @@ export function createStore(storage) {
       last = saved;
       if (patch.changed) store.onEditSaved?.();
       if (prior) {
-        const copies = store.archives();
-        if (!copies.length || copies[0].split('T')[0] !== prior.split('T')[0]) {
-          try { storage.setItem('pf:archives', JSON.stringify([prior, ...copies].slice(0, 5))); store.archiveFailed = false; }
-          catch { store.archiveFailed = true; }
-        }
+        try {
+          storage.setItem('pf:archives', JSON.stringify([prior, ...copies].slice(0, 5)));
+          archivedDay=archiveDay;
+          store.archiveFailed=false;
+        } catch { store.archiveFailed=true; }
       }
       return true;
     },
