@@ -99,7 +99,8 @@ function reports(data, r) {
     const outletCount = sourceCount(reports);
     const sources = new Set(reports.map(n => n.s)).size;
     const all = [...new Set(reports.map(n => n.s))].join(', ');
-    const last = updates[0];
+    const last = thread.followUp;
+    const before = last && data.days.findLastIndex(day => closeOf(day) < last.at);
     const after = last && data.days.findIndex(day => closeOf(day) > last.at);
     const reaction = i === data.days.length - 1 ? 'No later close in this scan yet.'
       : i < 0 ? 'No earlier close in this scan.'
@@ -107,12 +108,19 @@ function reports(data, r) {
         '. First session ', gain(r.closes[i + 1] / r.closes[i] - 1), '. Other events can affect price.'];
     return el('div', {class: 'reaction'},
       el('b', {}, topic ?? 'Unclassified report', ' · ', when(first.at)),
-      el('p', {}, last ? [eventBadge(phase(last.t)), ' Possible follow-up · ', when(last.at)] : 'No matching follow-up here.'),
+      el('p', {}, last ? [eventBadge(phase(last.t)), ' Possible follow-up · ', when(last.at)] : updates.length ? 'Newer rumor after an earlier update. No later response here.' : 'No matching follow-up here.'),
       el('p', {class: 'fine'}, tagged ? 'Ticker match' : 'Name or text match', ' · ', wording(first.t), ' wording · ', first.k === 'official' ? 'Official release' : first.k === 'community' ? 'Community post' : 'Media coverage'),
       el('p', {class: 'fine'}, outletCount, outletCount === 1 ? ' outlet' : ' outlets', ' · ', all, '. ', sources > 1 && bundle(reports).length < reports.length ? 'Similar coverage may be syndicated. ' : '', 'Independent verification unknown.'),
       el('p', {}, reaction),
-      after > i && i >= 0 ? el('p', {}, 'Through first close after the follow-up · ',
-        gain(r.closes[after] / r.closes[i] - 1), ' vs SPY ', gain(data.spy[after] / data.spy[i] - 1)) : null,
+      last && before >= 0 ? [
+        before > i && i >= 0 ? el('p', {}, 'Before follow-up · ',
+          gain(r.closes[before] / r.closes[i] - 1), ' vs SPY ', gain(data.spy[before] / data.spy[i] - 1))
+          : el('p', {class:'fine'}, 'No separate pre-update move available.'),
+        after > before ? el('p', {}, 'Follow-up session · ',
+          gain(r.closes[after] / r.closes[before] - 1), ' vs SPY ', gain(data.spy[after] / data.spy[before] - 1))
+          : el('p', {class:'fine'}, 'Waiting for a close after the follow-up.'),
+        el('p', {class:'fine'}, 'Uses the closes around the latest possible follow-up. Intraday timing and unrelated price moves are included.')
+      ] : null,
       followButton(first, r.symbol, r.name));
   });
   return timeline(group.all, context.length ? context : null);
@@ -211,7 +219,7 @@ const minimum = select('Minimum checks met', [['', 'Any score'], ...[1, 2, 3, 4,
 const riskFilter = select('Volatility', [['', 'Any volatility'], ['low', 'Lower'], ['moderate', 'Moderate'], ['high', 'High']]);
 const liquidity = select('Average daily dollar turnover', [['', 'Any turnover'], ['1000000', '$1M+ traded'], ['10000000', '$10M+ traded'], ['100000000', '$100M+ traded']]);
 const eventFilter = select('Event coverage', [['', 'Any coverage'], ['multi', 'Multiple rumor outlets'], ['pending', 'Rumor without update'],
-  ['updated', 'Rumor with follow-up'], ['denial', 'Denials'], ['ended', 'Talks off'], ['announcement', 'Announcements'],
+  ['updated', 'Rumor with follow-up'], ['fresh', 'New rumor in 24h without update'], ['responded', 'Announcement after rumor'], ['denial', 'Denials'], ['ended', 'Talks off'], ['announcement', 'Announcements'],
   ['day', 'Reported in 24h'], ['Bullish', 'Bullish wording'], ['Bearish', 'Bearish wording']]);
 const priceBox = label => el('input', {type: 'number', min: 0, step: 'any', placeholder: label, 'aria-label': label, oninput: resetPage});
 const min = priceBox('Min price ($)'), max = priceBox('Max price ($)');
@@ -251,8 +259,10 @@ function eventMatch(group, choice) {
   if (!choice) return true;
   if (!group) return false;
   if (choice === 'multi') return group.threads.some(t => sourceCount(t.reports) > 1);
-  if (choice === 'pending') return group.threads.some(t => !t.updates.length);
-  if (choice === 'updated') return group.threads.some(t => t.updates.length);
+  if (choice === 'pending') return group.threads.some(t => !t.followUp);
+  if (choice === 'updated') return group.threads.some(t => t.followUp);
+  if (choice === 'fresh') return group.threads.some(t => !t.followUp && t.first.at > Date.now() - DAY);
+  if (choice === 'responded') return group.threads.some(t => t.followUp && phase(t.followUp.t) === 'announcement');
   if (choice === 'day') return group.all[0].at > Date.now() - DAY;
   return group.all.some(n => phase(n.t) === choice || wording(n.t) === choice);
 }
@@ -284,7 +294,7 @@ function about(r) {
   const group = byStock.get(r.symbol);
   if (!group || (mode === 'stocks' && !group.rumors.length)) return null;
   const list = mode === 'stocks' ? group.rumors : inMode(group), n = list[0], count = sourceCount(list);
-  const update = group.threads.find(t => t.reports.includes(n))?.updates[0];
+  const update = group.threads.find(t => t.reports.includes(n))?.followUp;
   const later = mode !== 'all' && update?.at > n.at;
   return el('span', {class: 'scan-news'},
     el('span', {class: 'byline'}, eventBadge(phase(n.t)), n.s, ' · ', ago(n.at), count > 1 ? ` · ${count} outlets` : null),

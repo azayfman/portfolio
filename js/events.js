@@ -5,8 +5,8 @@ export const labels = {
   rumor: 'Rumor', denial: 'Denial', ended: 'Talks or deal off', talks: 'Talks acknowledged',
   announcement: 'Announcement', comment: 'No comment', news: 'News',
 };
-const subject = /\b(talks?|takeover|buyout|merg(?:e|er)|acquir\w*|acquisition|sale|stake|buy|bid|offer|investment|deal|partnership|contract|agreement|ipo|rumou?rs?|speculation|reports?|plans?|launch\w*|product|results|dividend|buyback|earnings|guidance|approval|layoffs?|outlook)\b/i;
-const denial = /\b(den(?:y|ies|ied)|refutes?|dismiss(?:es|ed)|debunks?|rules? out|ruled out|unfounded|baseless|no truth|no plans|no (?:such )?talks|not (?:currently )?(?:in talks|pursuing|considering|planning|for sale)|won['’]t (?:buy|bid|acquire|merge))\b/i;
+const subject = /\b(talks?|takeover|buyout|merg(?:e|er)|acquir\w*|acquisition|sale|stake|buy(?:ing)?|bid|offer|investment|deal|partnership|contract|agreement|ipo|rumou?rs?|speculation|reports?|plans?|launch\w*|product|results|dividend|buyback|earnings|guidance|approval|layoffs?|outlook)\b/i;
+const denial = /\b(den(?:y|ies|ied)|refutes?|dismiss(?:es|ed)|debunks?|rules? out|ruled out|unfounded|baseless|no truth|no plans|no (?:such )?talks|not (?:currently )?(?:in talks|pursuing|considering|planning|for sale)|(?:will not|won['’]t) (?:buy|bid|acquire|merge))\b/i;
 const stopped = /\b(talks? (?:have |are )?(?:off|end(?:s|ed)?|collaps\w*|break down|broke down|fall apart|fail\w*)|(?:ends?|ended|halts?|calls? off|called off|abandons?|terminated?|terminates?|scraps?|rejects?|withdraws?|drops?) (?:\w+ ){0,4}(?:offer|talks|deal|bid|merger|takeover|acquisition)|walks? away from|deal (?:falls through|collapses|called off))\b/i;
 const report = /\b(rumou?rs?|rumou?red|rumblings|reportedly|unconfirmed|said to|sources? (?:say|says|said|tell|told)|according to (?:people|sources)|people familiar|report says|reports? suggest|(?:deal|takeover|merger|buyout|market) (?:chatter|speculation|buzz)|(?:merger|buyout|takeover) talk|(?:potential|possible) (?:takeover|buyout|merger|bid)|(?:in|holds?|held|enters?|opens?|resumes?) (?:early |preliminary |advanced |exclusive |merger |sale )*talks|(?:weighs?|explores?|consider(?:s|ing)?|nears?|mulls?) (?:\w+ ){0,4}(?:sale|bid|deal|offer|investment|acquisition|takeover|buyout|merger|ipo|selling|buying)|(?:leaked|leak reveals) (?:plans?|images?|details?|design|specs?))\b|^report:|[,–—-]\s*(?:sources?|report)$/i;
 const announcement = /\b(announces?|announced|confirms?|confirmed|unveils?|agrees? to (?:buy|acquire|sell|merge|invest)|signs? (?:a |an )?(?:definitive |merger )?(?:agreement|deal|contract)|(?:completes?|closes?) (?:\w+ ){0,3}(?:acquisition|merger|deal|takeover)|receives? (?:\w+ ){0,3}(?:bid|offer)|launches?)\b/i;
@@ -83,12 +83,12 @@ const topics = [
   ['Product', /\b(launch\w*|leak\w*|product\w*|unveils?)\b/i],
   ['Partnership', /\b(partnership|contract|cooperation|licensing)\b/i],
   ['Stake', /\b(stake|investment|invests?)\b/i],
-  ['Deal', /\b(talks?|takeover|buyout|merg\w*|acquir\w*|acquisition|sale|buy|bid|offer|deal|agreement)\b/i],
+  ['Deal', /\b(talks?|takeover|buyout|merg\w*|acquir\w*|acquisition|sale|buy(?:ing)?|bid|offer|deal|agreement)\b/i],
 ];
 export function eventKey(title) {
   const topic = topics.find(([, pattern]) => pattern.test(title))?.[0];
   if (!topic) return null;
-  const party = /\b(?:buy|acquire|merge with|talks with|stake in|acquisition of|deal with|partnership with) ([A-Z][\w.-]+)/.exec(title)?.[1];
+  const party = /\b(?:buy(?:ing)?|acquire|acquiring|merge with|talks with|stake in|acquisition of|deal with|partnership with) ([A-Z][\w.-]*[\w])/.exec(title)?.[1];
   return party ? topic + ' · ' + party : topic;
 }
 
@@ -122,6 +122,10 @@ export function threads(list) {
     if (!g) continue;
     if (type === 'rumor') g.reports.unshift(n);
     else if (n.at > g.first.at) g.updates.unshift(n);
+  }
+  for (const thread of groups.values()) {
+    const latest = thread.reports[0];
+    thread.followUp = thread.updates.find(n => n.at > latest.at) ?? null;
   }
   return [...groups.values()].sort((a, b) => b.reports[0].at - a.reports[0].at);
 }

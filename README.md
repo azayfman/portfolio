@@ -56,6 +56,8 @@ Open **Screener** to compare US-listed stocks using a common daily close. The da
 
 Open [Rumors](https://azayfman.github.io/portfolio/#screener-rumors) for stocks mentioned in unverified reports over the past week. Rank by publication time, distinct outlets or the usual market metrics. Related headlines appear in publication order, newest first. The timeline compares the last available close before the earliest rumor in the feed with the latest close in the scan. It cannot attribute a price change to a story. Read linked sources before relying on a headline. Repeated coverage can come from one original report.
 
+In **More filters & saved screens**, choose **New rumor in 24h without update** or **Announcement after rumor**. Follow-ups must be newer than the latest rumor in that thread. When available, the detail view separates the move before the follow-up from the session around it, alongside SPY. Headline matches and price changes cannot establish confirmation or causation.
+
 The **News** screen also covers companies outside the daily stock universe. **Updates** highlights announcements, denials and abandoned deals. Matching uses headline wording, names and tickers. Reports can be delayed, missed, misclassified or unrelated. These categories have no effect on the five price checks or Outlook.
 
 ### Charts

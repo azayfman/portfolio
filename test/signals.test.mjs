@@ -79,3 +79,16 @@ test('new one-month stock estimates use 21 sessions even across holidays', () =>
   assert.equal(score.rose,1);
   assert.equal(kindOf({type:'stock',symbol:'VXUS'},Array(100).fill(50)), 'fund');
 });
+
+test('a new rumor after a denial waits for a newer follow-up on the same counterparty', () => {
+  const index = companyIndex([{symbol:'ABC', name:'Alpha Inc.'}]);
+  const list = ['Alpha reportedly in talks with Beta', 'Alpha denies buying Beta.',
+    'Alpha reportedly in talks to buy Beta', 'Alpha will not acquire Gamma'].map((title,i) => article(title,now - 5000 + i));
+  const current = () => coverage(index,list,now).get('ABC').threads[0];
+  assert.equal(phase(list[1].t), 'denial');
+  assert.equal(phase(list[3].t), 'denial');
+  assert.equal(current().updates.length, 1);
+  assert.equal(current().followUp, null);
+  list.push(article('Alpha agrees to acquire Beta',now));
+  assert.equal(current().followUp, list.at(-1));
+});
