@@ -74,3 +74,20 @@ test('closing notices skip old prices, stop for splits and notify once without s
   assert.match(notices[1].body,/split/);
   assert.equal(JSON.parse(disk.get(key)).finished,true);
 });
+
+test('failed app updates abort outstanding downloads without activating a partial release',async()=>{
+  const events={},signals=[];
+  let activated=false;
+  const self={addEventListener:(type,f)=>{events[type]=f;},skipWaiting:()=>{activated=true;}};
+  const context={self,AbortController,caches:{open:async()=>({})},fetch:async(url,{signal})=>{
+    signals.push(signal);
+    if (url.startsWith('js/math.js')) return {ok:false,status:500};
+    return new Promise((resolve,reject)=>signal.addEventListener('abort',()=>reject(Error('stopped'))));
+  }};
+  runInNewContext(readFileSync(new URL('../sw.js',import.meta.url),'utf8'),context);
+  let job;
+  events.install({waitUntil:p=>{job=p;}});
+  await assert.rejects(job,/math.js: 500/);
+  assert.ok(signals.length>10 && signals.every(s=>s.aborted));
+  assert.equal(activated,false);
+});

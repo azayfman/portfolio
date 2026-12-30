@@ -1,7 +1,7 @@
 // Keeps the app itself on the device so it opens with no connection. Prices are not handled here: see js/store.js.
 // VERSION is a fingerprint of the files below. Run "node tools/stamp.mjs" after changing any of them,
 // or installed copies will stay on the old version.
-const VERSION = '464dd73beb2b';
+const VERSION = 'e163b957e600';
 const FILES = [
   'index.html', 'manifest.webmanifest', 'css/app.css', 'fonts/dm-sans.woff2', 'js/pulse.js',
   'js/import.js', 'js/statement.js', 'js/accounts.js', 'js/reports.js', 'js/cash.js', 'js/insights.js', 'js/vault.js', 'js/snapshots.js', 'js/encrypted.js', 'js/lock.js', 'js/background.js', 'js/logos.js', 'js/app.js', 'js/theme.js', 'js/store.js', 'js/providers.js', 'js/sync.js', 'js/math.js',
@@ -21,12 +21,20 @@ self.addEventListener('install', event => event.waitUntil((async () => {
     const loaded = ++done / FILES.length;
     for (const page of await self.clients.matchAll({includeUncontrolled: true})) if (page.url.startsWith(self.registration.scope)) page.postMessage({loaded});
   };
-  await Promise.all(FILES.map(async file => {
-    const response = await fetch(`${file}?v=${VERSION}`, {cache: 'reload'});
-    if (!response.ok) throw new Error(`${file}: ${response.status}`);
-    await cache.put(file, response);
-    await report();
-  }));
+  // A rejected Promise.all does not cancel the rest of the fetches. Release
+  // their connections before the next update attempt starts.
+  const controller=new AbortController();
+  try {
+    await Promise.all(FILES.map(async file => {
+      const response = await fetch(`${file}?v=${VERSION}`, {cache: 'reload',signal:controller.signal});
+      if (!response.ok) throw new Error(`${file}: ${response.status}`);
+      await cache.put(file, response);
+      if (!controller.signal.aborted) await report();
+    }));
+  } catch(error) {
+    controller.abort();
+    throw error;
+  }
   await self.skipWaiting(); // safe: an open page has already loaded every script it uses
 })()));
 

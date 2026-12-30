@@ -48,7 +48,7 @@ export function followUpdates({onProgress, onReady}) {
       onProgress(null, false); // it failed, so the version on the device carries on
     });
   }
-  workers.addEventListener('message', e => { if (loading && typeof e.data?.loaded === 'number') onProgress(e.data.loaded); });
+  workers.addEventListener('message', e => { if (loading && e.source===loading && typeof e.data?.loaded === 'number') onProgress(e.data.loaded); });
   workers.addEventListener('controllerchange', () => {
     if (started) { loading = null; onProgress(null, true); onReady(); }
     started = true;
