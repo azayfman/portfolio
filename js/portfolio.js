@@ -99,7 +99,7 @@ function backupNudge() {
   return nudge(last ? 'Time for a new backup' : 'Back up your portfolio', last ? `Your last one was ${dayName(last)}` : 'It is only stored on this device', 'backup');
 }
 
-let chartMode = 'mix', compareMarket = false;
+let compareMarket = false;
 function portfolioChart(items, active, worth, sp, complete) {
   const history = tradeSeries(active, store.history, store.quotes, store.facts);
   const gains = complete && history?.gains, invested = history?.invested;
@@ -110,7 +110,7 @@ function portfolioChart(items, active, worth, sp, complete) {
   if (worth) modes.push(['mix', 'Current mix']);
   if (invested) modes.push(['invested', 'Invested value']);
   if (gains) modes.push(['gain', 'Gain history']);
-  const mode = modes.some(([id]) => id === chartMode) ? chartMode : modes[0][0];
+  const mode = modes.some(([id]) => id === store.state.chartMode) ? store.state.chartMode : modes[0][0];
   const points = {account, mix: worth, gain: gains, invested}[mode];
   const options = mode === 'gain'
     ? {format: v => own(change(v)), label: 'Cumulative gain including dividends', cumulative: true, level: {name: 'Break even', value: 0}}
@@ -123,7 +123,7 @@ function portfolioChart(items, active, worth, sp, complete) {
     mix: 'Current holdings at past prices, excluding cash. This is a hypothetical mix.'};
   const trades = mode !== 'mix' && store.state.hidden !== 'all' ? active.flatMap(i => i.trades) : [];
   return el('div', {class: 'stack portfolio-plot'},
-    modes.length > 1 ? chips('Portfolio chart', modes, mode, next => { chartMode = next; app.render(); }) : null,
+    modes.length > 1 ? chips('Portfolio chart', modes, mode, next => { store.set({chartMode:next}); app.render(); }) : null,
     el('p', {class: 'fine'}, caption[mode]),
     rangedChart([], range => priceLine(points, range, {...options, portfolio: true, trades,
       short: v => own(rough(v)), formatPercent: store.state.hidden === 'all' ? () => maskedPercent : percent}), app.render),
@@ -189,7 +189,7 @@ export function portfolioView() {
   }
   if (active.some(i => i.sum.short)) notes.push('Some sales exceed the shares on record. Check the trade order, quantities and splits in Activity.');
   const worth = holdingsSeries(items.filter(i => position(i,store.quotes[i.id])), store.history, store.quotes), sp = market('stock') ?? store.history[MARKET.stock.id]?.points;
-  if (chartMode === 'mix' && worth?.flat.length) notes.push(`${listed(worth.flat)} ${worth.flat.length === 1 ? 'has' : 'have'} a shorter price history, so the chart holds the first known price before that.`);
+  if (store.state.chartMode === 'mix' && worth?.flat.length) notes.push(`${listed(worth.flat)} ${worth.flat.length === 1 ? 'has' : 'have'} a shorter price history, so the chart holds the first known price before that.`);
   const ways = items.length > 1 ? chips('Holdings show', [['value', 'By size'], ['today', 'Past day'], ['gain', 'Gain so far']], holdSort, v => { store.set({holdSort: v}); app.render(); }) : null;
   const list = sortHeld(items, quotes, holdSort);
   app.order = list.map(i => i.id);

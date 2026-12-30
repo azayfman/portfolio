@@ -37,6 +37,9 @@ try {
   const sheet = page.locator('#sheet'), view = page.locator('#view');
   const click = (name,root=sheet)=>root.getByRole('button',{name,exact:true}).click();
   const fits = async root=>assert.ok(await root.evaluate(el=>el.scrollWidth<=el.clientWidth+1),'horizontal overflow');
+  await click('Gain history',view);
+  assert.equal(await page.evaluate(()=>JSON.parse(localStorage['pf:state']).chartMode),'gain');
+  await click('Current mix',view);
   await click('Treemap',view);
   await view.locator('.allocation-map').waitFor();
   await fits(view);
