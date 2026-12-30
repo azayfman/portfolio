@@ -242,3 +242,21 @@ test('rumor outcomes use real sessions, leave a decision window and ignore publi
   assert.equal(trials(rows,[],late,closeOf(exit))[0].done,undefined);
   assert.equal(trials(rows,[],late,start+22*DAY)[0].done,'missing');
 });
+
+import {netMove,outcomes} from '../js/journal.js';
+test('paper trading costs apply on entry and exit and summaries exclude pending or missing outcomes',()=>{
+  const rows=[{move:.1,spy:.08},{move:-.05,spy:-.04},{move:.005,spy:0},{done:'missing'},{}];
+  const gross=outcomes(rows);
+  assert.equal(gross.higher,2);
+  assert.equal(gross.positive,2);
+  assert.equal(gross.median,.005);
+  assert.equal(gross.n,3);
+  const net=outcomes(rows,50);
+  assert.equal(net.higher,1);
+  assert.equal(net.positive,1);
+  assert.ok(net.low>0 && net.low<.1 && net.high>.7 && net.high<1);
+  assert.ok(Math.abs(net.mean-netMove(gross.mean,50))<1e-12);
+  assert.equal(net.spy,gross.spy);
+  assert.equal(netMove(-1,10),-1);
+  assert.equal(outcomes([{}]),null);
+});

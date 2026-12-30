@@ -38,3 +38,31 @@ export function observations(input,end) {
   }
   return list;
 }
+
+// A cost of b basis points buys at (1+b) times the close and sells at
+// (1-b) times the close. SPY remains gross to show a conservative hurdle.
+export function netMove(move,bps=0) {
+  if (!Number.isFinite(move) || move < -1 || !Number.isFinite(bps) || bps<0 || bps>1000) return null;
+  if (!bps) return move;
+  const rate=bps/10000;
+  return (1+move)*(1-rate)/(1+rate)-1;
+}
+
+export function outcomes(rows,bps=0) {
+  const finished=rows.filter(r=>Number.isFinite(r.move) && Number.isFinite(r.spy));
+  const n=finished.length;
+  if (!n || netMove(0,bps)==null) return null;
+  const moves=finished.map(r=>netMove(r.move,bps));
+  const higher=moves.filter((m,i)=>m>finished[i].spy).length;
+  const positive=moves.filter(m=>m>0).length;
+  const mean=moves.reduce((a,b)=>a+b,0)/n, spy=finished.reduce((s,r)=>s+r.spy,0)/n;
+  const sorted=moves.slice().sort((a,b)=>a-b);
+  const median=(sorted[Math.floor((n-1)/2)]+sorted[Math.floor(n/2)])/2;
+  // Wilson score interval, descriptive only. Individual observations may
+  // share a company, an event or a market session.
+  const z=1.959964, p=higher/n;
+  const mid=(p+z*z/(2*n))/(1+z*z/n);
+  const radius=z*Math.sqrt((p*(1-p)+z*z/(4*n))/n)/(1+z*z/n);
+  return {n,positive,higher,mean,spy,excess:mean-spy,median,worst:sorted[0],best:sorted.at(-1),
+    low:Math.max(0,mid-radius),high:Math.min(1,mid+radius)};
+}
