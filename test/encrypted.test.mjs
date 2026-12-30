@@ -35,3 +35,27 @@ test('device vault authenticates account and password, coalesces edits and refus
   assert.ok(await c.flush());
   assert.equal((await open()).getItem('pf:alerts'),null);
 });
+
+import {snapshots,writeSnapshot,readSnapshot} from '../js/snapshots.js';
+test('folder snapshots are encrypted, independently named, read back and never overwrite an existing copy',async()=>{
+  const files=[{name:'unrelated.json',kind:'file'}];
+  const folder={
+    values:()=>files.values(),
+    async getFileHandle(name) {
+      let body='';
+      const handle={name,kind:'file',getFile:async()=>new Blob([body]),
+        createWritable:async()=>({write:async text=>{body=text;},close:async()=>{}})};
+      files.push(handle);
+      return handle;
+    }
+  };
+  const p='test snapshot phrase';
+  const a=await writeSnapshot(folder,'first snapshot',p);
+  const b=await writeSnapshot(folder,'second snapshot',p);
+  assert.deepEqual(await snapshots(folder),[b,a]);
+  assert.ok(!(await (await a.getFile()).text()).includes('first snapshot'));
+  assert.equal(await readSnapshot(a,p),'first snapshot');
+  await assert.rejects(readSnapshot(b,'wrong password'));
+  await assert.rejects(writeSnapshot({getFileHandle:async()=>a},'overwrite',p));
+  assert.equal(await readSnapshot(a,p),'first snapshot');
+});
