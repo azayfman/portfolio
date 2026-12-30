@@ -4,7 +4,7 @@ import {dateName, ICONS, el, app, button, chips, icon, searchBox, store, toast, 
 import {closeSheet, openSheet, field} from './sheet.js';
 import {cleanAmount} from './store.js';
 import {breadth} from './pulse.js';
-import {lastClosed, adjustTargets, crossedTargets} from './market.js';
+import {lastClosed, advanceTrail, adjustTargets, crossedTargets} from './market.js';
 import {looksSplit} from './trades.js';
 import {percent, tone, price, sorted, when} from './math.js';
 import {keyNotice, removeSymbol, row} from './portfolio.js';
@@ -35,6 +35,7 @@ function alertSheet() {
   const items = store.state.items.filter(i => store.quotes[i.id]?.price);
   const pick = el('select', {id: 'alert-symbol'}, items.map(i => el('option', {value: i.id}, i.symbol, i.type === 'crypto' && ' (crypto)')));
   const above = field('alert-up', 'Rise by (%)', {inputmode: 'decimal'});
+  const trail = el('input',{type:'checkbox'});
   const below = field('alert-down', 'Fall by (%)', {inputmode: 'decimal'});
   const preview = el('p', {class: 'fine', role: 'status'}), result = el('p', {role: 'status'});
   let shown;
@@ -48,24 +49,26 @@ function alertSheet() {
     const high = up ? quote.price * (1 + up / 100) : null, low = down ? quote.price * (1 - down / 100) : null;
     preview.textContent = `${item.symbol} at ${price(quote.price)} · ${when(quote.at)}`;
     result.textContent = '';
+    if (trail.checked && !down) { result.textContent = 'Enter a fall percentage for the trailing alert.'; return; }
     if (!up && !down && !event && up === null && down === null) return;
     if (up === undefined || down === undefined || up === 0 || down === 0 || down >= 100 ||
         (!high && !low) || high && (!Number.isFinite(high) || high <= quote.price) || low && low >= quote.price) {
       result.textContent = 'Enter a positive percentage for either side or both. A fall must be less than 100%.';
       return;
     }
-    const text = [high && 'Above ' + price(high), low && 'Below ' + price(low)].filter(Boolean).join(' · ');
+    const text = [high && 'Above ' + price(high), low && (trail.checked ? 'Trailing below ' : 'Below ') + price(low)].filter(Boolean).join(' · ');
     result.textContent = text;
     if (!event) return;
     if (changed) { result.textContent = 'Price changed. Review the new targets and tap again. ' + text; return; }
-    if ((item.above || item.below) && !confirm(`Replace existing targets for ${item.symbol} with these fixed prices? ${text}`)) return;
-    store.edit(item.id, {above: high, below: low, targetAt: Date.now(), hit: null});
+    if ((item.above || item.below) && !confirm(`Replace existing targets for ${item.symbol} with these targets? ${text}`)) return;
+    store.edit(item.id, {above: high, below: low, trail:trail.checked ? down : null, trailAt:null, targetAt: Date.now(), hit: null});
     result.textContent = store.saveFailed || store.conflict || store.damaged ? 'Could not save targets.' : 'Targets saved. ' + text;
     app.render();
   }
   const form = el('form', {onsubmit: calculate, oninput: () => calculate()},
     el('label', {for: pick.id}, 'Symbol'), pick, preview, above, below,
-    el('p', {class: 'fine'}, 'These percentages set fixed prices from the displayed quote. Leave one side blank for a single target. Saving replaces both targets.'),
+    el('label',{class:'toggle'},'Trail the fall alert',trail),
+    el('p', {class: 'fine'}, 'Trailing raises the lower target as new quoted prices rise. It ignores unobserved intraday highs and lows. Other targets stay fixed. Saving replaces both targets. Alerts never place orders.'),
     result, el('button', {class: 'primary'}, 'Set targets'));
   const log = el('div', {class: 'stack'});
   function redraw() {
@@ -99,7 +102,12 @@ export function checkTargets() {
       if (i.targetAt) toast(`${i.symbol} targets adjusted for a split`);
     }
     if (i.type === 'stock' && looksSplit(q, store.history[i.id]?.points)) continue;
-    const hits = crossedTargets(fix ? {...i, ...fix} : i, q);
+    const current = fix ? {...i,...fix} : i;
+    const trail = advanceTrail(current,q);
+    if (trail) {
+      if (!store.set({items:store.state.items.map(item=>item.id === i.id ? {...item,...trail} : item)})) continue;
+    }
+    const hits = crossedTargets(trail ? {...current,...trail} : current, q);
     if (!hits.length) continue;
     const [first, other] = i.hit ? [i.hit, hits[0]] : hits;
     store.mark(i.id, other ? {...first, other} : first);
@@ -117,7 +125,7 @@ function reached(items) {
       el('p', {}, el('b', {}, i.symbol), ` ${hit.side === 'above' ? 'rose to' : 'fell to'} ${own(price(hit.price))}, reaching your ${own(price(hit.target))} target. Quote from ${when(hit.at)}.`),
       button('Clear', () => {
         const keep = hit === i.hit ? i.hit.other : {...i.hit, other: null};
-        store.edit(i.id, {hit: keep ?? null, [hit.side]: null});
+        store.edit(i.id, {hit: keep ?? null, [hit.side]: null, ...(hit.side === 'below' && {trail:null,trailAt:null})});
         app.render();
       }, 'quiet'))));
 }

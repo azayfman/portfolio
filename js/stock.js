@@ -217,7 +217,8 @@ function tidySection(item, redraw) {
     const q = store.quotes[item.id];
     if (q && above && above <= q.price) { error.textContent = `It is already above ${price(above)}.`; return; }
     if (q && below && below >= q.price) { error.textContent = `It is already below ${price(below)}.`; return; }
-    store.edit(item.id, {above: above || null, below: below || null, targetAt: Date.now(), hit: null});
+    if (store.find(item.id)?.trail && !confirm('Replace the trailing alert with these fixed targets?')) return;
+    store.edit(item.id, {above: above || null, below: below || null, trail:null, trailAt:null, targetAt: Date.now(), hit: null});
     targets.parentElement.querySelector('summary').textContent = targetLabel(above, below);
     said.textContent = above || below ? 'Saved. The app checks this whenever it is open.' : 'Targets cleared.';
     app.render();
@@ -232,7 +233,7 @@ function tidySection(item, redraw) {
     return set ? `Price targets: ${set}` : 'Price targets';
   }
   return el('section', {class: 'part'},
-    el('details', {}, el('summary', {}, targetLabel(item.above, item.below)), targets),
+    el('details', {}, el('summary', {}, targetLabel(item.above, item.below) + (item.trail ? ' · trailing ' + item.trail + '%' : '')), targets),
     el('details', {open: !!item.note}, el('summary', {}, 'Notes and group'), el('div', {class: 'inside plain'}, note, group, el('datalist', {id: 'groups'}, groups.map(g => el('option', {value: g}))),
       el('label', {class: 'toggle'}, el('span', {}, 'Keep at the top of the watchlist'), el('input', {type: 'checkbox', checked: item.pinned, onchange: e => { store.edit(item.id, {pinned: e.target.checked}); app.render(); }})))));
 }

@@ -129,3 +129,19 @@ test('after hours a late fetch cannot make a prior session look settled', async 
     assert.equal(calls.length, 3);
   } finally { sync.offline(); }
 });
+
+import {advanceTrail} from '../js/market.js';
+test('trailing floor rises only on observed quotes, ignores stale and ambiguous extremes and survives backup',()=>{
+  const first = {type:'stock',trail:10,below:90,targetAt:Date.UTC(2026,0,2)};
+  const q = {price:120,low:80,high:150,at:Date.UTC(2026,0,5,21)};
+  const next = {...first,...advanceTrail(first,q)};
+  assert.equal(next.below,108);
+  assert.deepEqual(crossedTargets(next,q),[]);
+  assert.deepEqual(crossedTargets(next,{...q,at:q.at-1,price:100}),[]);
+  assert.equal(advanceTrail(next,{...q,price:109,at:q.at+1}).below,108);
+  assert.equal(crossedTargets(next,{...q,price:107,at:q.at+2})[0].target,108);
+  const data = new Map(), disk = {getItem:k=>data.get(k),setItem:(k,v)=>data.set(k,v)};
+  const store = createStore(disk);
+  store.edit('stock:SPY',next);
+  assert.equal(createStore(disk).find('stock:SPY').trail,10);
+});

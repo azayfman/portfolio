@@ -84,10 +84,20 @@ export function crossedTargets(item, quote) {
   const hits = [];
   for (const side of ['above', 'below']) {
     if (!item[side] || item.hit?.side === side || item.hit?.other?.side === side) continue;
+    if (side === 'below' && item.trail && quote.at < Math.max(since,item.trailAt || 0)) continue;
     const above = side === 'above', target = item[side];
     const crossed = price => price > 0 && (above ? price >= target : price <= target);
-    const price = crossed(quote.price) ? quote.price : range && (above ? quote.high : quote.low);
+    const price = crossed(quote.price) ? quote.price : range && (above || !item.trail) && (above ? quote.high : quote.low);
     if (crossed(price)) hits.push({side, target, price, at: quote.at});
   }
   return hits;
+}
+
+// Move only on a newer observed price. A daily high/low cannot tell us which
+// came first, so neither is used to raise or trigger a trailing threshold.
+export function advanceTrail(item, quote) {
+  if (!item.trail || !item.below || item.hit?.side === 'below' || item.hit?.other?.side === 'below' ||
+      !Number.isFinite(quote?.price) || !(quote.price > 0) ||
+      !(quote.at > Math.max(item.targetAt || 0,item.trailAt || 0))) return null;
+  return {below:Math.max(item.below,quote.price*(1-item.trail/100)),trailAt:quote.at};
 }

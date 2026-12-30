@@ -40,7 +40,7 @@ export function cleanAmount(raw, comma = commaDecimals) {
   return Number.isFinite(n) && n >= 0 ? n : undefined;
 }
 
-const makeItem = (type, symbol, name = null, more = {}) => work({id: idOf(type, symbol), type, symbol, name, trades: [], note: '', group: '', pinned: false, above: null, below: null, targetAt: null, hit: null, ...more});
+const makeItem = (type, symbol, name = null, more = {}) => work({id: idOf(type, symbol), type, symbol, name, trades: [], note: '', group: '', pinned: false, above: null, below: null, trail: null, trailAt: null, targetAt: null, hit: null, ...more});
 // shares, cost and sum always follow from the trades, so nothing else sets them.
 function work(item, facts) {
   const {shares, cost, ...sum} = settle(item.trades, facts);
@@ -79,6 +79,8 @@ function cleanItems(list, day) {
     if (symbol) {
       const item = makeItem(type, symbol, words(i.name, 80) || null, {
         trades: Array.isArray(i.trades) ? cleanTrades(i.trades) : cleanTrades(openAmount(cleanAmount(i.shares), cleanAmount(i.cost), day)),
+        trail: Number.isFinite(i.trail) && i.trail > 0 && i.trail < 100 && cleanAmount(i.below) ? i.trail : null,
+        trailAt: Number.isFinite(i.trailAt) ? i.trailAt : null,
         targetAt: Number.isFinite(i.targetAt) ? i.targetAt : null, note: words(i.note, Infinity), group: words(i.group, 24), pinned: i.pinned === true, above: cleanAmount(i.above) || null, below: cleanAmount(i.below) || null,
         hit: i.hit?.other && cleanHit(i.hit) ? {...cleanHit(i.hit), other: cleanHit(i.hit.other)} : cleanHit(i.hit)});
       items.set(item.id, item);
@@ -108,6 +110,7 @@ export function readBackup(text) {
     if (!record(i) || typeof i.symbol !== 'string' || !cleanSymbol(i.type, i.symbol) ||
         (i.type !== undefined && !['stock', 'crypto'].includes(i.type)) ||
         ['note','name','group'].some(k => i[k] != null && typeof i[k] !== 'string') ||
+        (i.trail != null && (!Number.isFinite(i.trail) || i.trail <= 0 || i.trail >= 100 || !cleanAmount(i.below))) ||
         ['shares','cost','above','below'].some(k => cleanAmount(i[k]) === undefined)) return null;
     if (i.trades === undefined) continue;
     if (!Array.isArray(i.trades) || cleanTrades(i.trades).length !== i.trades.length) return null;
