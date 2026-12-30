@@ -191,3 +191,17 @@ test('personal source checks stay on bookmarks, use secure external links and su
     assert.equal(restore({...check,...patch}),null);
   }
 });
+
+import {eventKey} from '../js/events.js';
+test('event matching recognizes named counterparties, separates supply purchases and excludes namesakes',()=>{
+  for (const title of ["JD in talks to buy minority stake in Brazil's Magazine Luiza, sources say",
+    'JD confirms stake in Magazine Luiza Inc.']) assert.equal(eventKey(title),'Stake · Magazine Luiza');
+  assert.equal(eventKey('SMFG to acquire India’s Yes Bank in deal'),'Deal · Yes Bank');
+  assert.equal(eventKey('Oracle borrowing $4B to buy OpenAI’s new chips'),'Supply · OpenAI');
+  assert.equal(eventKey('Oracle lines up financing for OpenAI chips, report says'),'Supply · OpenAI');
+  assert.equal(eventKey('Oracle in talks to acquire OpenAI'),'Deal · OpenAI');
+  assert.equal(eventKey('Alpha Agrees To Buy Beta For $4 Billion'),'Deal · Beta');
+  const index=companyIndex([{symbol:'JD',name:'JD.com Inc.'},{symbol:'APO',name:'Apollo Global Management Inc.'}]);
+  assert.deepEqual([...index({t:'JD Vance comments on Apollo 11 mission'})],[]);
+  assert.deepEqual([...index({t:'JD.com reportedly acquires listed firm'})],['JD']);
+});

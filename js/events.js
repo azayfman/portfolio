@@ -85,6 +85,8 @@ export function companyIndex(stocks) {
     const tokens = words(n.t);
     tokens.forEach((word, i) => {
       for (const {key, symbol, length} of byName.get(word) ?? []) {
+        if (symbol==='JD' && /^(?:vance|power|powers|degree)$/.test(tokens[i+1])) continue;
+        if (symbol==='APO' && /^(?:mission|moon|lunar|[0-9]+)$/.test(tokens[i+1])) continue;
         if (ambiguous.has(key) && !new RegExp('\\b' + key + '\\s+(?:shares?|stock|announc\\w*|reports?|earnings|confirms?|denies|in talks|agrees?|weighs?|CEO|deal|reportedly|buyout|merger|launch\\w*)\\b','i').test(n.t)) continue;
         if (tokens.slice(i, i + length).join(' ') === key && (key.length > 3 || n.t.includes(symbol))) hits.add(symbol);
       }
@@ -102,12 +104,36 @@ const topics = [
   ['Product', /\b(launch\w*|leak\w*|product\w*|unveils?)\b/i],
   ['Partnership', /\b(partnership|contract|cooperation|licensing)\b/i],
   ['Stake', /\b(stake|investment|invests?)\b/i],
+  ['Regulatory', /\b(?:regulators?|antitrust|probe|approval|blocks?|lawsuit|investigation|injunction)\b/i],
+  ['Financing', /\b(?:fundraising|raises? capital|loan|borrowing|funding round|refinancing)\b/i],
   ['Deal', /\b(talks?|takeover|buyout|merg\w*|acquir\w*|acquisition|sale|buy(?:ing)?|bid|offer|deal|agreement)\b/i],
 ];
+// Keep the organization name after a possessive location. Stop before
+// headline verbs, connectives and publisher credits. "India's Yes Bank"
+// and "Yes Bank" can refer to one party, not every deal in India.
+const locations = /^(?:(?:U\.S\.|UK|U\.K\.|[A-Z][\p{L}-]+|South Korea|United States|Hong Kong|New Zealand)['’]s\s+)(?=[A-Z])/u;
+const partyLead = /\b(?:buy(?:ing)?|acquir(?:e|ing|es)|merge(?:r)? with|talks with|stake in|acquisition of|deal with|partnership with|bid for|offer for|takeover of|invest(?:s|ing)? in)\s+/ig;
+const stop = /^(?:In|Of|With|By|For|As|To|On|At|And|From|Is|Amid|After|Before|Could|May|Will|Would|Over|Deal|Shares?|Stock|Rumors?|Reports?|Reportedly|Says|Confirms?|Talks?|Bid|Plans?|According|Inc|Ltd|Corp|PLC|LLC|A|An|The|More|Another|Major|New|Minority|Majority)$/i;
+function counterparty(title) {
+  for (const match of title.matchAll(partyLead)) {
+    const tail=title.slice(match.index+match[0].length).replace(locations,'').replace(/^\$/,'');
+    const words=[];
+    for (const token of tail.split(/\s+/,4)) {
+      const word=/^[\p{Lu}\d][\p{L}\d&.-]*/u.exec(token)?.[0]?.replace(/\.$/,'');
+      if (!word || /^\d+$/.test(word) || stop.test(word)) break;
+      words.push(word);
+      if (word!==token) break;
+    }
+    if (words.length) return words.join(' ');
+  }
+  return null;
+}
 export function eventKey(title) {
+  const supply = /\b(?:buy(?:ing)?|for|supply of)\s+([A-Z][\w.-]+)(?:['’]s)?\s+(?:[\p{L}\d-]+\s+){0,2}(?:chips?|servers?|processors?|vehicles?|equipment|aircraft)\b/u.exec(title);
+  if (supply) return 'Supply · '+supply[1];
   const topic = topics.find(([, pattern]) => pattern.test(title))?.[0];
   if (!topic) return null;
-  const party = /\b(?:buy(?:ing)?|acquire|acquiring|merge with|talks with|stake in|acquisition of|deal with|partnership with) ([A-Z][\w.-]*[\w])/.exec(title)?.[1];
+  const party = counterparty(title);
   return party ? topic + ' · ' + party : topic;
 }
 
