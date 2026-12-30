@@ -734,3 +734,17 @@ test('holdouts use disjoint dates, report missing prices and match the training 
   }
   assert.ok(holdoutFor('fund',21).observed.down10.skill < 0);
 });
+
+import {pointIndex} from '../js/chart-tools.js';
+test('chart lookup respects irregular sessions, ties and comparison cutoffs',()=>{
+  const points=[[2],[4],[10],[12]];
+  assert.equal(pointIndex([],0,true),-1);
+  for (const [time,prior,nearest] of [[1,-1,0],[2,0,0],[4,1,1],[7,1,1],[8,1,2],[12,3,3],[99,3,3]]) {
+    assert.equal(pointIndex(points,time),prior);
+    assert.equal(pointIndex(points,time,true),nearest);
+  }
+  let reads=0;
+  const long=new Proxy(Array.from({length:10000},(_,i)=>[i]),{get(a,k){reads++;return a[k];}});
+  assert.equal(pointIndex(long,2345.6,true),2346);
+  assert.ok(reads<24);
+});

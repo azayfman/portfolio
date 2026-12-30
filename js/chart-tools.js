@@ -48,3 +48,15 @@ export function indicators(points) {
     ...bands[i], fast: fast[i], slow: slow[i], rsi: strength[i], macd: macd[i], signal: signal[i],
   }]));
 }
+
+// Points are chronological. Comparison series must never use a later quote.
+export function pointIndex(points,time,nearest=false) {
+  let lo=0, hi=points.length;
+  while (lo<hi) {
+    const mid=Math.floor((lo+hi)/2);
+    if (points[mid][0]<=time) lo=mid+1;
+    else hi=mid;
+  }
+  if (nearest && lo<points.length && (!lo || points[lo][0]-time<time-points[lo-1][0])) return lo;
+  return lo-1;
+}

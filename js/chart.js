@@ -3,7 +3,7 @@ import {splitLabel} from './trades.js';
 import {aggregate, validBar, hasVolume, weightedPrices} from './bars.js';
 import {alongside, percent, price, tone} from './math.js';
 import {draw} from './motion.js';
-import {indicators} from './chart-tools.js';
+import {indicators,pointIndex} from './chart-tools.js';
 
 const SVG = 'http://www.w3.org/2000/svg', W = 300, H = 120, PAD = 6, DAY = 86_400_000;
 const svg = (tag, props) => { const n = document.createElementNS(SVG, tag); for (const [k, v] of Object.entries(props)) n.setAttribute(k, v); return n; };
@@ -601,7 +601,7 @@ function drawPlot(points, options) {
     place(dot, p);
     hair.hidden = !active;
     const labels = comparisons.map(c => {
-      const b = c.values.findLast(q=>q[0]<=p[0]);
+      const b = c.values[pointIndex(c.values,p[0])];
       const tag = html('span','versus comparison-'+c.index,c.name+' ');
       if (b && p[0]-b[0] <= 5*DAY) tag.append(gain(b[1]));
       else tag.append('—');
@@ -629,9 +629,7 @@ function drawPlot(points, options) {
   }
   track(root, area, points.length, label, onIdle, show, ratio => {
     const t = first[0] + ratio * (last[0] - first[0]);
-    let near = 0;
-    points.forEach((p, i) => { if (Math.abs(p[0] - t) < Math.abs(points[near][0] - t)) near = i; });
-    return near;
+    return pointIndex(points,t,true);
   }, options.haptics);
   draw(picture, dot);
   return root;
