@@ -7,7 +7,7 @@ import {KINDS, reinvestment, looksSplit, splitLabel, settle, today, cleanTrades}
 import {filingURL, join} from './daily.js';
 import {drawCharts, glow} from './motion.js';
 import {withHistory} from './bars.js';
-import {loadRanges} from './history.js';
+import {loadRanges, updateIntraday} from './history.js';
 import {lineChart} from './chart.js';
 import {change, gainText, isHeld, large, maskedPercent, money, percent, position, price, rough, tone, totals, when} from './math.js';
 import {headlines} from './news.js';
@@ -22,11 +22,19 @@ const fact = (name, value) => value === null || value === undefined ? null : el(
 const daily = new Map(); // today's steps, kept while the app is open: id -> {points, at, problem}
 async function loadToday(item, redraw) {
   const saved = daily.get(item.id);
-  if (saved?.loading || !online() || Date.now() - (saved?.at ?? 0) < 120_000) return;
-  daily.set(item.id, {...saved, loading: true});
-  try { daily.set(item.id, {points: await getToday(item, {chartKey: store.state.chartKey}), at: Date.now()}); }
-  catch (error) { daily.set(item.id, {points: saved?.points, at: Date.now(), problem: error.kind ?? 'network'}); }
-  redraw();
+  if (saved?.loading) { saved.redraw = redraw; return; }
+  if (!online() || Date.now() - (saved?.at ?? 0) < (saved?.problem ? 30_000 : 120_000)) return;
+  const pending = {...saved, loading:true, redraw};
+  daily.set(item.id, pending);
+  try {
+    const incoming = await getToday(item, {chartKey: store.state.chartKey});
+    const points = updateIntraday(item.type,saved?.points,incoming);
+    if (!points.length) throw Error('No current prices');
+    daily.set(item.id, {points, at:Date.now()});
+  } catch (error) {
+    daily.set(item.id, {points:saved?.points, at:Date.now(), problem:error.kind ?? 'network'});
+  }
+  pending.redraw();
 }
 const fetching = new Set(), failedLong = new Set();
 async function loadLong(item, redraw) {
@@ -52,12 +60,16 @@ function chartFor(item, redraw, compare) {
   const box = rangedChart(['1D'], range => {
     if (range === '1D') {
       const d = daily.get(item.id);
+      const retry = d?.problem && (item.type === 'crypto' || store.state.chartKey) && online() && !d.loading ? button('Retry intraday prices', () => {
+        d.at = 0;
+        redraw();
+      },'quiet') : null;
       loadToday(item, redraw);
       if (d?.points?.length > 1) return [lineChart(d.points, {haptics: store.state.haptics, format, short: rough, label, hours: true, onIdle: redraw}),
-        el('p', {class: 'fine'}, `Chart through ${when(d.points.at(-1)[0])}${d.problem ? ' · Refresh failed' : ''}`)];
-      if (d?.points && !d.loading) return el('p', {class: 'fine gap'}, 'Waiting for a second price to draw this chart.');
-      return el('p', {class: 'fine gap'}, item.type === 'stock' && !store.state.chartKey ? 'A one-day chart for a stock needs a free Twelve Data key, which you can add in Settings.'
-        : !online() ? "Today's chart needs a connection." : d?.problem ? "Today's chart isn't available right now." : 'Loading today.');
+        el('p', {class: 'fine'}, `Chart through ${when(d.points.at(-1)[0])}${d.problem ? ' · Refresh failed' : ''}`), retry];
+      if (d?.points && !d.loading) return [el('p', {class: 'fine gap'}, 'Waiting for a second price to draw this chart.'),retry];
+      return [el('p', {class: 'fine gap'}, item.type === 'stock' && !store.state.chartKey ? 'A one-day chart for a stock needs a free Twelve Data key, which you can add in Settings.'
+        : !online() ? "Today's chart needs a connection." : d?.problem ? "Today's chart isn't available right now." : 'Loading today.'), retry];
     }
     if (!points) return el('p', {class: 'fine gap'}, sync.problems[item.id] === 'unknown' ? '' : chartGap([item]));
     const older = item.type === 'crypto' && (range === '5Y' || range === 'All') && !store.history[item.id]?.long;

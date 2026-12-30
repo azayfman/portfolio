@@ -184,3 +184,16 @@ test('reopening offline retains volume, VWAP and the start of aggregated ranges'
   assert.deepEqual(unpack(pack([[D,5,5,6,4],[2*D,9]])),[[D,5,5,6,4],[2*D,9]]);
   assert.deepEqual(unpack({d:[1],p:[5],b:[[5,2,4]]}),[[D,5]]);
 });
+
+import {updateIntraday} from '../js/history.js';
+test('partial intraday refreshes preserve prior bars without appending other sessions or stale prices',()=>{
+  const start=Date.parse('2026-06-04T14:00Z'), n=900000, now=start+4*n;
+  const prior = [[start-86400000,10],[start,11],[start+n,12],[start+2*n,13]];
+  const incoming = [[start+2*n,13.5],[start+3*n,14]];
+  assert.deepEqual(updateIntraday('stock',prior,incoming,now),[...prior.slice(1,3),...incoming]);
+  assert.deepEqual(updateIntraday('crypto',prior,incoming,now),[...prior.slice(1,3),...incoming]);
+  assert.throws(()=>updateIntraday('stock',prior,[],now));
+  assert.throws(()=>updateIntraday('stock',prior,[[start,10]],now));
+  assert.throws(()=>updateIntraday('stock',prior,[[now+900000,10]],now));
+  assert.deepEqual(updateIntraday('stock',prior,[[start+86400000,10]],now+86400000),[[start+86400000,10]]);
+});
