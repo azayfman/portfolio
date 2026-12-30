@@ -30,12 +30,18 @@ export function filingURL(row) {
 }
 
 export function readDaily(f) {
+  if (!Array.isArray(f?.d) || !Array.isArray(f.p) || f.d.length !== f.p.length ||
+      !f.d.every(Number.isSafeInteger) || ![f.n,f.s,f.i,f.c,f.a].every(v => v == null || typeof v === 'string') ||
+      ![f.m,f.r].every(v => v == null || Number.isFinite(v)) ||
+      !Array.isArray(f.e ?? []) || !(f.e ?? []).every(d => Number.isSafeInteger(d) && Math.abs(d) <= 100000)) {
+    throw new Error('Invalid daily file');
+  }
   const points = unpack(f), last = points.at(-1), [open, high, low] = f.q ?? [];
-  if (!last || points.some(([d, price], i) => !Number.isFinite(d) || !(price > 0) || !Number.isFinite(price) || (i && d <= points[i - 1][0]))) {
+  if (!last || last[0] > Date.now() || points.some(([d, price], i) => !Number.isSafeInteger(d) || Math.abs(d) > 8.64e15 || !(price > 0) || !Number.isFinite(price) || (i && d <= points[i - 1][0]))) {
     throw new Error('Invalid daily prices');
   }
   const days = list => (list ?? []).map(([day, n], i) => {
-    if (!Number.isSafeInteger(day) || day * DAY > last[0] || !Number.isFinite(n) || n <= 0 ||
+    if (!Number.isSafeInteger(day) || day < -100000 || day * DAY > last[0] || !Number.isFinite(n) || n <= 0 ||
         (i && day <= list[i - 1][0])) throw new Error('Invalid corporate action');
     return [day * DAY, n];
   });
@@ -44,6 +50,7 @@ export function readDaily(f) {
   const verified = annual && Number.isSafeInteger(annual.end) && annual.end>0 && annual.end<=annual.filed &&
     Object.values(annual).every(Number.isFinite) && forms.some(([form,d]) => form==='10-K' && d===annual.filed);
   const valid = validBar([...last.slice(0, 2), open, high, low]);
+  if (closeOf(last[0]) > Date.now() + 60_000) throw new Error('Future closing price');
   return {
     points,
     quote: {price: last[1], prev: points.at(-2)?.[1] ?? null, open: valid ? open : null, high: valid ? high : null, low: valid ? low : null, at: closeOf(last[0]), closing: true},

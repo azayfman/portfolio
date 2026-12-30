@@ -1,4 +1,5 @@
 import {validCheck} from './events.js';
+import {validBar} from './bars.js';
 import {pack, unpack, join, thin} from './daily.js';
 import {cleanTrades, settle, today} from './trades.js';
 
@@ -158,6 +159,20 @@ function preferences({items, tab, range, syncedAt, changed, ...settings}) {
 // The market each estimate is measured against. Its past prices are kept even when it is not on the list.
 export const MARKET = {stock: makeItem('stock', 'SPY'), crypto: makeItem('crypto', 'BTC')};
 
+// Quarantine damaged optional fields instead of passing them into money,
+// date and chart formatting. Very old quotes may have no timestamp.
+function safeQuote(q) {
+  if (!(q?.price > 0) || !Number.isFinite(q.price) ||
+      (q.at != null && (!Number.isFinite(q.at) || q.at <= 0 || q.at > Date.now() + 60_000))) return null;
+  const quote = {...q};
+  if (quote.prev != null && !(Number.isFinite(quote.prev) && quote.prev > 0)) quote.prev = null;
+  if (!validBar([q.at,q.price,q.open,q.high,q.low])) {
+    for (const key of ['open','high','low']) if (key in quote) quote[key] = null;
+  }
+  if (q.fetchedAt != null && (!Number.isFinite(q.fetchedAt) || q.fetchedAt > Date.now()+60_000)) quote.fetchedAt = 0;
+  return quote;
+}
+
 export function createStore(storage) {
   function read(key) {
     let text = null;
@@ -188,7 +203,7 @@ export function createStore(storage) {
     for (const [id, h] of Object.entries(read(HISTORY) ?? {})) {
       try {
         const points = h.points ?? unpack(h);
-        if (points.length && points.every((p, i) => Array.isArray(p) && Number.isFinite(p[0]) &&
+        if (points.length && points.every((p, i) => Array.isArray(p) && Number.isFinite(p[0]) && p[0] <= Date.now() && p[0] >= -8.64e15 &&
             Number.isFinite(p[1]) && p[1] > 0 && (!i || p[0] > points[i-1][0]))) out[id] = {...h, points};
       } catch { /* Fetch only the damaged symbol again. */ }
     }
@@ -216,7 +231,8 @@ export function createStore(storage) {
   state.flows = Array.isArray(state.flows) ? state.flows.filter(x => Number.isFinite(x?.amount) && Number.isFinite(x.d) && Math.abs(x.d) < 8.64e15) : [];
   state.saved = Array.isArray(state.saved) ? state.saved.filter(story) : [];
   const valid = (key, test) => Object.fromEntries(Object.entries(read(key) ?? {}).filter(([,v]) => test(v)));
-  const pairs = a => Array.isArray(a) && a.every(p => Array.isArray(p) && p.length >= 2 && p.every(Number.isFinite));
+  const pairs = a => Array.isArray(a) && a.every((p,i) => Array.isArray(p) && p.length >= 2 &&
+    p.every(Number.isFinite) && p[1] > 0 && Math.abs(p[0]) < 8.64e15 && (!i || a[i-1][0] < p[0]));
   const news = read(NEWS), coins = read(COINS), index = read(INDEX), seen = read(SEEN);
   const store = {
     state, damaged, conflict: false,
@@ -272,10 +288,12 @@ export function createStore(storage) {
       store.saveFailed = failed.size > 0;
       return true;
     },
-    quotes: valid(QUOTES, q => Number.isFinite(q?.price) && q.price > 0),
+    quotes: Object.fromEntries(Object.entries(read(QUOTES) ?? {}).map(([id,q])=>[id,safeQuote(q)]).filter(([,q])=>q)),
     history: readHistory(), // id -> {points, fetchedAt}
     facts: valid(FACTS, f => record(f) && pairs(f.splits ?? []) && pairs(f.dividends ?? []) &&
-      Array.isArray(f.reports ?? []) && (f.reports ?? []).every(Number.isFinite) && (!f.name || typeof f.name === 'string')), // id -> {name, sector, splits, dividends, ..., revision}, or only a revision when there are none
+      Array.isArray(f.reports ?? []) && (f.reports ?? []).every(d=>Number.isFinite(d) && Math.abs(d) < 8.64e15) &&
+      [f.shares,f.earned,f.closeAt].every(n=>n==null || Number.isFinite(n)) &&
+      [f.name,f.sector,f.industry,f.country,f.about].every(n=>n==null || typeof n==='string')), // id -> {name, sector, splits, dividends, ..., revision}, or only a revision when there are none
     index: Array.isArray(index?.symbols) && index.symbols.every(p => Array.isArray(p) && p.every(s => typeof s === 'string')) ? index : null, // {symbols: [[symbol, name], ...], fetchedAt}
     coins: Array.isArray(coins?.list) && coins.list.every(c => typeof c?.symbol === 'string' && typeof c.name === 'string') ? coins : null, // {list, fetchedAt}
     news: Array.isArray(news?.items) && news.items.every(story) && Object.values(news.own ?? {}).every(n => Array.isArray(n?.items) && n.items.every(story)) ? news : null, // {items, own, fetchedAt}
@@ -360,7 +378,8 @@ export function createStore(storage) {
     },
     saveQuote(id, quote) {
       const old = store.quotes[id];
-      if (!store.find(id) || !(quote.price > 0) || !Number.isFinite(quote.price)) return false;
+      quote = safeQuote(quote);
+      if (!store.find(id) || !quote) return false;
       if (old?.at && (!Number.isFinite(quote.at) || quote.at < old.at || (quote.at === old.at && quote.closing && !old.closing))) return false;
       store.quotes[id] = quote;
       write(QUOTES, store.quotes);

@@ -131,7 +131,7 @@ function figures(item, q, points, redraw) {
     f?.splits?.length ? fact('Latest split', splitLabel(f.splits.at(-1)[1]) + ' · ' + dateName(f.splits.at(-1)[0])) : null,
     f?.sector ? fact('Sector', f.sector) : null, f?.industry ? fact('Industry', f.industry.replace(/-/g, ', ')) : null),
   !crypto ? financials(f) : null,
-  q ? el('p', {class: 'fine'}, q.closing ? `Closing price from ${dayName(q.at)}` : `Price as of ${when(q.at)}`) : null];
+  q ? el('p', {class: 'fine'}, !q.at ? 'Price time unavailable' : q.closing ? `Closing price from ${dayName(q.at)}` : `Price as of ${when(q.at)}`) : null];
 }
 
 // ---- your position ----

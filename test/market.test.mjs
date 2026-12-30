@@ -156,3 +156,16 @@ test('annual statement needs a matching SEC form and filing URLs only use valida
   assert.equal(readDaily({...file,forms:[]}).facts.annual,undefined);
   assert.equal(readDaily({...file,d:[20730]}).facts.annual,undefined);
 });
+
+test('reject malformed or future daily data and isolate invalid cached fields', () => {
+  const valid = {d:[18000,1], p:[10,12]};
+  for (const patch of [{d:[18000,1.5]},{n:{}},{s:12},{p:[1,2,3]},{r:'NaN'}, {e:['bad']},{d:[80000,1]}]) {
+    assert.throws(()=>readDaily({...valid,...patch}));
+  }
+  const disk = {'pf:quotes':JSON.stringify({a:{price:5,at:'bad'},b:{price:8,at:1,prev:'9',low:10,high:1,open:4}}),
+    'pf:facts':JSON.stringify({x:{industry:3},y:{splits:[[1,-2]]},z:{splits:[[1,2]]}})};
+  const s = createStore({getItem:k=>disk[k]});
+  assert.deepEqual(s.quotes,{b:{price:8,at:1,prev:null,low:null,high:null,open:null}});
+  assert.deepEqual(s.facts,{z:{splits:[[1,2]]}});
+  assert.equal(s.saveQuote('stock:AAPL',{at:Date.now()+86400000,price:8}),false);
+});

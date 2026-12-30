@@ -25,6 +25,7 @@ export function rowNote(item, quote) {
   const problem = sync.problems[item.id];
   if (problem === 'unknown') return 'Symbol not found';
   if (!quote) return problem === 'key' && store.facts[item.id] ? null : 'No price yet'; // the notice above the list covers a missing key
+  if (!quote.at) return 'Price time unavailable';
   // The status line names the most recent price for each asset class.
   const newest = Math.max(...store.state.items.filter(i => i.type === item.type).map(i => store.quotes[i.id]?.at ?? 0));
   if (quote.closing) return newest - quote.at > 20 * 3_600_000 ? `Price from ${dayName(quote.at)}` : null;

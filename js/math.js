@@ -115,12 +115,12 @@ export function when(ms, now = Date.now()) {
 
 // ---- series for charts ----
 const DAY = 86_400_000;
-export const dayOf = (type, ms) => type === 'crypto' ? Math.floor(ms / DAY) * DAY : marketDay(ms);
+export const dayOf = (type, ms) => !Number.isFinite(ms) ? null : type === 'crypto' ? Math.floor(ms / DAY) * DAY : marketDay(ms);
 
 // Saved daily closes with the latest price as the final point. Null when there is nothing worth drawing.
 export function series(item, history, quote) {
   let points = history?.points ?? [];
-  if (points.length && quote) {
+  if (points.length && Number.isFinite(quote?.at)) {
     const today = dayOf(item.type, quote.at);
     if (today < points.at(-1)[0]) points = points.filter(p => p[0] <= today);
     if (!points.length) return null;
@@ -176,7 +176,7 @@ export function tradeSeries(items, history, quotes, facts) {
     if (trades.some(t => t.k !== 'dividend' && t.p == null)) priced = false;
     const events = [], sum = settleTrades(trades, facts[id], t => events.push(t));
     const q = quotes[id], latest = q && dayOf(item.type, q.at);
-    if (sum.short || (sum.shares && (!q || latest < events.at(-1).d))) return null;
+    if (sum.short || (sum.shares && (latest == null || latest < events.at(-1).d))) return null;
     const end = sum.shares ? latest : events.at(-1).d;
     const points = (history[id]?.points ?? []).filter(([d]) => d <= end);
     if (sum.shares) points.push([latest, q.price]);
