@@ -135,6 +135,8 @@ export function benchmarkRisk(series, points, now) {
   const vx = covariance(xs,xs,mx,mx), vy = covariance(ys,ys,my,my), cov = covariance(xs,ys,mx,my);
   return {n, start:pairs[0].date,end:pairs[n].date,
     portfolio:pairs[n].index/pairs[0].index-1, benchmark:pairs[n].price/pairs[0].price-1,
+    downside:Math.sqrt(52*mean(ys.map(y=>Math.min(0,y)**2))),
+    worst:Math.min(...ys), winRate:mean(ys.map((y,i)=>Number(y>xs[i]))),
     volatility:Math.sqrt(52*vy), tracking:Math.sqrt(52*Math.max(0,vx+vy-2*cov)),
     beta:vx>1e-15 ? cov/vx : null,
     correlation:vx>1e-15 && vy>1e-15 ? Math.min(1,Math.max(-1,cov/Math.sqrt(vx*vy))) : null};

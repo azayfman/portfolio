@@ -56,13 +56,15 @@ function compareBenchmark(series) {
     output.replaceChildren(note(dateName(r.start)+' – '+dateName(r.end)+' · '+r.n+' weeks'),
       grid(fact('Portfolio',percent(r.portfolio,1)),fact('Benchmark',percent(r.benchmark,1)),
         fact('Annualized volatility',percent(r.volatility,1)),fact('Tracking error',percent(r.tracking,1)),
-        fact('Beta',r.beta?.toFixed(2) ?? '—'),fact('Correlation',r.correlation?.toFixed(2) ?? '—')));
+        fact('Downside deviation',percent(r.downside,1)),fact('Worst week',percent(r.worst,1)),
+        fact('Weeks ahead',percent(r.winRate,1)),fact('Beta',r.beta?.toFixed(2) ?? '—'),fact('Correlation',r.correlation?.toFixed(2) ?? '—')));
   }
   calculate();
   choose.addEventListener('change',calculate);
   return el('details', {},el('summary',{},'Benchmark & risk'),
     el('div',{class:'inside stack'},choose,editor,output,
       note('Uses the last shared price date in each completed week, up to 52 weeks. Portfolio returns include recorded or estimated dividends. The benchmark excludes dividends. Trading hours can differ.'),
+      note('Downside deviation measures annualized weekly losses relative to zero. Weeks ahead counts the share of weeks the portfolio beat the benchmark. Ties count as zero.'),
       note('Volatility and tracking error measure variation in weekly returns and differences from the benchmark, scaled to a year. Beta measures sensitivity to the benchmark. Correlation measures how closely they move together.')));
 }
 

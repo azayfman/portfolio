@@ -388,3 +388,11 @@ test('custom benchmark holds shares across shared closes and fails closed on mis
   assert.deepEqual(blendPrices(items,{a:history.a}),[]);
   assert.deepEqual(blendPrices(items.slice(1),history),[]);
 });
+
+test('downside risk treats positive and flat weeks as zero, and ties are not wins',()=>{
+  const rows=Array.from({length:14},(_,i)=>({date:day(3+7*i),index:i===0?100:i===1?90:99}));
+  const r=benchmarkRisk(rows,rows.map(x=>[x.date,1]),day(110));
+  assert.ok(Math.abs(r.downside-.20)<1e-12);
+  assert.ok(Math.abs(r.worst+.10)<1e-12);
+  assert.equal(r.winRate,1/13);
+});
