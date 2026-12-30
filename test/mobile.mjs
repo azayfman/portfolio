@@ -54,6 +54,8 @@ try {
   await plot.tap({position:{x:25,y:20}});
   assert.deepEqual(await page.evaluate(()=>window.pulses),[6]);
   await page.emulateMedia({reducedMotion:'reduce'});
+  assert.equal(await sheet.locator('a[href$="/aapl/option-chain"]').count(),1);
+  assert.equal(await sheet.locator('a[href$="/aapl/short-interest"]').count(),1);
   await click('Draw on price chart');
   await plot.scrollIntoViewIfNeeded();
   const box=await plot.boundingBox();

@@ -146,10 +146,15 @@ function research(symbol) {
     });
     return [load,output];
   }
-  return el('details',{class:'part'},el('summary',{},'Analyst research'),
+  const base='https://www.nasdaq.com/market-activity/stocks/'+encodeURIComponent(symbol.toLowerCase())+'/';
+  return el('details',{class:'part'},el('summary',{},'Analysts, options & ownership'),
     el('div',{class:'inside stack'},el('p',{class:'fine'},'Finnhub consensus for US listings. Ratings and targets can lag major events and splits. They reflect analyst opinions.'),
       store.state.key?[panel('ratings','Load ratings'),panel('targets','Load price targets')]:
-      el('p',{class:'fine'},'Add a Finnhub key in Settings to check ratings and price targets. Availability depends on your plan.')));
+      el('p',{class:'fine'},'Add a Finnhub key in Settings to check ratings and price targets. Availability depends on your plan.'),
+      el('h3',{},'Research on Nasdaq'),
+      el('p',{class:'fine'},'Opens an external page for '+symbol+'. Coverage varies for ETFs and share classes. Check the ticker and reporting date.'),
+      link(base+'option-chain','Option chain'),link(base+'short-interest','Short interest'),
+      link(base+'institutional-holdings','Institutional holdings')));
 }
 
 function financials(f) {
