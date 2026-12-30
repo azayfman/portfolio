@@ -240,3 +240,17 @@ test('alternate stock quotes require matching ticker, USD currency and timestamp
   q.currency='USD'; q.timestamp=Date.now();
   await assert.rejects(alternateQuote('ABC','alt'));
 });
+
+test('daily and intraday charts reject inconsistent listings and handle BRK class shares',async t=>{
+  const meta={symbol:'BRK.B',currency:'USD'};
+  const stock={type:'stock',symbol:'BRK-B'},options={chartKey:'mapping'};
+  t.mock.method(globalThis,'fetch',async url=>{
+    assert.equal(new URL(url).searchParams.get('symbol'),'BRK.B');
+    return new Response(JSON.stringify({meta,values:[{datetime:'2025-02-05 14:30:00',close:15}]}));
+  });
+  assert.equal((await getHistory(stock,options)).length,1);
+  meta.currency='CAD';
+  await assert.rejects(getToday(stock,options),{kind:'unknown'});
+  meta.currency='USD'; meta.symbol='BRK.A';
+  await assert.rejects(getHistory(stock,options),{kind:'unknown'});
+});

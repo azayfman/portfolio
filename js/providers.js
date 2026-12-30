@@ -90,10 +90,20 @@ async function coinbaseHistory(symbol, {signal}) {
 }
 
 // Finnhub charges for past prices, so stock charts use Twelve Data. Free key, 8 requests a minute and 800 a day.
+// Limit dash aliases to known US share classes. Preferred issues can use
+// punctuation to distinguish different securities.
+const usTicker = symbol => /^(BRK|BF)-[AB]$/.test(symbol) ? symbol.replace('-', '.') : symbol;
+function checkListing(meta, symbol) {
+  if ((meta?.symbol && usTicker(meta.symbol)!==usTicker(symbol)) ||
+      (meta?.currency && meta.currency!=='USD') ||
+      (meta?.country && meta.country!=='United States')) throw new QuoteError('unknown');
+}
+
 async function twelveHistory(symbol, {chartKey, signal, long}) {
   if (!chartKey) throw new QuoteError('key');
-  const r = await getJSON(`https://api.twelvedata.com/time_series?symbol=${encodeURIComponent(symbol)}&interval=1day&outputsize=${long ? 5000 : 300}&apikey=${encodeURIComponent(chartKey)}`, signal);
+  const r = await getJSON(`https://api.twelvedata.com/time_series?symbol=${encodeURIComponent(usTicker(symbol))}&country=United%20States&interval=1day&outputsize=${long ? 5000 : 300}&apikey=${encodeURIComponent(chartKey)}`, signal);
   if (r.status === 'error') throw new QuoteError({401: 'key', 403: 'denied', 429: 'limit'}[r.code] ?? (r.code >= 500 ? 'network' : 'unknown'));
+  checkListing(r.meta,symbol);
   if (!r.values?.length) throw new QuoteError('unknown');
   return tidy(r.values.map(v => candle(Date.parse(v.datetime.slice(0, 10)), num(v.close), num(v.open), num(v.high), num(v.low), num(v.volume))));
 }
@@ -120,8 +130,9 @@ export async function getToday(item, {chartKey, signal, minutes=15, extended=fal
     return tidy(rows.map(r => candle(r[0] * 1000, num(r[4]), num(r[3]), num(r[2]), num(r[1]), num(r[5])))).filter(p => p[0] > Date.now() - DAY);
   }
   if (!chartKey) throw new QuoteError('key');
-  const r = await getJSON(`https://api.twelvedata.com/time_series?symbol=${encodeURIComponent(item.symbol)}&interval=${minutes}min&outputsize=${Math.ceil((extended ? 960 : 390)/minutes)}${extended ? '&prepost=true' : ''}&timezone=UTC&apikey=${encodeURIComponent(chartKey)}`, signal);
+  const r = await getJSON(`https://api.twelvedata.com/time_series?symbol=${encodeURIComponent(usTicker(item.symbol))}&country=United%20States&interval=${minutes}min&outputsize=${Math.ceil((extended ? 960 : 390)/minutes)}${extended ? '&prepost=true' : ''}&timezone=UTC&apikey=${encodeURIComponent(chartKey)}`, signal);
   if (r.status === 'error') throw new QuoteError({401: 'key', 403: 'denied', 429: 'limit'}[r.code] ?? 'unknown');
+  checkListing(r.meta,item.symbol);
   const points = tidy((r.values ?? []).map(v => candle(Date.parse(v.datetime.replace(' ', 'T') + 'Z'), num(v.close), num(v.open), num(v.high), num(v.low), num(v.volume))));
   if (!points.length) throw new QuoteError('unknown');
   const session=marketDay(points.at(-1)[0]);
@@ -174,11 +185,11 @@ export async function companyNews(symbol, {key, signal}) {
 // On demand only, so the watchlist cannot use up the historical chart quota.
 export async function alternateQuote(symbol, chartKey, signal) {
   if (!chartKey) throw new QuoteError('key');
-  const params=new URLSearchParams({symbol,country:'United States',apikey:chartKey});
+  const params=new URLSearchParams({symbol:usTicker(symbol),country:'United States',apikey:chartKey});
   const r=await getJSON('https://api.twelvedata.com/quote?'+params,signal);
   if (r?.status==='error') throw new QuoteError({401:'key',403:'denied',429:'limit'}[r.code] ?? 'unknown');
   const at=positive(r?.timestamp)*1000;
-  if (!positive(r?.close) || r.symbol!==symbol || r.currency!=='USD' || !at || at>Date.now()+60000) throw new QuoteError('unknown');
+  if (!positive(r?.close) || usTicker(r.symbol)!==usTicker(symbol) || r.currency!=='USD' || !at || at>Date.now()+60000) throw new QuoteError('unknown');
   return {...quote(+r.close,positive(r.previous_close),positive(r.open),positive(r.high),positive(r.low),at),
     provider:'Twelve Data',fetchedAt:Date.now()};
 }
