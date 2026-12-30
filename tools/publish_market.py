@@ -160,7 +160,7 @@ def publish_bars(output, prices, starts, newest):
         with periods as (
           select symbol, report_date,
               if(report_date < '{cutoff}', left(report_date, 7), report_date) as period,
-              open, high, low, close
+              open, high, low, close, volume
           from {prices} join since using(symbol)
           where report_date >= first_day and close > 0
         )
@@ -168,7 +168,8 @@ def publish_bars(output, prices, starts, newest):
           date_diff('day', date '1970-01-01', min(report_date)::date) as starts,
           date_diff('day', date '1970-01-01', max(report_date)::date) as ends,
           arg_min(open, report_date)::double, max(high)::double, min(low)::double,
-          arg_max(close, report_date)::double
+          arg_max(close, report_date)::double,
+          if(bool_and(coalesce(volume > 0, false)), sum(volume)::bigint, null)
         from periods group by symbol, period
         having bool_and(coalesce(low > 0 and low <= least(open, close)
           and high >= greatest(open, close) and open is not null, false))
@@ -179,12 +180,12 @@ def publish_bars(output, prices, starts, newest):
         path = output / 's' / (current.replace('-', '.') + '.bars.json')
         path.write_text(json.dumps(bars, separators=(',', ':'), allow_nan=False))
     while rows := result.fetchmany(40000):
-        for symbol, start, end, opening, high, low, close in rows:
+        for symbol, start, end, opening, high, low, close, volume in rows:
             if current != symbol:
                 if current:
                     write()
                 current, bars = symbol, []
-            bars.append([end, close, opening, high, low] + ([start] if start != end else []))
+            bars.append([end, close, opening, high, low] + ([start, volume] if volume else [start] if start != end else []))
     if current:
         write()
     assert (output / 's' / 'SPY.bars.json').stat().st_size > 1000

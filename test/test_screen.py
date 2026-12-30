@@ -42,20 +42,20 @@ class ScreenTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as folder:
             root = pathlib.Path(folder)
             (root / 's').mkdir()
-            prices = """(select 'SPY' symbol, report_date, o as open, h as high, l as low, c as close
+            prices = """(select 'SPY' symbol, report_date, o as open, h as high, l as low, c as close, 123 as volume
                 from (values ('2020-12-01',1,2,1,1), ('2020-12-02',8,10,6,9),
                   ('2020-12-03',9,15,4,13), ('2020-12-04',13,14,8,11),
                   ('2020-12-05',10,8,9,7)) v(report_date, o, h, l, c)
-                union all select 'SPY', cast(date '2021-01-01' + i::integer as varchar), 20,22,18,21
+                union all select 'SPY', cast(date '2021-01-01' + i::integer as varchar), 20,22,18,21,125
                 from range(100) r(i))"""
             try:
                 publish_bars(root, prices, {'SPY': '2020-12-02'}, '2026-01-02')
                 bars = json.loads((root / 's' / 'SPY.bars.json').read_text())
                 self.assertEqual(len(bars), 100)  # invalid December range omitted
-                self.assertEqual(bars[0], [number('2021-01-01'), 21, 20, 22, 18])
+                self.assertEqual(bars[0], [number('2021-01-01'), 21, 20, 22, 18, number('2021-01-01'), 125])
                 duckdb.execute('drop table since')
                 publish_bars(root, prices.replace('10,8,9,7', '11,12,8,10'), {'SPY': '2020-12-02'}, '2026-01-02')
                 bars = json.loads((root / 's' / 'SPY.bars.json').read_text())
-                self.assertEqual(bars[0], [number('2020-12-05'), 10, 8, 15, 4, number('2020-12-02')])
+                self.assertEqual(bars[0], [number('2020-12-05'), 10, 8, 15, 4, number('2020-12-02'), 492])
             finally:
                 duckdb.execute('drop table if exists since')

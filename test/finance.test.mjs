@@ -147,3 +147,14 @@ test('rebalance keeps remaining cash and conserves cents including new deposits'
   const tiny = rebalance([{...a,price:.01,shares:1,weight:5000}],0,0);
   assert.equal(tiny[0].target + tiny[1].target, .01);
 });
+
+import {aggregate, weightedPrices} from '../js/bars.js';
+test('volume bars aggregate only known quantities and VWAP resets at the window start',()=>{
+  const points = readBars([[1,10,9,12,8,1,100],[2,20,20,21,19,2,300]]);
+  assert.equal(aggregate(points,1)[0][6],400);
+  assert.equal(weightedPrices(points)[1][1],17.5);
+  assert.equal(weightedPrices(points.slice(1))[0][1],20);
+  points[1].pop();
+  assert.equal(aggregate(points,1)[0][6],undefined);
+  assert.deepEqual(weightedPrices(points),[]);
+});

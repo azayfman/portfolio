@@ -1,9 +1,13 @@
 // Price tuples always start [time, close]. Historical records can also have
-// [open, high, low, period start]. Older installations have only closes.
+// [open, high, low, period start, volume]. Older installations have only closes.
 const DAY = 86_400_000;
 export const validBar = ([t, c, o, h, l]) => [t, c, o, h, l].every(Number.isFinite) &&
   l > 0 && l <= Math.min(o, c) && h >= Math.max(o, c);
-export const candle = (t, c, o, h, l) => validBar([t, c, o, h, l]) ? [t, c, o, h, l] : [t, c];
+export const hasVolume = p => Number.isFinite(p[6]) && p[6] > 0;
+export function candle(t, c, o, h, l, volume) {
+  const row = [t,c,o,h,l,t,volume];
+  return !validBar(row) ? [t,c] : hasVolume(row) ? row : row.slice(0,5);
+}
 
 export function readBars(rows) {
   if (!Array.isArray(rows) || rows.length < 2) throw new Error('Missing bars');
@@ -13,7 +17,7 @@ export function readBars(rows) {
     const [end, c, o, h, l, start = end] = row;
     if (![start, end].every(day => Number.isSafeInteger(day) && Math.abs(day) <= 100_000_000) || start > end || start <= last) throw new Error('Invalid dates');
     last = end;
-    return [end * DAY, c, o, h, l, start * DAY];
+    return [end * DAY, c, o, h, l, start * DAY, ...(hasVolume(row) ? [row[6]] : [])];
   });
 }
 
@@ -24,7 +28,8 @@ export function aggregate(points, max = 55) {
   for (let i = 0; i < points.length; i += chunk) {
     const group = points.slice(i, i + chunk), first = group[0], last = group.at(-1);
     bars.push([last[0], last[1], first[2], Math.max(...group.map(p => p[3])),
-      Math.min(...group.map(p => p[4])), first[5] ?? first[0]]);
+      Math.min(...group.map(p => p[4])), first[5] ?? first[0],
+      ...(group.every(hasVolume) ? [group.reduce((sum,p)=>sum+p[6],0)] : [])]);
   }
   return bars;
 }
@@ -49,4 +54,15 @@ export function withHistory(points, bars) {
     return [...prefix, ...daily.slice(0, -1), points.at(-1)];
   }
   return [...prefix, ...daily, ...points.filter(p => p[0] > edge[0])];
+}
+
+// Anchored to the visible window. HLC3 is a bar-level approximation.
+export function weightedPrices(points) {
+  if (!points.every(p => validBar(p) && hasVolume(p))) return [];
+  let total = 0, value = 0;
+  return points.map(([t,c,,h,l,,v]) => {
+    total += v;
+    value += v * ((h + l + c) / 3);
+    return [t,value / total];
+  });
 }

@@ -85,7 +85,7 @@ async function coinbaseHistory(symbol, {signal}) {
     const end = rows.at(-1)[0] * 1000 - DAY, start = Date.now() - 366 * DAY;
     if (end > start) rows.push(...await getJSON(`${url}&start=${new Date(start).toISOString()}&end=${new Date(end).toISOString()}`, signal));
   }
-  return tidy(rows.map(r => candle(r[0] * 1000, num(r[4]), num(r[3]), num(r[2]), num(r[1]))));
+  return tidy(rows.map(r => candle(r[0] * 1000, num(r[4]), num(r[3]), num(r[2]), num(r[1]), num(r[5]))));
 }
 
 // Finnhub charges for past prices, so stock charts use Twelve Data. Free key, 8 requests a minute and 800 a day.
@@ -94,7 +94,7 @@ async function twelveHistory(symbol, {chartKey, signal, long}) {
   const r = await getJSON(`https://api.twelvedata.com/time_series?symbol=${encodeURIComponent(symbol)}&interval=1day&outputsize=${long ? 5000 : 300}&apikey=${encodeURIComponent(chartKey)}`, signal);
   if (r.status === 'error') throw new QuoteError({401: 'key', 403: 'denied', 429: 'limit'}[r.code] ?? (r.code >= 500 ? 'network' : 'unknown'));
   if (!r.values?.length) throw new QuoteError('unknown');
-  return tidy(r.values.map(v => candle(Date.parse(v.datetime.slice(0, 10)), num(v.close), num(v.open), num(v.high), num(v.low))));
+  return tidy(r.values.map(v => candle(Date.parse(v.datetime.slice(0, 10)), num(v.close), num(v.open), num(v.high), num(v.low), num(v.volume))));
 }
 
 const tidy = points => [...new Map(points.filter(p => Number.isFinite(p[0]) && p[0] > 0 && p[0] <= Date.now() + 60_000 && p[1] > 0).map(p => [p[0], p])).values()].sort((a, b) => a[0] - b[0]);
@@ -105,7 +105,7 @@ export async function getLong(item, {signal} = {}) {
   const out = [];
   for (let end = Date.now() - 300 * DAY, empty = 0; end > Date.UTC(2014, 0, 1) && empty < 2; end -= 300 * DAY) {
     const rows = await getJSON(`https://api.exchange.coinbase.com/products/${encodeURIComponent(item.symbol)}-USD/candles?granularity=86400&start=${new Date(end - 299 * DAY).toISOString()}&end=${new Date(end).toISOString()}`, signal);
-    if (Array.isArray(rows) && rows.length) { empty = 0; out.push(...rows.map(r => candle(r[0] * 1000, num(r[4]), num(r[3]), num(r[2]), num(r[1])))); } else empty++;
+    if (Array.isArray(rows) && rows.length) { empty = 0; out.push(...rows.map(r => candle(r[0] * 1000, num(r[4]), num(r[3]), num(r[2]), num(r[1]), num(r[5])))); } else empty++;
   }
   return tidy(out);
 }
@@ -114,12 +114,12 @@ export async function getLong(item, {signal} = {}) {
 export async function getToday(item, {chartKey, signal} = {}) {
   if (item.type === 'crypto') {
     const rows = await getJSON(`https://api.exchange.coinbase.com/products/${encodeURIComponent(item.symbol)}-USD/candles?granularity=900`, signal);
-    return tidy(rows.map(r => candle(r[0] * 1000, num(r[4]), num(r[3]), num(r[2]), num(r[1])))).filter(p => p[0] > Date.now() - DAY);
+    return tidy(rows.map(r => candle(r[0] * 1000, num(r[4]), num(r[3]), num(r[2]), num(r[1]), num(r[5])))).filter(p => p[0] > Date.now() - DAY);
   }
   if (!chartKey) throw new QuoteError('key');
   const r = await getJSON(`https://api.twelvedata.com/time_series?symbol=${encodeURIComponent(item.symbol)}&interval=15min&outputsize=26&timezone=UTC&apikey=${encodeURIComponent(chartKey)}`, signal);
   if (r.status === 'error') throw new QuoteError({401: 'key', 403: 'denied', 429: 'limit'}[r.code] ?? 'unknown');
-  const points = tidy((r.values ?? []).map(v => candle(Date.parse(v.datetime.replace(' ', 'T') + 'Z'), num(v.close), num(v.open), num(v.high), num(v.low))));
+  const points = tidy((r.values ?? []).map(v => candle(Date.parse(v.datetime.replace(' ', 'T') + 'Z'), num(v.close), num(v.open), num(v.high), num(v.low), num(v.volume))));
   return points.filter(p => p[0] > (points.at(-1)?.[0] ?? 0) - DAY / 2);
 }
 
