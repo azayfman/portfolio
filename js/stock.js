@@ -60,7 +60,9 @@ function chartFor(item, redraw, compare) {
   const comparisons = compare.ids.map(id=>others.find(i=>i.id===id)).filter(Boolean)
     .map(i=>({name:i.symbol === 'SPY' ? 'S&P 500' : i.symbol, points:past(i)}));
   const facts = store.facts[item.id];
-  const events = [...(facts?.reports ?? []).map(d=>[d,'Earnings']), ...(facts?.dividends ?? []).map(([d])=>[d,'Ex-dividend'])].sort((a,b)=>a[0]-b[0]);
+  const filings = [facts?.forms,facts?.ownership].filter(Array.isArray).flat().filter(filingURL);
+  const events = [...(facts?.reports ?? []).map(d=>[d,'Earnings']), ...(facts?.dividends ?? []).map(([d])=>[d,'Ex-dividend']),
+    ...filings.map(([form,d])=>[d*DAY,'SEC '+form])].sort((a,b)=>a[0]-b[0]);
   const level = item.cost ? {name: 'Your average cost', value: item.cost} : null;
   const box = rangedChart(['1D'], range => {
     if (range === '1D') {

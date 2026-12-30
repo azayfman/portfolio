@@ -31,7 +31,7 @@ try {
     localStorage['pf:quotes'] = JSON.stringify({'stock:AAPL':{price:100,prev:98,at:Date.now(),fetchedAt:Date.now()}});
     localStorage['pf:history'] = JSON.stringify(Object.fromEntries(symbols.map((symbol,i)=>['stock:'+symbol,{
       points:Array.from({length:250},(_,j)=>[end-(250-j)*day,100+Math.sin(j/(3+i))*5]),fetchedAt:Date.now()}])));
-    localStorage['pf:facts'] = JSON.stringify({'stock:AAPL':{reports:[end-5*day],dividends:[[end-25*day,1]]}});
+    localStorage['pf:facts'] = JSON.stringify({'stock:AAPL':{ownership:[['4',end/day-5,320193,'0001140361-26-049485']],reports:[end-5*day],dividends:[[end-25*day,1]]}});
   });
   await page.goto('http://localhost/portfolio/');
   const sheet = page.locator('#sheet'), view = page.locator('#view');
@@ -77,8 +77,9 @@ try {
   assert.equal(await sheet.locator('.measurement').count(),1);
   await click('Clear measurement');
   assert.equal(await sheet.locator('.measurement').count(),0);
-  await click('Earnings and dividend dates');
+  await click('Earnings, dividend and SEC filing dates');
   assert.equal(await sheet.locator('.chart-event').count(),2);
+  assert.equal(await sheet.locator('.chart-event').last().textContent(),'+');
   await fits(sheet);
   await sheet.locator('#versus').selectOption('');
   assert.doesNotMatch(await sheet.locator('.readout').first().innerText(),/S&P/);
