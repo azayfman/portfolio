@@ -1,5 +1,5 @@
 export {compareLots, longTerm} from './lots.js';
-import {tradeAmount} from './trades.js';
+export {reconcileCash} from './cash.js';
 // Performance of dated investments, excluding the separately entered cash balance.
 // Treat purchases as opening flows and sales and distributions as closing flows.
 const DAY = 86400000;
@@ -68,25 +68,6 @@ export function project(start, monthly, rate, months) {
   let balance = start;
   for (let m = 0; m < months; m++) balance = balance * growth + monthly;
   return balance;
-}
-
-// Rebuild from a statement balance, never from the current cash (which already
-// includes transfers). Use entered amounts only, in original trade units.
-export function reconcileCash({items, flows}, start, opening, end) {
-  const sums = {transfers: 0, buy: 0, sell: 0, dividend: 0};
-  let missing = 0, undated = 0;
-  const within = d => d >= start && d <= end;
-  for (const f of flows) if (within(f.d)) sums.transfers += f.amount;
-  for (const item of items) for (const t of item.trades) {
-    if (t.open) { undated++; continue; }
-    if (!within(t.d)) continue;
-    const amount = tradeAmount(t);
-    if (amount == null) missing++;
-    else sums[t.k] += amount;
-  }
-  const net = opening + sums.transfers - sums.buy + sums.sell + sums.dividend;
-  const cents = Math.round(net * 100);
-  return {...sums, missing, undated, balance: missing || !Number.isSafeInteger(cents) ? null : cents / 100};
 }
 
 // Whole cents, largest remainders first. Targets are integer basis points.

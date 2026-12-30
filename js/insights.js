@@ -222,14 +222,33 @@ function plan(t) {
     }), store.state.goal && !t.unpriced ? note('Current progress · '+(100*t.value/store.state.goal).toFixed(1)+'%') : null);
 }
 
+function cashHistory(history) {
+  if (!history.length) return note('No dated cash movements in this period.');
+  const rows = history.slice().reverse(), list = el('div', {class:'stack'});
+  const more = button('Show older dates', append, 'quiet');
+  function append() {
+    for (const {d, net, balance} of rows.splice(0, 31)) {
+      list.append(el('div', {class:'line'}, dateName(d),
+        el('span', {}, net == null ? 'Incomplete' : change(net)),
+        el('b', {}, balance == null ? '—' : money(balance))));
+    }
+    more.hidden = !rows.length;
+  }
+  append();
+  return el('details', {}, el('summary', {}, 'Cash history'),
+    el('div', {class:'inside stack'}, note('Date · net change · closing balance. Dates without cash movements are omitted.'), list, more));
+}
+
 function reconciliation() {
   const opening = field('Opening cash ($)', '');
   const date = el('input', {type:'date', required:true, max:new Date(today()).toISOString().slice(0,10)});
+  const through = el('input', {type:'date', required:true, max:date.max, value:date.max});
   const preview = el('div', {class:'stack', 'aria-live':'polite'});
   function calculate() {
-    if (!date.reportValidity() || !opening.lastChild.reportValidity()) return;
+    through.min = date.value;
+    if (!date.reportValidity() || !through.reportValidity() || !opening.lastChild.reportValidity()) return;
     const {changed, cash} = store.state;
-    const r = reconcileCash(store.state, Date.parse(date.value), opening.lastChild.valueAsNumber, today());
+    const r = reconcileCash(store.state, Date.parse(date.value), opening.lastChild.valueAsNumber, Date.parse(through.value));
     const apply = () => {
       if (changed !== store.state.changed || cash !== store.state.cash) {
         preview.replaceChildren(note('Your records changed. Preview again.'));
@@ -241,9 +260,14 @@ function reconciliation() {
     };
     preview.replaceChildren(grid(fact('Transfers', change(r.transfers)), fact('Purchases', money(r.buy)),
       fact('Net sales', money(r.sell)), fact('Dividends', money(r.dividend))));
+    preview.append(cashHistory(r.history));
     if (r.undated) preview.append(note('Undated purchases excluded. Include their effect in opening cash or enter dates first.'));
     if (r.balance == null) preview.append(note(r.missing ? 'Add missing trade prices to finish.' : 'Balance exceeds the supported range.'));
     else {
+      if (Date.parse(through.value) !== today()) {
+        preview.append(grid(fact('Closing cash on ' + dateName(Date.parse(through.value)), money(r.balance))));
+        return;
+      }
       preview.append(grid(fact('Calculated cash', money(r.balance)), fact('Adjustment', change(r.balance - (cash || 0)))));
       if (r.balance < 0) preview.append(note('Check opening cash and missing deposits. Negative balances cannot be applied.'));
       else if (r.balance !== (cash || 0)) preview.append(button('Apply calculated cash', apply, 'primary'));
@@ -251,8 +275,8 @@ function reconciliation() {
     }
   }
   return el('details', {}, el('summary', {}, 'Reconcile cash'), el('div', {class:'inside stack', oninput:()=>preview.replaceChildren()},
-    note('Enter cash before the first day below. Preview includes transfers, trades with fees and recorded dividends through today. It excludes estimated dividends and manual cash adjustments. Check statement dates, especially ex-dividend dates, before applying.'),
-    el('label', {}, 'First day to include', date), opening, button('Preview balance', calculate), preview));
+    note('Enter cash before the first day below. Preview includes transfers, trades with fees and recorded dividends through the selected date. It excludes estimated dividends and manual cash adjustments. Check statement dates, especially ex-dividend dates, before applying.'),
+    el('label', {}, 'First day to include', date), el('label', {}, 'Through date', through), opening, button('Preview balance', calculate), preview));
 }
 
 function ledger() {

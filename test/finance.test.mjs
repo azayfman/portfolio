@@ -238,3 +238,13 @@ test('a specific lot cannot be double spent, removed or assigned to a prior sale
   assert.equal(settle(broken).cost,null);
   assert.equal(readBackup(makeBackup({items:[{symbol:'S',type:'stock',trades:[a,assigned[2]]}]})),null);
 });
+
+test('cash history groups filled orders and transfers by day without compounding rounding errors', () => {
+  const state = {flows:[{d:day(2),amount:10},{d:day(1),amount:50}],
+    items:[stock(buy(2,1,.004),buy(3,1,.004),buy(4,1,null),sell(5,1,2))]};
+  const r = reconcileCash(state,day(1),5,day(5));
+  assert.deepEqual(r.history.map(h => [h.d,h.balance]), [[day(1),55],[day(2),65],[day(3),64.99],[day(4),null],[day(5),null]]);
+  assert.equal(r.history.at(-2).net,null);
+  assert.equal(reconcileCash(state,day(1),5,day(3)).balance,64.99);
+  assert.equal(reconcileCash(state,day(5),0,day(5)).balance,2);
+});
