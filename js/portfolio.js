@@ -1,3 +1,4 @@
+import {logo} from './logos.js';
 // The Portfolio screen, and the row both lists are made of.
 import {ICONS, el, app, button, chartGap, chips, count, dateName, dayName, icon, listed, market, nudge, own, past, priceLine, rangedChart, store, sync} from './core.js';
 import {glow, roll} from './motion.js';
@@ -44,6 +45,7 @@ export function row(item, held = null) {
   const [amount, base] = gain ? [p?.gain, p?.paid] : held ? [p?.day, p?.dayBase] : [move, 1];
   const said = amount === null || amount === undefined ? (gain && p ? 'No cost given' : null) : held ? gainText(amount, base, hidden) : percent(amount, base);
   return el('li', {'data-id': item.id}, el('button', {type: 'button', class: held ? 'row position' : 'row quote', onclick: () => app.openItem(item.id)},
+    logo(item.id),
     el('span', {class: 'who'}, el('b', {}, item.symbol, item.pinned && !held ? el('i', {class: 'pin', role: 'img', 'aria-label': 'Pinned'}, icon(ICONS.pin)) : null), el('small', {}, note ?? under)),
     points ? sparkline(inRange(points, '1M')) : null,
     el('span', {class: 'figures'},

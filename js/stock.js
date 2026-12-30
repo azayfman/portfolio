@@ -1,3 +1,4 @@
+import {logoEditor} from './logos.js';
 import {isOpen} from './market.js';
 import {actionForm} from './action-form.js';
 import {actionFacts} from './corporate.js';
@@ -478,7 +479,7 @@ export function openItem(id, side = 0, back = null) {
     f?.about ? el('details', {class: 'about'}, el('summary', {}, `About ${store.nameOf(first) ?? first.symbol}`), el('p', {}, f.about)) : null,
     view,
     about,
-    extras,
+    extras,logoEditor(id),
     el('button', {type: 'button', class: 'danger', onclick: () => {
       const undo = removeSymbol(store.find(id));
       if (!undo) return;

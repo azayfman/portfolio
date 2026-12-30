@@ -54,6 +54,15 @@ try {
   await view.locator('.position').click();
   await sheet.getByRole('heading',{name:'Your position',exact:true}).waitFor();
   assert.doesNotMatch(await sheet.innerText(),/6 shares/);
+  if (await sheet.getByText('Custom logo').count()) {
+    await sheet.getByText('Custom logo').click();
+    await sheet.locator('input[accept="image/png,image/jpeg"]').setInputFiles({
+      name:'logo.png',mimeType:'image/png',buffer:await readFile(new URL('icons/icon-192.png',root))});
+    await sheet.getByText('Logo saved.').waitFor();
+    assert.equal(await view.locator('.position .symbol-logo').count(),1);
+    await click('Remove logo');
+    assert.equal(await view.locator('.position .symbol-logo').count(),0);
+  }
   const plot = sheet.locator('.plot').first();
   await plot.tap({position:{x:15,y:15}});
   assert.deepEqual(await page.evaluate(()=>window.pulses),[]);
