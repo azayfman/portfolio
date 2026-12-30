@@ -6,7 +6,7 @@ const encode = bytes => {
   return btoa(out);
 };
 const unpack = value => Uint8Array.from(atob(value), c => c.charCodeAt(0));
-async function fileKey(password, salt) {
+export async function fileKey(password, salt) {
   const key = await crypto.subtle.importKey('raw', utf8.encode(password), 'PBKDF2', false, ['deriveKey']);
   return crypto.subtle.deriveKey({name: 'PBKDF2', salt, iterations: 600000, hash: 'SHA-256'},
     key, {name: 'AES-GCM', length: 256}, false, ['encrypt', 'decrypt']);

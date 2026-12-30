@@ -1,0 +1,37 @@
+import {newVault,openVault,vaultKey} from '../js/encrypted.js';
+import assert from 'node:assert/strict';
+import test from 'node:test';
+
+test('device vault authenticates account and password, coalesces edits and refuses stale writes',async()=>{
+  const name=vaultKey('a'),password='long testing phrase';
+  let file=await newVault('a',password,{items:[]}),full=false;
+  const storage={getItem:()=>file,setItem:(k,v)=>{assert.equal(k,name);if (full) throw Error();file=v;}};
+  const locks={request:async(k,write)=>write()};
+  const open=(id='a',pass=password)=>openVault(id,pass,storage,locks,()=>{});
+  await assert.rejects(open('a','wrong'));
+  await assert.rejects(open('b'));
+  const a=await open(),b=await open();
+  const state=JSON.stringify({items:[{symbol:'TESTDATA'}],key:'private-secret'});
+  a.setItem('pf:state',state);
+  a.setItem('pf:alerts','private-alert');
+  a.setItem('pf:history','transient');
+  assert.ok(a.unsaved);
+  assert.ok(await a.flush());
+  assert.doesNotMatch(file,/TESTDATA|private-secret|private-alert/);
+  const stored=file;
+  b.setItem('pf:state','{}');
+  assert.equal(await b.flush(),false);
+  assert.equal(file,stored);
+  const c=await open();
+  assert.equal(c.getItem('pf:state'),state);
+  assert.equal(c.getItem('pf:alerts'),'private-alert');
+  assert.equal(c.getItem('pf:history'),null);
+  full=true;
+  c.removeItem('pf:alerts');
+  assert.equal(await c.flush(),false);
+  assert.equal(file,stored);
+  full=false;
+  c.retry();
+  assert.ok(await c.flush());
+  assert.equal((await open()).getItem('pf:alerts'),null);
+});
