@@ -41,7 +41,7 @@ const server = createServer(async (req, res) => {
 await new Promise(r => server.listen(0, r));
 const url = `http://localhost:${server.address().port}/portfolio/`;
 
-const browser = await chromium.launch();
+const browser = await chromium.launch({channel: process.env.CI ? 'chromium' : undefined});
 const context = await browser.newContext({viewport: {width: 393, height: 852}, deviceScaleFactor: 2, hasTouch: true, colorScheme: process.env.SCHEME ?? 'light'});
 context.setDefaultTimeout(4000);
 let vooPrice = 500, btc = 47000, calls = 0;
@@ -283,7 +283,9 @@ async function checkScreener() {
   assert.equal(await results.count(), 1);
   await p.evaluate(() => navigator.serviceWorker.ready);
   await ctx.setOffline(true);
+  await p.locator('#status-text').filter({hasText:/Offline/}).waitFor();
   await p.reload();
+  await p.locator('#status-text').filter({hasText:/Offline/}).waitFor();
   await results.first().waitFor();
   assert.equal(await results.count(), 2);
   assert.match(await p.locator('#status-text').innerText(), /Offline/);
