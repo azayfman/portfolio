@@ -37,7 +37,14 @@ export function indicators(points) {
   const fast = sma(values, 20), slow = sma(values, 50), strength = rsi(values);
   const a = ema(values, 12), b = ema(values, 26);
   const macd = a.map((v, i) => b[i] === null ? null : v - b[i]), signal = ema(macd, 9);
+  const bands = fast.map((mean, i) => {
+    if (mean === null) return {upper:null, lower:null};
+    let sum = 0;
+    for (let j = i - 19; j <= i; j++) sum += (values[j] - mean) ** 2;
+    const width = 2 * Math.sqrt(sum / 20);
+    return {upper:mean + width, lower:mean - width};
+  });
   return new Map(points.map(([t], i) => [t, {
-    fast: fast[i], slow: slow[i], rsi: strength[i], macd: macd[i], signal: signal[i],
+    ...bands[i], fast: fast[i], slow: slow[i], rsi: strength[i], macd: macd[i], signal: signal[i],
   }]));
 }

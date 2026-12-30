@@ -553,3 +553,5 @@ html:has(.viewer.expanded) { overflow: hidden; }
 .chart .ma-slow { stroke:#d99111; }
 #bar h1 { overflow-wrap:anywhere; }
 .csv-example { font-size:.77rem; white-space:pre-wrap; overflow-wrap:anywhere; color:var(--soft); }
+.chart .band-edge { stroke: #9874df; stroke-width: 1.25; stroke-dasharray: 4 2; fill: none; }
+.chart > .chart-caption { grid-column: 1 / -1; }

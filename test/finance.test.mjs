@@ -97,6 +97,9 @@ test('chart averages and oscillators use complete history and honest warmup peri
   const {indicators} = await import('../js/chart-tools.js');
   const line = indicators(Array.from({length: 100}, (_, t) => [t, t + 1]));
   assert.equal(line.get(18).fast, null);
+  assert.equal(line.get(18).upper, null);
+  assert.equal(line.get(19).upper, 10.5 + 2 * Math.sqrt(33.25));
+  assert.equal(line.get(20).lower, 11.5 - 2 * Math.sqrt(33.25));
   assert.equal(line.get(19).fast, 10.5);
   assert.equal(line.get(49).slow, 25.5);
   assert.equal(line.get(13).rsi, null);

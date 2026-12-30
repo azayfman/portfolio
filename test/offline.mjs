@@ -251,6 +251,12 @@ async function checkScreener() {
   assert.equal(await sheet.locator('.beside').count(), 0);
   assert.equal(await sheet.locator('.timeline .story').count(), 2);
   assert.match(await sheet.locator('.timeline').innerText(), /Earliest rumor/);
+  await click('Bollinger Bands (20, 2)');
+  await click('Logarithmic price scale');
+  assert.equal(await sheet.locator('.band-edge').count(), 2);
+  assert.doesNotMatch(await sheet.locator('.plot svg').first().innerHTML(), /NaN|Infinity/);
+  await click('Logarithmic price scale');
+  await click('Bollinger Bands (20, 2)');
   await click('Candles');
   assert.match(await sheet.locator('.readout').innerText(), /H \$112.00/);
   await click('Zoom in');

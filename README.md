@@ -15,7 +15,7 @@ date,symbol,asset,action,quantity,price,fee
 ```
 
 - **Watchlist → Price alerts** sets percentage-based price targets and shows recent hits. Alerts are checked while open. Recorded daily extremes can establish some crossings but cannot reconstruct the exact time.
-- **Charts** support expanded view, a percentage axis, buy and sale markers, and on individual securities, moving averages, RSI and MACD. Each period uses one available sample. Zooming into sparse historical data does not create new observations.
+- **Charts** support expanded view, a percentage axis, buy and sale markers, and on individual securities, moving averages, Bollinger Bands (20 closes, two population standard deviations), logarithmic scaling, RSI and MACD. Each period uses one available sample. Zooming into sparse historical data does not create new observations.
 - **Screener** supports saved screens, comparison and additional liquidity, event and risk filters. Follow a rumor to review possible updates under News. A shared company and topic can still connect unrelated stories. Outlet counts do not establish independent confirmation. Headline tone does not predict a trade outcome.
 - **Outlook** uses completed aligned dates. The shipped model has not been retrained with the revised selection rules. The app withholds the annual fund estimate because its intended 80% range covered only about 34% of outcomes in the weakest test year.
 

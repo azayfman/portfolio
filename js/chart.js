@@ -25,9 +25,10 @@ export function inRange(points, range) {
   return list;
 }
 
-function plot(points, w, h, pad, more = []) {
-  const values = [...points.map(p => p[1]), ...more], low = Math.min(...values), high = Math.max(...values), t0 = points[0][0], span = points.at(-1)[0] - t0 || 1;
-  const x = p => (p[0] - t0) / span * w, y = p => high === low ? h / 2 : pad + (high - p[1]) / (high - low) * (h - 2 * pad);
+function plot(points, w, h, pad, more = [], log = false) {
+  const transform = log ? Math.log : v => v;
+  const values = [...points.map(p => p[1]), ...more].map(transform), low = Math.min(...values), high = Math.max(...values), t0 = points[0][0], span = points.at(-1)[0] - t0 || 1;
+  const x = p => (p[0] - t0) / span * w, y = p => high === low ? h / 2 : pad + (high - transform(p[1])) / (high - low) * (h - 2 * pad);
   return {x, y, line: list => list.map((p, i) => `${i ? 'L' : 'M'}${x(p).toFixed(2)} ${y(p).toFixed(2)}`).join('')};
 }
 
@@ -119,6 +120,8 @@ export function lineChart(points, options) {
   if (!options.cumulative && !options.invested) choice('relative', '% axis', 'Percentage axis');
   if (!portfolio) {
     choice('averages', 'MA', 'Moving averages (20 and 50)');
+    choice('bands', 'Bands', 'Bollinger Bands (20, 2)');
+    choice('log', 'Log', 'Logarithmic price scale');
     choice('rsi', 'RSI', 'RSI (14)');
     choice('macd', 'MACD', 'MACD (12, 26, 9)');
   }
@@ -193,9 +196,10 @@ export function lineChart(points, options) {
       complete.length < shown.length ? 'Missing ranges omitted.' : ''].filter(Boolean).join(' ')
       : type === 'changes' ? 'Change between displayed values. Zoom in for detail.' : '';
     const notes = [hint];
-    const technical = type === 'line' && !portfolio && (state.averages || state.rsi || state.macd);
+    const technical = type === 'line' && !portfolio && (state.averages || state.bands || state.rsi || state.macd);
     if (technical) {
       if (state.averages || state.macd) notes.push('Blue shows MA20 or MACD. Amber shows MA50 or signal.');
+      if (state.bands) notes.push('Purple bands show two standard deviations above and below the 20-period average.');
       studies ??= indicators(history);
       notes.push('Periods use available closes before zooming. Older history may use weekly or monthly samples.');
     }
@@ -359,14 +363,21 @@ function drawPlot(points, options) {
   const {study, state} = options;
   const data = key => points.map(([t]) => [t, study.get(t)?.[key]]).filter(p => Number.isFinite(p[1]));
   const averages = study && state.averages ? [data('fast'), data('slow')] : [];
-  const {x, y, line} = plot(points, W, H, PAD, [...(beside ?? []).map(p => p[1]), ...(flat ? [flat.value] : []),
-    ...averages.flat().map(p => p[1])]);
+  const bands = study && state.bands ? [data('upper'), data('lower')] : [];
+  if (bands.length && !state.averages) averages.push(data('fast'));
+  const overlays = [...(beside ?? []).map(p => p[1]), ...(flat ? [flat.value] : []),
+    ...averages.flat().map(p => p[1]), ...bands.flat().map(p => p[1])];
+  const logarithmic = state.log && [...values, ...overlays].every(v => v > 0);
+  const {x, y, line} = plot(points, W, H, PAD, overlays, logarithmic);
   const name = (ms, long) => hours ? clock(ms) : day(ms, long), long = last[0] - first[0] > 330 * DAY;
   const picture = svg('svg', {viewBox: `0 0 ${W} ${H}`, preserveAspectRatio: 'none', 'aria-hidden': 'true'});
   root.dataset.move = tone(last[1] - first[1]);
   const path = line(points);
   shade(picture, path, W, H);
   if (flat) picture.append(svg('path', {class: 'level', d: `M0 ${y([0, flat.value]).toFixed(2)}H${W}`}));
+  for (const values of bands) {
+    if (values.length > 1) picture.append(svg('path', {class:'band-edge', d:line(values)}));
+  }
   averages.forEach((values, i) => {
     if (values.length > 1) picture.append(svg('path', {class: i ? 'ma-slow' : 'ma-fast', d: line(values)}));
   });
@@ -385,6 +396,7 @@ function drawPlot(points, options) {
   if (Math.abs(y(high) - y(low)) < 40) scale.lastChild.hidden = scale.children.length > 1; // two labels would overlap
   ends.append(html('span', '', name(first[0], long)), html('span', '', name(last[0], long)));
   root.append(read, area, scale, ends);
+  if (state.log) root.append(html('p', 'chart-caption', logarithmic ? 'Log scale · Equal distances show equal percentage moves.' : 'Linear scale · Log requires positive prices and overlays.'));
 
   const extra = html('div', 'chart-caption');
   extra.style.gridColumn = '1 / -1';
@@ -422,6 +434,7 @@ function drawPlot(points, options) {
       const number = v => Number.isFinite(v) ? v.toFixed(2) : '–';
       const notes = [];
       if (state.averages) notes.push('MA20 ' + number(row?.fast) + ' · MA50 ' + number(row?.slow));
+      if (state.bands) notes.push('Bands ' + number(row?.lower) + ' · ' + number(row?.fast) + ' · ' + number(row?.upper));
       if (state.rsi) notes.push('RSI14 ' + number(row?.rsi) + ' · guides 30 and 70');
       if (state.macd) notes.push('MACD ' + number(row?.macd) + ' · Signal ' + number(row?.signal));
       extra.textContent = notes.join(' / ') + (notes.some(n => n.includes('–')) ? ' · More history needed' : '');
