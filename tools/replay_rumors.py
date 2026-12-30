@@ -125,6 +125,17 @@ def summary(rows):
     for r in done:
         dates[r['entry']].append(r['move']-r['spy'])
     result['dayExcess'] = mean(statistics.mean(v) for v in dates.values())
+    # Compare both rules on exactly the same entries. No-response trades
+    # belong in both legs, even when the resulting difference is zero.
+    comparable = [r for r in done if 'fixed' in r]
+    result['comparable'] = len(comparable)
+    if comparable:
+        result['strategy'] = mean(r['move'] for r in comparable)
+        result['hold'] = mean(r['fixed'] for r in comparable)
+    result['netHits'] = {}
+    for bps in [0,5,10,25,50,100]:
+        factor = (10000-bps)/(10000+bps)
+        result['netHits'][str(bps)] = sum((1+r['move'])*factor > 1+r['spy'] for r in done)
     if paired:
         result['response'] = mean(r['move'] for r in paired)
         result['fixed'] = mean(r['fixed'] for r in paired)

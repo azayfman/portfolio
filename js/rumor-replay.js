@@ -4,15 +4,25 @@ export default {
     "best": 0.462127,
     "better": 12,
     "candidates": 1933,
+    "comparable": 1414,
     "dates": 368,
     "dayExcess": -0.00061,
     "fixed": 0.007637,
     "hits": 700,
+    "hold": 0.0016754,
     "issuers": 545,
     "matched": 38,
     "mean": 0.00189,
     "median": 0.0017457,
     "n": 1414,
+    "netHits": {
+      "0": 700,
+      "10": 673,
+      "100": 419,
+      "25": 635,
+      "5": 685,
+      "50": 556
+    },
     "positive": 731,
     "reasons": {
       "announcement": 32,
@@ -30,6 +40,7 @@ export default {
       "thin": 77
     },
     "spy": 0.0026442,
+    "strategy": 0.00189,
     "stress": 0.00189,
     "worst": -0.4456951
   },
@@ -38,15 +49,25 @@ export default {
     "best": 0.462127,
     "better": 5,
     "candidates": 1034,
+    "comparable": 829,
     "dates": 251,
     "dayExcess": -0.0024096,
     "fixed": 0.015751,
     "hits": 386,
+    "hold": 0.0024344,
     "issuers": 425,
     "matched": 11,
     "mean": 0.0027668,
     "median": 0.0012725,
     "n": 829,
+    "netHits": {
+      "0": 386,
+      "10": 371,
+      "100": 217,
+      "25": 347,
+      "5": 378,
+      "50": 304
+    },
     "positive": 425,
     "reasons": {
       "announcement": 11,
@@ -61,6 +82,7 @@ export default {
       "thin": 45
     },
     "spy": 0.0045962,
+    "strategy": 0.0027668,
     "stress": 0.0027668,
     "worst": -0.2940909
   },
@@ -70,15 +92,25 @@ export default {
     "best": 0.3276209,
     "better": 7,
     "candidates": 899,
+    "comparable": 585,
     "dates": 117,
     "dayExcess": 0.0032507,
     "fixed": 0.0043314,
     "hits": 314,
+    "hold": 0.0005998,
     "issuers": 241,
     "matched": 27,
     "mean": 0.0006475,
     "median": 0.0032255,
     "n": 585,
+    "netHits": {
+      "0": 314,
+      "10": 302,
+      "100": 202,
+      "25": 288,
+      "5": 307,
+      "50": 252
+    },
     "positive": 306,
     "reasons": {
       "announcement": 21,
@@ -95,6 +127,7 @@ export default {
       "thin": 32
     },
     "spy": -0.000122,
+    "strategy": 0.0006475,
     "stress": 0.0006475,
     "worst": -0.4456951
   },

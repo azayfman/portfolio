@@ -53,3 +53,15 @@ class ReplayTests(unittest.TestCase):
             else:
                 self.assertEqual(row['reason'],'denial')
                 self.assertGreater(row['exit'],row['entry'])
+
+    def test_exit_comparison_includes_timeouts_and_costs_reduce_hits(self):
+        response=(self.days[27],'ABC','Deal · Alpha','announcement')
+        row=paper_trades([self.first,response],self.days,self.prices)[0]
+        stats=summary([dict(row,move=.001,spy=0,fixed=.03),
+                       dict(row,move=.02,spy=0,fixed=.02,reason='timeout')])
+        self.assertEqual(stats['comparable'],2)
+        self.assertEqual(stats['strategy'],.0105)
+        self.assertEqual(stats['hold'],.025)
+        self.assertEqual(stats['matched'],1)
+        self.assertEqual(stats['netHits']['0'],2)
+        self.assertEqual(stats['netHits']['10'],1)
