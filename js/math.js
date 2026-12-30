@@ -7,14 +7,28 @@ export const isHeld = i => i.shares > 0;
 
 // The stock session starts with the prior close. Count purchases from their
 // execution prices and include sales, even when a position was fully closed.
-// Crypto quotes are rolling 24-hour changes and trades only carry a date.
+// Keep the public rolling quote intact. For account performance we need
+// a calendar boundary so transactions can be included on their actual day.
+export function portfolioQuotes(items, quotes, history) {
+  const result = {...quotes};
+  for (const {id,type} of items) {
+    const q = quotes[id];
+    if (type !== 'crypto' || !Number.isFinite(q?.at)) continue;
+    const day = dayOf(type,q.at), h = history[id];
+    // Yesterday's candle fetched while still forming is not a close.
+    const prior = h?.fetchedAt >= day && h.points.findLast(row => row[0] === day - DAY);
+    result[id] = {...q, prev: prior?.[1] ?? null, utc: true};
+  }
+  return result;
+}
+
 function session(item, quote, value) {
   const shares = item.shares || 0;
   const missing = {day: null, dayBase: 0};
-  if (item.type !== 'stock' || !item.trades?.length || !Number.isFinite(quote.at)) {
+  if ((item.type !== 'stock' && !quote.utc) || !item.trades?.length || !Number.isFinite(quote.at)) {
     return quote.prev ? {day: shares * (quote.price - quote.prev), dayBase: shares * quote.prev} : missing;
   }
-  const date = marketDay(quote.at);
+  const date = dayOf(item.type,quote.at);
   let opening = shares, bought = 0, sold = 0;
   for (let i = item.trades.length - 1; i >= 0; i--) {
     const t = item.trades[i];
@@ -45,6 +59,8 @@ export function totals(items, quotes, cash = 0) {
   const t = {value: 0, day: 0, dayBase: 0, gain: 0, paid: 0, held: 0, sales: 0, missingSales: 0, noChange: 0, unpriced: 0, uncosted: 0, crypto: false, cash: cash || 0, realized: 0, dividends: 0};
   const dated = items.filter(i => i.type === 'stock' && (isHeld(i) || i.sum?.sales) && Number.isFinite(quotes[i.id]?.at));
   const latest = dated.length ? marketDay(Math.max(...dated.map(i => quotes[i.id].at))) : null;
+  const coins = items.filter(i => i.type === 'crypto' && (isHeld(i) || i.sum?.sales) && quotes[i.id]?.utc);
+  const lastCoinDay = coins.length ? dayOf('crypto', Math.max(...coins.map(i => quotes[i.id].at))) : null;
   for (const item of items) {
     const {sum} = item;
     t.realized += sum?.realized ?? 0;
@@ -52,12 +68,13 @@ export function totals(items, quotes, cash = 0) {
     t.missingSales += sum?.missingSales ?? 0;
     t.dividends += sum?.dividends ?? 0;
     const held = isHeld(item), quote = quotes[item.id];
-    if (!held && !(item.type === 'stock' && latest !== null && item.trades?.some(x => x.d >= latest && x.k === 'sell'))) continue;
+    const sessionDay = item.type === 'crypto' ? lastCoinDay : latest;
+    if (!held && !(sessionDay !== null && item.trades?.some(x => x.d >= sessionDay && x.k === 'sell'))) continue;
     if (held) t.held++;
     if (item.type === 'crypto') t.crypto = true;
     const p = position(item, quote);
     if (!p) { if (held) t.unpriced++; else t.noChange++; continue; }
-    const stale = item.type === 'stock' && latest !== null && (!Number.isFinite(quote.at) || marketDay(quote.at) !== latest);
+    const stale = sessionDay !== null && (!Number.isFinite(quote.at) || dayOf(item.type, quote.at) !== sessionDay);
     if (!stale && p.day !== null) { t.day += p.day; t.dayBase += p.dayBase; } else t.noChange++;
     if (!held) continue;
     t.value += p.value;

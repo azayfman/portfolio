@@ -7,7 +7,7 @@ import {openActivity} from './activity.js';
 import {looksSplit, sameMoney, spending} from './trades.js';
 import MODEL from './outlook-model.js';
 import {isBondFund} from './outlook.js';
-import {change, dayOf, dayReturn, tradeSeries, gainText, holdingsSeries, isHeld, maskedPercent, money, moved, percent, position, price, rough, allocationMap, slices, sortHeld, tone, totals, when} from './math.js';
+import {change, dayOf, dayReturn, tradeSeries, gainText, holdingsSeries, isHeld, maskedPercent, money, moved, percent, portfolioQuotes, position, price, rough, allocationMap, slices, sortHeld, tone, totals, when} from './math.js';
 
 export function removeSymbol(item) {
   if (item.trades.length && !confirm(`Remove ${item.symbol} and all its activity from your portfolio and watchlist? To keep your history, record a sale instead.`)) return null;
@@ -33,7 +33,7 @@ export function rowNote(item, quote) {
 
 // held is null on the watchlist, or {total, show} where show picks the change to print: today's or the gain so far.
 export function row(item, held = null) {
-  const quote = store.quotes[item.id], p = held && position(item, quote), note = rowNote(item, quote), move = moved(quote);
+  const quote = store.quotes[item.id], p = held && position(item, held.quotes?.[item.id] ?? quote), note = rowNote(item, quote), move = moved(quote);
   const {hidden} = store.state;
   const share = hidden !== 'all' && p && held.total ? `${Math.round(p.value / held.total * 100)}% of total` : null;
   const under = held ? [hidden === 'all' || (hidden && store.state.hideUnits) ? null : count(item.shares, item), share].filter(Boolean).join(', ') || store.nameOf(item)
@@ -165,14 +165,15 @@ export function portfolioView() {
       el('p', {}, 'Add something you own, with how much of it you have, to see its value here.'),
       button('Add a holding', () => app.openAdd(), 'primary'), button('Add cash', () => app.openCash(), 'quiet'))];
   }
-  const t = totals(store.state.items, store.quotes, cash), priced = t.held - t.unpriced, notes = [];
+  const quotes = portfolioQuotes(active, store.quotes, store.history);
+  const t = totals(store.state.items, quotes, cash), priced = t.held - t.unpriced, notes = [];
   const hasCost = priced > t.uncosted;
   const pendingSplits = items.filter(i => i.type === 'stock' && looksSplit(store.quotes[i.id], store.history[i.id]?.points)).map(i => i.symbol);
   const missing = items.filter(i => !store.quotes[i.id]).map(i => i.symbol);
   const unpriced = hidden === 'all' ? 'unpriced holdings' : missing.length > 3 ? `${missing.length} holdings` : listed(missing);
   if (hasCost && t.uncosted) notes.push('Unrealized gain only includes holdings with a cost.');
   if (t.missingSales) notes.push('Enter missing trade prices or check sale quantities to see realized gain.');
-  if (t.crypto && items.some(i => i.type === 'stock')) notes.push('Daily change uses 24 hours for crypto and the previous close for stocks.');
+  if (t.crypto) notes.push('Crypto gains use dated trades since midnight UTC. Watchlist quotes show rolling 24-hour moves.');
   if (t.noChange) notes.push('Daily change excludes stale sessions and trades or holdings without enough price information.');
   if (t.dividends && active.some(i => i.sum.dividends && !i.trades.some(t => t.k === 'dividend' && !t.matchDate))) {
     notes.push('Dividend estimates use available ex-dividend dates, before tax. Historical coverage may be incomplete.');
@@ -181,7 +182,7 @@ export function portfolioView() {
   const worth = holdingsSeries(items.filter(i => store.quotes[i.id]), store.history, store.quotes), sp = market('stock') ?? store.history[MARKET.stock.id]?.points;
   if (chartMode === 'mix' && worth?.flat.length) notes.push(`${listed(worth.flat)} ${worth.flat.length === 1 ? 'has' : 'have'} a shorter price history, so the chart holds the first known price before that.`);
   const ways = items.length > 1 ? chips('Holdings show', [['value', 'By size'], ['today', 'Past day'], ['gain', 'Gain so far']], holdSort, v => { store.set({holdSort: v}); app.render(); }) : null;
-  const list = sortHeld(items, store.quotes, holdSort);
+  const list = sortHeld(items, quotes, holdSort);
   app.order = list.map(i => i.id);
   // The fair test: the same money on the same days in the index.
   const aligned = sp?.length && items.every(i => {
@@ -189,7 +190,7 @@ export function portfolioView() {
     return quote && dayOf(i.type, quote.at) === sp.at(-1)[0];
   });
   const same = aligned && !pendingSplits.length && t.paid && t.totalGain !== null ? sameMoney(active.map(i => i.trades), sp) : null, gained = t.gain + t.realized;
-  const score = holdSort === 'gain' ? i => { const p = position(i, store.quotes[i.id]); return p?.paid ? p.gain / p.paid : null; } : i => dayReturn(position(i, store.quotes[i.id]));
+  const score = holdSort === 'gain' ? i => { const p = position(i, quotes[i.id]); return p?.paid ? p.gain / p.paid : null; } : i => dayReturn(position(i, quotes[i.id]));
   const scored = items.map(i => [i, score(i)]).filter(x => x[1] !== null).sort((a, b) => b[1] - a[1]), best = scored[0], worst = scored.at(-1);
   const one = (name, x) => el('div', {}, el('dt', {}, name), el('dd', {}, `${x[0].symbol} `, el('span', {class: tone(x[1])}, percent(x[1], 1)))), span = holdSort === 'gain' ? 'so far' : 'in the past day';
   const spent = purchaseFacts(active.filter(i => i.type === 'stock'), true);
@@ -200,7 +201,7 @@ export function portfolioView() {
       el('div', {class: 'line'}, el('p', {class: 'label'}, pendingSplits.length ? 'Provisional value' : t.unpriced ? 'Partial value' : 'Total value'),
         privacyButton(hidden)),
       el('p', {class: 'sum', id: 'sum'}, !items.length || priced || cash ? roll('sum', t.value, v => own(money(v))) : '\u2013'),
-      t.dayBase || t.day ? el('p', {}, el('b', {class: tone(t.day)}, gainText(t.day, t.dayBase, hidden)), el('span', {class: 'label'}, t.crypto && !items.some(i => i.type === 'stock') ? ' past 24 hours' : ' past day', cash ? ' · invested only' : '')) : null),
+      t.dayBase || t.day ? el('p', {}, el('b', {class: tone(t.day)}, gainText(t.day, t.dayBase, hidden)), el('span', {class: 'label'}, t.crypto && !active.some(i => i.type === 'stock') ? ' since midnight UTC' : ' past day', cash ? ' · invested only' : '')) : null),
     pendingSplits.length ? el('p', {class: 'notice'}, `Possible split for ${listed(pendingSplits)}. Values and returns may be wrong until the daily update confirms the new share count.`) : null,
     t.unpriced ? el('p', {class: 'notice'}, `Totals and weights exclude ${unpriced} until prices are available.`) : null,
     keyNotice(items),
@@ -214,7 +215,7 @@ export function portfolioView() {
         t.dividends ? el('div', {}, el('dt', {}, 'Dividends'), el('dd', {}, own(money(t.dividends)))) : null,
         t.totalGain !== null && (t.sales || t.dividends) ? stat('Total gain incl. dividends', t.totalGain) : null),
       t.dayBase ? el('details', {id: 'daily-calculation'}, el('summary', {}, 'How daily change works'),
-        el('p', {class: 'fine'}, 'Stock gains include sales and fees for the latest quoted session. The percentage uses the previous value plus new purchases, excluding cash and dividends. Undated balances count as held overnight. Crypto uses the price change over 24 hours on current units.')) : null,
+        el('p', {class: 'fine'}, 'Stock gains include sales and fees for the latest quoted session. The percentage uses the previous value plus new purchases, excluding cash and dividends. Undated balances count as held overnight. Crypto uses the last completed UTC close plus dated purchases and net sales.')) : null,
       !hasCost && t.uncosted ? el('p', {class: 'fine'}, 'Add purchase costs to see unrealized gain.') : null,
       !items.length ? el('p', {class: 'fine'}, 'No open positions. Update cash separately to include sale proceeds.') : null) : null,
     notes.length ? el('p', {class: 'fine'}, notes.join(' ')) : null,
@@ -227,7 +228,7 @@ export function portfolioView() {
         : !aligned ? 'SPY comparison paused until valuation dates match.'
           : 'SPY comparison needs complete trade and market prices, confirmed splits and enough proceeds to cover each sale.') : null,
     el('div', {class: 'stack positions'}, el('h2', {}, 'Holdings'), ways,
-      el('ul', {class: 'list'}, list.map(i => row(i, {total: t.value, show: holdSort})),
+      el('ul', {class: 'list'}, list.map(i => row(i, {total: t.value, show: holdSort, quotes})),
         el('li', {}, el('button', {type: 'button', class: 'row', onclick: () => app.openCash()}, el('span', {class: 'who'}, el('b', {}, cash ? 'Cash' : 'Add cash')), el('span', {class: 'figures'}, el('b', {}, cash ? own(money(cash)) : '')))))),
     active.some(i => !isHeld(i)) ? el('details', {id: 'closed-positions'}, el('summary', {}, 'Closed positions & other activity'),
       el('ul', {class: 'list'}, active.filter(i => !isHeld(i)).map(i => el('li', {}, button([

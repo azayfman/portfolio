@@ -191,3 +191,19 @@ test('retirement budgets include inflation in deferral and withdrawals and stop 
   assert.equal(x.realEnd,0);
   assert.equal(retirement(0,0,0,1.5,100,0,0),null);
 });
+
+import {portfolioQuotes} from '../js/math.js';
+test('UTC crypto gains count new fills, exits and fees without changing the rolling watchlist quote', () => {
+  const a = {...stock(buy(3,2,200,1)), type:'crypto', id:'crypto:A'};
+  const b = {...stock(buy(1,2,70),sell(3,2,140,2)), type:'crypto', id:'crypto:B'};
+  const c = {...stock(buy(1,1,70)), type:'crypto', id:'crypto:C'};
+  const items = [a,b,c], quotes = Object.fromEntries(items.map(i => [i.id,quote]));
+  const days = {points:[[day(2),120],[day(3),210]],fetchedAt:day(3)+5000};
+  const daily = portfolioQuotes(items,quotes,{[b.id]:days,[c.id]:{...days,fetchedAt:day(2)+100}});
+  assert.equal(quotes[b.id].prev,110);
+  assert.equal(position(a,daily[a.id]).day,19);
+  assert.equal(position(b,daily[b.id]).day,38);
+  assert.equal(position(c,daily[c.id]).day,null);
+  const result = totals(items,daily);
+  assert.deepEqual([result.day,result.dayBase,result.noChange],[57,641,1]);
+});

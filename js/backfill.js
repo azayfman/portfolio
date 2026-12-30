@@ -9,7 +9,7 @@ const LOOK_EVERY = 3 * 3_600_000, INDEX_EVERY = 7 * 86_400_000, AT_ONCE = 6;
 export function createBackfill({store, getHistory, daily, onChange, now = Date.now}) {
   const skip = new Map(); // retry missing history later, even if the app stays open
   const attempted = new Map();
-  const today = ms => new Date(ms).toDateString();
+  const today = (ms, type) => type === 'crypto' ? Math.floor(ms / 86_400_000) : new Date(ms).toDateString();
   const fill = {problem: null, unreachable: false, run, stop, reset};
   let going = null, asked = []; // times of recent Twelve Data requests
   let looked = 0;
@@ -66,7 +66,7 @@ export function createBackfill({store, getHistory, daily, onChange, now = Date.n
     await dailyFiles(mine, force);
     if (going !== mine) return;
     const due = wanted().filter(i => (force || !(skip.get(i.id) > now())) &&
-      today(store.history[i.id]?.fetchedAt ?? 0) !== today(now()))
+      today(store.history[i.id]?.fetchedAt ?? 0, i.type) !== today(now(), i.type))
       .sort((a, b) => (attempted.get(a.id) ?? 0) - (attempted.get(b.id) ?? 0));
     const coins = due.filter(i => i.type === 'crypto');
     asked = asked.filter(t => now() - t < 60_000);
