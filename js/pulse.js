@@ -51,5 +51,5 @@ export function pulse(tab) {
   const reports = tab !== 'news' && rumors?.length ? el('section', {class: 'news part'},
     el('div', {class: 'line'}, el('h2', {}, 'Rumor watch'), button('View all', () => { store.set({newsKind: 'rumors'}); app.go('news'); }, 'quiet')),
     el('ul', {}, rumors.map(n => story(n)))) : null;
-  return [spy && benchmark(spy), movers(), reports].filter(Boolean);
+  return [!store.state.hideSpy && spy && benchmark(spy), !store.state.hideMovers && movers(), !store.state.hideRumors && reports].filter(Boolean);
 }

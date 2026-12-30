@@ -577,3 +577,7 @@ html:has(.viewer.expanded) { overflow: hidden; }
 #privacy-cover { width:100%;height:100%;max-width:none;max-height:none;margin:0;border:0;background:var(--ground);color:var(--ink); }
 #privacy-cover[open] { display:grid;place-items:center; }
 #privacy-cover::backdrop { background:var(--ground); }
+.sector-map { grid-template-columns:repeat(auto-fit,minmax(126px,1fr));gap:8px; }
+.sector-map .heat-cell { padding:12px 6px;min-height:102px;line-height:1.2;gap:6px; }
+.sector-map strong { font-size:1.15rem; }
+.sector-map small { color:var(--ink); }

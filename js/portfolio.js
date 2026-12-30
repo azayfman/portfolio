@@ -180,6 +180,8 @@ export function portfolioView() {
   const score = holdSort === 'gain' ? i => { const p = position(i, store.quotes[i.id]); return p?.paid ? p.gain / p.paid : null; } : i => dayReturn(position(i, store.quotes[i.id]));
   const scored = items.map(i => [i, score(i)]).filter(x => x[1] !== null).sort((a, b) => b[1] - a[1]), best = scored[0], worst = scored.at(-1);
   const one = (name, x) => el('div', {}, el('dt', {}, name), el('dd', {}, `${x[0].symbol} `, el('span', {class: tone(x[1])}, percent(x[1], 1)))), span = holdSort === 'gain' ? 'so far' : 'in the past day';
+  const spent = purchaseFacts(active.filter(i => i.type === 'stock'), true);
+  const chart = portfolioChart(items, active, worth, sp, t.totalGain !== null);
   const stat = (label, value, base) => el('div', {}, el('dt', {}, label), el('dd', {class: tone(value)}, gainText(value, base, hidden)));
   return [
     el('section', {class: 'hero'},
@@ -190,8 +192,7 @@ export function portfolioView() {
     pendingSplits.length ? el('p', {class: 'notice'}, `Possible split for ${listed(pendingSplits)}. Values and returns may be wrong until the daily update confirms the new share count.`) : null,
     t.unpriced ? el('p', {class: 'notice'}, `Totals and weights exclude ${unpriced} until prices are available.`) : null,
     keyNotice(items),
-    purchaseFacts(active.filter(i => i.type === 'stock'), true),
-    portfolioChart(items, active, worth, sp, t.totalGain !== null),
+    ...(store.state.chartFirst ? [chart,spent] : [spent,chart]),
     active.length ? el('section', {class: 'card returns'},
       el('div', {class: 'line'}, el('h2', {}, 'Gains & income'), button('Activity', openActivity, 'quiet')),
       el('dl', {class: 'facts'},
@@ -221,5 +222,5 @@ export function portfolioView() {
         el('b', {}, i.symbol), el('span', {}, i.sum.missingSales ? 'Incomplete' : own(change(i.sum.realized + i.sum.dividends))),
       ], () => app.openItem(i.id), 'row')))), el('p', {class: 'fine'}, 'Realized gains plus recorded or estimated dividends.')) : null,
     hidden !== 'all' && scored.length > 1 ? el('dl', {class: 'pair'}, one(`Best ${span}`, best), one(`Worst ${span}`, worst)) : null,
-    hidden === 'all' ? null : breakdown(items), backupNudge()];
+    hidden === 'all' || store.state.hideBreakdown ? null : breakdown(items), backupNudge()];
 }

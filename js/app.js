@@ -20,7 +20,8 @@ wide.addEventListener('change', () => app.render());
 const TITLES = {portfolio: 'Portfolio', watchlist: 'Watchlist', screener: 'Screener', outlook: 'Outlook', news: 'News', settings: 'Settings'};
 const VIEWS = {portfolio: portfolioView, watchlist: watchlistView, screener: screenerView, outlook: outlookView, news: newsView, settings: settingsView};
 const bar = $('tabs').firstElementChild, tabButton = name => bar.querySelector(`[data-tab=${name}]`), places = new Map(); // how far down each screen was
-let tab = readScanLink() ? 'screener' : TITLES[store.state.tab] ? store.state.tab : 'watchlist', drawn = null;
+const landing = store.state.landing || store.state.tab;
+let tab = readScanLink() ? 'screener' : Object.hasOwn(TITLES,landing) ? landing : 'watchlist', drawn = null;
 
 // ---- progress and updates ----
 let updating = null, updated = false; // how much of a new version has arrived, and whether one is waiting to be used

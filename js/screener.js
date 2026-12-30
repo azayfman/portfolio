@@ -5,14 +5,14 @@ import {dailyURL} from './daily.js';
 import {closeOf, lastClosed} from './market.js';
 import {getJSON} from './providers.js';
 import {idOf} from './store.js';
-import {DAY, matches, readScan} from './signals.js';
+import {sectorMoves, DAY, matches, readScan} from './signals.js';
 import {percent, price, rough, tone, when} from './math.js';
 import {lineChart, sparkline} from './chart.js';
 import {companyIndex, coverage, phase, wording} from './events.js';
 import {ago, bundle, headlines, outletOn, outletOf} from './news.js';
 import {eventBadge, timeline, followButton} from './stories.js';
 import {loadRanges} from './history.js';
-import {openSheet} from './sheet.js';
+import {closeSheet, openSheet} from './sheet.js';
 
 const url = dailyURL(location) + 's/_screen.json';
 let scan, loading = false, failed = false, cache, checkedCache = false, nextCheck = 0;
@@ -386,6 +386,30 @@ function row(data, list, index, watched) {
   ], () => openResult(data, list, index), 'scan-row'));
 }
 
+function marketMap(data) {
+  const box = el('div',{class:'stack'});
+  let period = 'day';
+  function draw(next) {
+    period = next;
+    const tiles = sectorMoves(data.stocks,period).map(({sector,move,count,up})=>{
+      const tile = button([el('b',{},sector),el('strong',{},pct(move)),el('small',{},up+' of '+count+' up')],()=>{
+        clear();
+        group.value = sector;
+        order.value = period;
+        resetPage();
+        closeSheet();
+      },'heat-cell '+tone(move));
+      tile.style.setProperty('--intensity',Math.min(30,5+Math.abs(move)*(period==='day'?800:200))+'%');
+      return tile;
+    });
+    box.replaceChildren(chips('Market map period',[['day','1 day'],['week','5 days'],['month','21 days']],period,draw),
+      el('p',{class:'fine'},'Equal-weight price moves across the full scan through '+dateName(data.at)+'. Choose a sector to replace your filters and see its stocks.'),
+      el('div',{class:'heat-grid sector-map'},tiles));
+  }
+  draw(period);
+  openSheet('Sector heatmap',box);
+}
+
 function summary(data, scope) {
   const shortcut = (id, label, test) => button([
     el('b', {}, scope.filter(test).length.toLocaleString()), el('small', {}, label),
@@ -395,7 +419,8 @@ function summary(data, scope) {
     el('div', {class: 'scan-stats'},
       shortcut('breakout', 'Breakouts', r => r.checks.breakout),
       shortcut('unusual', 'High volume', r => r.volume >= 1.5),
-      shortcut('reversal', 'Rebounds', r => r.reversal)));
+      shortcut('reversal', 'Rebounds', r => r.reversal)),
+    button('Sector heatmap',()=>marketMap(data),'quiet wide'));
 }
 
 function missingSymbols(text, stocks) {

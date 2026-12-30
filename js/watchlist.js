@@ -251,7 +251,7 @@ export function watchlistView() {
   const found = items.filter(i => (!group || i.group === group) && (!q || i.symbol.toLowerCase().includes(q) || (store.nameOf(i) ?? '').toLowerCase().includes(q)));
   const list = sorted(found, store.quotes, sort), shown = [...list.filter(i => i.pinned), ...list.filter(i => !i.pinned)];
   app.order = shown.map(i => i.id);
-  return [...reached(found), keyNotice(found), breadth(found),
+  return [...reached(found), keyNotice(found), store.state.hideBreadth ? null : breadth(found),
     el('div',{class:'line watch-tools'},button('Price alerts', alertSheet, 'quiet'),
       found.length && store.state.hidden !== 'all' ? button('Heatmap',()=>mapSheet(found),'quiet') : null,
       found.length ? button('Bulk edit',()=>bulkSheet(found),'quiet') : null),

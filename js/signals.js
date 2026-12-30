@@ -81,3 +81,17 @@ export function matches(stocks, {query = '', signal = '', sector = '', sort = 's
     return diff || b.score - a.score || b.turnover - a.turnover || a.symbol.localeCompare(b.symbol);
   });
 }
+
+export function sectorMoves(stocks, period) {
+  const groups = new Map();
+  for (const stock of stocks) {
+    const v = stock[period];
+    if (!Number.isFinite(v) || !stock.sector) continue;
+    const g = groups.get(stock.sector) ?? {sector:stock.sector, count:0, sum:0, up:0};
+    g.count++;
+    g.sum += v;
+    if (v>0) g.up++;
+    groups.set(g.sector,g);
+  }
+  return [...groups.values()].map(g=>({...g,move:g.sum/g.count})).sort((a,b)=>b.move-a.move || a.sector.localeCompare(b.sector));
+}

@@ -239,6 +239,12 @@ async function checkScreener() {
   await p.locator('.shortcut').first().click();
   assert.equal(await results.count(), 1);
   await click('Reset');
+  await click('Sector heatmap');
+  await click('5 days');
+  await p.locator('.sector-map button').filter({hasText:'Energy'}).click();
+  assert.equal(await p.getByLabel('Sector or watchlist').inputValue(),'Energy');
+  assert.equal(await p.getByLabel('Rank by').inputValue(),'week');
+  await click('Reset');
   await p.getByLabel('Sector or watchlist').selectOption('Energy');
   assert.match(await results.first().innerText(), /DEF/);
   await click('Reset');

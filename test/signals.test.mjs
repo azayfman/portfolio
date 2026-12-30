@@ -151,3 +151,12 @@ test('annual filters require reported, recent comparable results and preserve lo
   assert.deepEqual(matches([row,loss],{signal:'revenueGrowth'}),[row]);
   assert.deepEqual(matches([loss,row],{sort:'netMargin'}),[row,loss]);
 });
+
+import {sectorMoves} from '../js/signals.js';
+test('sector heatmap gives each stock equal weight and ignores missing returns',()=>{
+  const rows=sectorMoves([{sector:'Tech',day:.1},{sector:'Tech',day:-.05},{sector:'Tech'},{sector:'Energy',day:.03}],'day');
+  assert.equal(rows[0].sector,'Energy');
+  assert.equal(rows[1].move,.025);
+  assert.equal(rows[1].up,1);
+  assert.equal(rows[1].count,2);
+});

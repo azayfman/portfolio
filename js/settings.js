@@ -186,6 +186,7 @@ export function settingsView() {
     el('input', {type: 'checkbox', checked: store.state[key], onchange: e => {
       store.set({[key]: e.target.checked});
       applyTheme();
+      app.render();
     }}));
   const accountName = el('input', {'aria-label':'New portfolio name', maxlength:32, placeholder:'Portfolio name'});
   const accountMessage = el('p',{class:'fine',role:'status'});
@@ -203,6 +204,17 @@ export function settingsView() {
       setting('outlets', 'News sources', outletsOn(),
         el('p', {}, 'The sources known for their own reporting start switched on. With a Finnhub key, news about your own stocks is added too.'), outletPicker()),
       setting('starters', 'Starter list', missing ? `${missing} not on your list` : 'All on your list', starterList())),
+    group('Layout',
+      setting('dashboard','Dashboard','Customize',
+        el('label',{},'Open on launch',el('select',{onchange:e=>store.set({landing:e.target.value})},
+          [['','Last screen'],['portfolio','Portfolio'],['watchlist','Watchlist'],['screener','Screener'],['news','News'],['outlook','Outlook']].map(([value,label])=>el('option',{value,selected:value===store.state.landing},label)))),
+        preference('Show chart before purchase totals','chartFirst'),
+        preference('Hide portfolio breakdown','hideBreakdown'),
+        preference('Hide daily watchlist summary','hideBreadth'),
+        el('p',{class:'fine'},'Wide-screen sidebar'),
+        preference('Hide SPY chart','hideSpy'),
+        preference('Hide biggest moves','hideMovers'),
+        preference('Hide rumor watch','hideRumors'))),
     group('Look',
       el('div', {class: 'setting pad', id: 'set-look'}, themePicker(), preference('Compact lists', 'compact'), preference('Hide figures on launch', 'autoHide'),
         preference('Hide quantities in percentage view','hideUnits'),
