@@ -1,3 +1,4 @@
+import {validTransfer} from './currency.js';
 import {validOpening, linkedCash} from './cash.js';
 import {validLotReferences} from './lots.js';
 import {validCheck} from './events.js';
@@ -143,7 +144,7 @@ export function readBackup(text) {
       if (choices[k] && !choices[k].includes(value)) return null;
       if (k === 'screens' && !value.every(s => typeof s?.name === 'string' && ['stocks','rumors','all'].includes(s.mode) &&
         Array.isArray(s.values) && s.values.every(v => typeof v === 'string'))) return null;
-      if (k === 'flows' && !value.every(x => Number.isFinite(x?.amount) && Number.isFinite(x.d) && Math.abs(x.d) < 8.64e15)) return null;
+      if (k === 'flows' && !value.every(validTransfer)) return null;
       if (k === 'saved' && !value.every(story)) return null;
       if (k === 'outlets' && !Object.values(value).every(b => typeof b === 'boolean')) return null;
       settings[k] = value;
@@ -227,7 +228,7 @@ export function createStore(storage) {
   try { state = restore(raw); } catch {}
   const damaged = last !== null && (!state || raw.v > VERSION ||
     (state.cashLedger != null && (!validOpening(state.cashLedger,today()) || !Array.isArray(state.flows) ||
-      state.flows.some(f => !Number.isFinite(f?.amount) || !Number.isFinite(f.d)) ||
+      !state.flows.every(validTransfer) ||
       linkedCash(state,today()).cash !== state.cash)) || (state.items.length !== raw.items.length && raw.v >= 3) ||
     state.items.some(i => !validLotReferences(i.trades)) || raw.items.some((i, j) => i?.trades !== undefined && (!Array.isArray(i.trades) ||
       i.trades.length !== state.items[j]?.trades.length)));
@@ -241,7 +242,7 @@ export function createStore(storage) {
   }
   state ??= defaults();
   if (damaged) state = defaults();
-  state.flows = Array.isArray(state.flows) ? state.flows.filter(x => Number.isFinite(x?.amount) && Number.isFinite(x.d) && Math.abs(x.d) < 8.64e15) : [];
+  state.flows = Array.isArray(state.flows) ? state.flows.filter(validTransfer) : [];
   state.saved = Array.isArray(state.saved) ? state.saved.filter(story) : [];
   const valid = (key, test) => Object.fromEntries(Object.entries(read(key) ?? {}).filter(([,v]) => test(v)));
   const pairs = a => Array.isArray(a) && a.every((p,i) => Array.isArray(p) && p.length >= 2 &&

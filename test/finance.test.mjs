@@ -297,3 +297,16 @@ test('dated foreign prices, income and fees convert once and keep the original s
   assert.equal(exchange(buy(1,1,1),'JPY',0),null);
   assert.equal(exchange(buy(1,1,1),'XX',12),null);
 });
+
+import {transfer, validTransfer} from '../js/currency.js';
+test('foreign transfers carry statement rates, signed USD cents and cannot override the backup value', () => {
+  const t=transfer(day(1),111.1,-1,'CAD',.74);
+  assert.equal(t.amount,-82.21);
+  assert.equal(validTransfer(t),true);
+  assert.equal(transfer(day(1),.1,1,'JPY',.0067),null);
+  assert.equal(transfer(day(1),1,0),null);
+  const file={app:'portfolio',v:7,items:[],settings:{flows:[t]}};
+  assert.deepEqual(readBackup(JSON.stringify(file)).settings.flows,[t]);
+  t.fx.rate=1;
+  assert.equal(readBackup(JSON.stringify(file)),null);
+});

@@ -1,3 +1,4 @@
+import {currencies, transfer} from './currency.js';
 import {readStatement, statementComparison, statementHeader} from './statement.js';
 import {app, button, dateName, el, own, store} from './core.js';
 import {openSheet} from './sheet.js';
@@ -328,6 +329,21 @@ function ledger() {
   const {cash, flows, cashLedger} = store.state;
   const amount = field('Amount ($)', '',.01), date = el('input',{type:'date',required:true,max:new Date(today()).toISOString().slice(0,10)});
   date.value = date.max;
+  const rate = field('USD per unit', '',0,1e9);
+  const preview = note('');
+  function convert() {
+    const row = transfer(Date.parse(date.value),amount.lastChild.valueAsNumber,1,code.value,rate.lastChild.valueAsNumber);
+    preview.textContent = row?.fx ? 'Cash impact · '+money(row.amount) : '';
+  }
+  const code = el('select',{onchange:()=>{
+    rate.hidden = code.value==='USD';
+    rate.firstChild.textContent = 'USD per 1 '+code.value;
+    amount.firstChild.textContent = code.value==='USD' ? 'Amount ($)' : 'Amount ('+code.value+')';
+    rate.lastChild.value = '';
+    convert();
+  }},currencies.map(c=>el('option',{value:c},c)));
+  rate.hidden = true;
+  for (const f of [rate,amount,date]) f.addEventListener('input',convert);
   const error = el('p',{role:'alert',class:'error'});
   function adjust(delta, next) {
     const balance = Math.round(((cash || 0)+delta)*100)/100;
@@ -340,8 +356,9 @@ function ledger() {
       error.textContent = 'This date is before the opening cash balance. Change the starting date in Reconcile cash.';
       return;
     }
-    const delta = sign * Math.round(Number(amount.lastChild.value)*100)/100;
-    adjust(delta,[...flows,{amount:delta,d:Date.parse(date.value)}]);
+    const row=transfer(Date.parse(date.value),amount.lastChild.valueAsNumber,sign,code.value,rate.lastChild.valueAsNumber);
+    if (!row) { error.textContent='Enter a valid rate and amount worth at least one US cent.'; return; }
+    adjust(row.amount,[...flows,row]);
   };
   return section('Cash transfers',grid(fact('Cash',money(cash||0)),fact('Net transfers',change(flows.reduce((s,f)=>s+f.amount,0)))),
     cashLedger ? [note('Automatic cash is on from ' + dateName(cashLedger.start) + '. Dated trades, recorded dividends and transfers update cash. Earlier transfers are already part of the opening balance.'),
@@ -349,9 +366,9 @@ function ledger() {
         if (confirm('Keep current cash and stop adjusting it for trades and dividends?') &&
             store.set({cashLedger:null,changed:store.state.changed+1})) { app.render(); openInsights(); }
       }, 'quiet')] : note('Transfers update cash immediately. Manual cash edits, trades and dividends are separate. Only transfers entered here count toward net deposits.'),
-    amount,el('label',{},'Transfer date',date), error,
+    el('label',{},'Transfer currency',code),amount,rate,el('label',{},'Transfer date',date),preview,error,
     el('div',{class:'pair-buttons'},button('Deposit',()=>apply(1)),button('Withdraw',()=>apply(-1))),
-    [...flows].reverse().map(f=>el('div',{class:'line'},dateName(f.d),change(f.amount),button('Undo transfer',()=>{
+    [...flows].reverse().map(f=>el('div',{class:'line'},el('span',{},dateName(f.d),f.fx ? el('small',{},f.fx.value+' '+f.fx.code+' at '+f.fx.rate+' USD') : null),change(f.amount),button('Undo transfer',()=>{
       if (confirm('Reverse this cash transfer?')) adjust(-f.amount,flows.filter(x=>x!==f));
     },'quiet'))));
 }

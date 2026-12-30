@@ -33,3 +33,19 @@ export function originalFill(t) {
   const {value,fee} = t.fx;
   return t.k === 'dividend' ? {...t,n:value} : {...t,p:value,fee:fee || undefined};
 }
+
+export function transfer(d, value, sign, code = 'USD', rate = 1) {
+  if (!Number.isSafeInteger(d) || Math.abs(d)>=8.64e15 || d%86400000 || ![1,-1].includes(sign) ||
+      !Number.isFinite(value) || value<=0) return null;
+  const fx = code==='USD' ? null : {code,rate,value,fee:0};
+  if (fx && !valid(fx)) return null;
+  const cents = Math.round(value * (fx ? rate : 1) * 100);
+  if (cents<=0 || !Number.isSafeInteger(cents)) return null;
+  return {d,amount:sign*cents/100,...(fx && {fx})};
+}
+export function validTransfer(row) {
+  if (!Number.isFinite(row?.amount) || !Number.isFinite(row.d) || Math.abs(row.d) >= 8.64e15) return false;
+  const fx=row.fx;
+  if (fx===undefined) return true;
+  return valid(fx) && !fx.fee && transfer(row.d,fx.value,Math.sign(row.amount),fx.code,fx.rate)?.amount === row.amount;
+}
