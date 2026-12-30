@@ -12,7 +12,7 @@ import {sectorMoves, DAY, matches, readScan} from './signals.js';
 import {percent, price, rough, tone, when} from './math.js';
 import {lineChart, sparkline} from './chart.js';
 import {companyIndex, coverage, phase, wording} from './events.js';
-import {ago, headlines, outletOf, officialSource, reportingGroups} from './news.js';
+import {lateBulletin, ago, headlines, outletOf, officialSource, reportingGroups} from './news.js';
 import {eventBadge, timeline, followButton} from './stories.js';
 import {loadRanges} from './history.js';
 import {closeSheet, openSheet} from './sheet.js';
@@ -334,7 +334,7 @@ function about(r) {
   return el('span', {class: 'scan-news'},
     el('span', {class: 'byline'}, eventBadge(phase(n.t)), n.s, ' · ', ago(n.at), count > 1 ? ` · ${count} outlets` : null),
     el('span', {class: 'headline'}, n.t),
-    context ? el('span',{class:'byline'},context.open ? context.fresh ? 'New · No update' : 'No update' : context.status==='caution' ? 'Check for a denial' : 'Follow-up found',
+    context ? el('span',{class:'byline'},context.open ? context.fresh ? 'New · No update found here' : 'No update found here' : context.status==='caution' ? 'Check for a denial' : 'Follow-up found',
       context.named?'':' · Tag only', ' · ',context.groups>1 ? context.groups+' reporting groups' : 'One reporting group',
       context.awaitingClose ? ' · No later close' : context.unusual ? ' · High volume' : '') : null,
     later ? el('span', {class: 'follow-up'}, eventBadge(phase(update.t)), 'Possible follow-up · ', update.t) : null);
@@ -342,8 +342,9 @@ function about(r) {
 function feedStatus() {
   if (!store.news?.made) return online() ? news.failed ? 'Headlines unavailable. Tap the status above to retry.' : 'Loading headlines…' : 'No offline headlines saved.';
   return `${!online() ? 'Offline · ' : news.failed ? 'Refresh failed · ' : ''}Gathered ${when(store.news.made)} · Up to 7 days of coverage. ` +
+    (lateBulletin(store.news.made) ? 'Public feed delayed by at least 90 minutes. New reports, confirmations or denials may be missing. ' : '') +
     (news.personalFailed ? 'Some company news could not refresh. ' : '') +
-    (store.news.failedFeeds ? store.news.failedFeeds + ' feeds unavailable. ' : '') +
+    (store.news.failedFeeds ? store.news.failedFeeds + ' feeds unavailable. ' + (store.news.failures?.length?'Affected sources include '+store.news.failures.join(', ')+'. ':'') : '') +
     (mode === 'rumors' ? 'Unverified mentions. Check each timeline for updates.' : 'Headlines can be delayed. Verify details at the source.');
 }
 
@@ -481,7 +482,7 @@ export function screenerView() {
   }
   const active = additional.some(field => field.value) || options.query || options.signal || group.value || order.value !== 'score';
   view = [chips('Screen', [['stocks', 'All stocks'], ['rumors', `Rumors ${rumors.length}`], ['all', `News ${covered.length}`]], mode, value => { chooseMode(value); resetPage(); }),
-    mode === 'stocks' ? summary(scan, options.signal ? matches(universe, {...options, signal: ''}) : list) : el('p', {class: 'fine feed-status'}, feedStatus()),
+    mode === 'stocks' ? summary(scan, options.signal ? matches(universe, {...options, signal: ''}) : list) : el('p', {class: (lateBulletin(store.news?.made)?'notice':'fine')+' feed-status'}, feedStatus()),
     failed ? el('p', {class: 'notice'}, 'Refresh failed. Showing the last saved scan.') : null,
     mode==='stocks' ? screenHistory() : null,
     ...(mode === 'rumors' ? [journal(),historicalReplay()] : []),

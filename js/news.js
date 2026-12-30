@@ -6,6 +6,11 @@ import {companyIndex, citedPublisher, phase} from './events.js';
 import {getJSON, companyNews} from './providers.js';
 
 export const KINDS = [['all', 'All'], ['rumors', 'Rumors'], ['updates', 'Updates'], ['archive', 'Archive'], ['mine', 'My list'], ['news', 'News'], ['video', 'Video'], ['community', 'Community'], ['official', 'Official'], ['saved', 'Saved']];
+// A successful download can still contain an old public feed.
+export function lateBulletin(made, now=Date.now()) {
+  return Number.isFinite(made) && now-made>=90*60_000;
+}
+
 const EVERY = 10 * 60_000, OWN_EVERY = 60 * 60_000, OWN_AT_ONCE = 5;
 
 // https://name.github.io/repo/ -> that repository's news-data branch. Anywhere else, a news.json beside the page.

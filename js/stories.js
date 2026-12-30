@@ -2,7 +2,7 @@ import {reviewHistory} from './attention.js';
 import {archiveReader,searchArchive} from './archive.js';
 // The News screen.
 import {ICONS, dateName, el, link, app, button, chips, icon, news, online, searchBox, store, toast} from './core.js';
-import {KINDS, ago, bundle, headlines, isPaid, officialSource} from './news.js';
+import {lateBulletin, KINDS, ago, bundle, headlines, isPaid, officialSource} from './news.js';
 import {openSheet, closeSheet} from './sheet.js';
 import {filingURL} from './daily.js';
 import {checks, validCheck, citedPublisher, eventKey, labels, phase, wording, WEEK} from './events.js';
@@ -216,6 +216,8 @@ export function newsView() {
     newsKind === 'saved' ? reviewSummary() : null,
     newsKind === 'saved' || newsKind === 'all' ? alerts() : null,
     newsKind === 'saved' ? el('p', {class: 'fine'}, store.state.saved.length + ' of 100 saved. Search by headline, source or date (YYYY-MM-DD).') : null,
+    events && lateBulletin(store.news?.made) ? el('p',{class:'notice'},
+      'The public feed is at least 90 minutes old. Recent announcements or denials may be missing.') : null,
     newsKind !== 'saved' && (news.failed || news.personalFailed || store.news?.failedFeeds) ? el('p', {class: 'notice'},
       news.failed ? 'Refresh failed. Showing saved headlines. ' : '',
       news.personalFailed ? 'Some company news could not refresh. ' : '',

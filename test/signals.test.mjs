@@ -365,3 +365,11 @@ test('screen validation reports every score, benchmark differences and missing-p
     assert.ok(Number.isFinite(r.mean) && r.stress<=r.difference);
   }
 });
+
+import {lateBulletin} from '../js/news.js';
+test('rumor coverage warnings use the publication time even just after a successful refresh',()=>{
+  const now=Date.now();
+  assert.equal(lateBulletin(now-90*60000,now),true);
+  assert.equal(lateBulletin(now-89*60000,now),false);
+  assert.equal(lateBulletin(undefined,now),false);
+});
