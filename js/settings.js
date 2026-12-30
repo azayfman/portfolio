@@ -3,7 +3,7 @@ import {rumorAlerts} from './background.js';
 import {lockSettings} from './lock.js';
 // The Settings screen.
 import {$, el, button, app, backfill, chips, dayName, link, online, store, sync, wake} from './core.js';
-import {columns, importTrades} from './import.js';
+import {columns, importTrades, schwabHeader} from './import.js';
 import {accounts, account, switchTo, addPortfolio, addEncryptedPortfolio} from './accounts.js';
 import {protect, unlock} from './vault.js';
 import {makeBackup, readBackup} from './store.js';
@@ -104,8 +104,8 @@ function restore(found, said) {
   const list = n => n + (n === 1 ? ' symbol' : ' symbols');
   const trades = found.items.reduce((n, item) => n + item.trades.length, 0);
   const prompt = found.count ? (found.ignored ? 'Skipped '+found.ignored+' estimates or market events. ' : '') +
-      (found.broker ? 'Robinhood USD activity. Check same-day execution order. Fees inferred from net amounts. ' : '') +
-      (found.payments ? 'CDIV uses the payment date and turns off dividend estimates for each affected symbol. ' : '') +
+      (found.schwab ? 'Schwab USD activity. Check same-day execution order. Fees checked against net amounts. ' : found.broker ? 'Robinhood USD activity. Check same-day execution order. Fees inferred from net amounts. ' : '') +
+      (found.payments ? 'A recorded cash dividend uses the payment date and turns off dividend estimates for each affected symbol. ' : '') +
       (found.reinvested ? 'Includes completed reinvestments. ' : '') + 'Append ' + found.count + ' transactions in file order? ' + (store.state.cashLedger ? 'Automatic cash will update. ' : 'Cash stays separate. ') + 'A recovery copy will be kept.' : 'Replace ' + list(store.state.items.length) + ' and settings with ' + list(found.items.length) +
       (store.state.hidden ? '' : ' and ' + trades + ' activity entries') + '? A local recovery copy will be kept.';
   if (!confirm(prompt)) return;
@@ -211,6 +211,8 @@ function backupControls(said) {
       el('p',{class:'fine'},'Use these seven columns in order. Enter transactions oldest first, with YYYY-MM-DD dates, stock or crypto, buy or sell, and USD prices. For dividend enter the amount as quantity and leave price and fee blank.'),
       el('code',{class:'csv-example'},columns+'\n2025-03-10,AAPL,stock,buy,2,210,0'),
       el('p',{class:'fine'},'Also accepts dated Activity exports and Robinhood activity CSVs with USD stock Buy, Sell and CDIV records. Include both the CDIV payment and any filled DRIP or Dividend Reinvestment buy within seven days for the same amount. Keep the original nine columns. Sort same-day fills in execution order. Estimates and splits in Activity exports are skipped. Duplicate or unsupported transactions stop the import.'),
+      el('p',{class:'fine'},'Schwab USD equity exports use the eight columns below. Include only Buy, Sell, Cash Dividend, Qualified Dividend, Reinvest Dividend or Reinvest Shares rows. Use MM/DD/YYYY dates and include the matching dividend payment for each reinvestment.'),
+      el('code',{class:'csv-example'},schwabHeader),
       action('Choose trade CSV',()=>picker.click()))),
     el('details', {}, el('summary', {}, 'Protected backup'), el('div', {class: 'inside'},
       el('p', {class: 'fine'}, 'Enter a password twice to encrypt a new file. To open a protected file, enter it once and tap Restore a backup. Lost passwords cannot be recovered.'),

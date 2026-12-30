@@ -296,3 +296,23 @@ test('first paint reads only the selected registered portfolio theme',()=>{
     assert.equal(document.documentElement.dataset.theme,expected);
   }
 });
+
+import {schwabHeader} from '../js/import.js';
+test('Schwab activity verifies explicit fees and net amounts before appending any rows',()=>{
+  const s=createStore(memory());
+  const parse=rows=>importTrades(schwabHeader+'\n'+rows,s.state,{});
+  const buy='01/02/2025,Buy,ABC,"Example, Inc.",10,$30.00,$0.50,-$300.50';
+  const sell='01/04/2025,Sell,ABC,Example,2,$40,$0.10,$79.90';
+  const credit='01/05/2025,Reinvest Dividend,ABC,Example,,,,$3.00';
+  const drip='01/05/2025,Reinvest Shares,ABC,Example,0.1,$30,,-$3.00';
+  const rows=parse([sell,buy,credit,drip].join('\n'));
+  assert.ok(rows.schwab);
+  assert.equal(rows.reinvested,1);
+  const trades=rows.items.find(i=>i.symbol==='ABC').trades;
+  assert.equal(trades[0].fee,.5);
+  assert.equal(trades[1].net,79.9);
+  for (const bad of [sell.replace('$79.90','$80.00'),sell.replace('Sell','Transfer'),drip,
+    sell.replace('2,$40','-2,$40'),sell.replace('$0.10','-$0.10')])
+    assert.throws(()=>parse(buy+'\n'+bad));
+  assert.equal(s.find('stock:ABC'),undefined);
+});

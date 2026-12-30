@@ -30,6 +30,32 @@ export function csv(text) {
 const native = 'date,symbol,asset,activity,quantity,unit price usd,amount usd,realized gain usd,source';
 const robinhood = 'activity date,process date,settle date,instrument,description,trans code,quantity,price,amount';
 const numeric = /^\d+(?:\.\d+)?(?:e[+-]?\d+)?$/i;
+const dollars = s => /^\$?(?:\d+|\d{1,3}(?:,\d{3})+)(?:\.\d+)?$/.test(s) ? Number(s.replace(/[$,]/g,'')) : NaN;
+export const schwabHeader='Date,Action,Symbol,Description,Quantity,Price,Fees & Comm,Amount';
+function schwabRow(row,index) {
+  const [date,action,symbol,,units,price,charge,amount]=row;
+  const fail=()=>{throw Error('Check Schwab row '+index+'. Verify USD stock action, units, fees and net amount. Nothing imported.');};
+  const parts=/^(\d{1,2})\/(\d{1,2})\/(\d{4})$/.exec(date);
+  if (!parts || !symbol) fail();
+  const day=parts[3]+'-'+parts[1].padStart(2,'0')+'-'+parts[2].padStart(2,'0');
+  const fee=charge?dollars(charge):0;
+  if (!Number.isFinite(fee)) fail();
+  if (['Cash Dividend','Qualified Dividend','Reinvest Dividend'].includes(action)) {
+    const paid=dollars(amount);
+    if (units || price || fee || !(paid>0)) fail();
+    return {cells:[day,symbol,'stock','dividend',String(paid),'','']};
+  }
+  const drip=action==='Reinvest Shares', buy=action==='Buy'||drip;
+  if (!buy && action!=='Sell') fail();
+  const negative=amount.startsWith('-') || /^\(.*\)$/.test(amount);
+  const net=dollars(amount.startsWith('(')?amount.slice(1,-1):amount.replace(/^-/,''));
+  const quantity=units.includes('$')?NaN:dollars(units), unit=dollars(price);
+  const expected=quantity*unit+(buy?fee:-fee);
+  if (negative!==buy || !(unit>0 && quantity>0 && net>0) || !Number.isFinite(expected) ||
+      Math.abs(expected-net)>.005001) fail();
+  return {net,drip,cells:[day,symbol,'stock',buy?'buy':'sell',String(quantity),String(unit),String(fee)]};
+}
+
 function brokerRow(row, index) {
   const [activity,,,ticker,description,code,quantity,price,amount] = row;
   const date = /^(\d{1,2})\/(\d{1,2})\/(\d{4})$/.exec(activity);
@@ -38,7 +64,6 @@ function brokerRow(row, index) {
   const fail = () => { throw Error('Check Robinhood record '+index+'. Check USD Buy, Sell, CDIV or reinvestment details. Nothing imported.'); };
   if (!date || !ticker) fail();
   const day = date[3]+'-'+date[1].padStart(2,'0')+'-'+date[2].padStart(2,'0');
-  const dollars = s => /^\$?(?:\d+|\d{1,3}(?:,\d{3})+)(?:\.\d+)?$/.test(s) ? Number(s.replace(/[$,]/g,'')) : NaN;
   if (type === 'cdiv') {
     const payment = dollars(amount);
     if (!(payment>0) || quantity || price) fail();
@@ -58,7 +83,8 @@ function brokerRow(row, index) {
 
 export function importTrades(text, state, facts) {
   const [names=[],...lines] = csv(text.trim().replace(/\r\n?/g,'\n'));
-  const header = names.join(',').toLowerCase(), broker = header === robinhood;
+  const header = names.join(',').toLowerCase(), schwab = header===schwabHeader.toLowerCase();
+  const broker = header===robinhood || schwab;
   const details = header === native+',fee usd'+detailsHeader.toLowerCase();
   const activity = details || header === native || header === native+',fee usd';
   if ((!broker && !activity && header !== columns) || names.length !== header.split(',').length || !lines.length) throw Error('Use a supported CSV header shown in Settings.');
@@ -69,7 +95,7 @@ export function importTrades(text, state, facts) {
   const decimal = s => numeric.test(s) && Number.isFinite(+s) ? +s : NaN;
   for (const [index,line] of lines.entries()) {
     if (line.length !== names.length) throw Error('Unexpected columns on record '+(index+2)+'.');
-    let {cells,net,drip} = broker ? brokerRow(line,index+2) : {cells:line};
+    let {cells,net,drip} = schwab ? schwabRow(line,index+2) : broker ? brokerRow(line,index+2) : {cells:line};
     let matchDate = !broker;
     if (activity) {
       const [day,symbol,asset,label,units,price,amount,,source,fee] = line;
@@ -125,7 +151,7 @@ export function importTrades(text, state, facts) {
       const matches = entries.filter(r => r.id === id && r.entry.k === 'dividend' &&
         r.entry.d <= entry.d && entry.d - r.entry.d <= 7 * 86400000 &&
         Math.abs(r.entry.n - tradeAmount(entry)) < .005 && !used.has(r.entry));
-      if (matches.length !== 1) throw Error('Each reinvestment needs a single matching CDIV payment for the same ticker in the preceding seven days. Nothing imported.');
+      if (matches.length !== 1) throw Error('Each reinvestment needs a single matching dividend payment for the same ticker in the preceding seven days. Nothing imported.');
       used.add(matches[0].entry);
     }
   }
@@ -133,5 +159,5 @@ export function importTrades(text, state, facts) {
   const result = readBackup(JSON.stringify({...file,items:[...map.values()]}));
   if (!result || result.items.some(i => touched.has(i.id) && (settle(i.trades,actionFacts(i,facts[i.id])).short || settle(i.trades,actionFacts(i,facts[i.id])).lotProblem)))
     throw Error('Invalid amounts, cash balance or sale exceeds recorded shares. Check prices, lots and split coverage.');
-  return {...result, count:lines.length-ignored,ignored,broker,payments,reinvested};
+  return {...result, count:lines.length-ignored,ignored,broker,schwab,payments,reinvested};
 }
