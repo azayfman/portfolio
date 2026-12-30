@@ -396,3 +396,15 @@ test('downside risk treats positive and flat weeks as zero, and ties are not win
   assert.ok(Math.abs(r.worst+.10)<1e-12);
   assert.equal(r.winRate,1/13);
 });
+
+import {fundExposure} from '../js/statement.js';
+test('ETF exposure counts direct and indirect holdings once and leaves missing weights unassigned',()=>{
+  const held=[{symbol:'X',value:200},{symbol:'Y',value:100},{symbol:'A',value:50}];
+  const text='fund,symbol,weight_percent\nX,A,50\nY,A,10\nY,B,90';
+  const {list,total,remainder}=fundExposure(text,held);
+  assert.equal(total,350);
+  assert.equal(remainder,100);
+  assert.deepEqual(list[0],{symbol:'A',value:160,sources:['X','Y','Direct']});
+  assert.equal(list[1].value,90);
+  for (const bad of ['X,A,20','Z,A,30','Y,C,1','X,X,1','X,C,-1']) assert.throws(()=>fundExposure(text+'\n'+bad,held));
+});

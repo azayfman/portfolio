@@ -1,6 +1,6 @@
 import {actionFacts} from './corporate.js';
 import {currencies, transfer} from './currency.js';
-import {readStatement, statementComparison, statementHeader} from './statement.js';
+import {fundExposure, readStatement, statementComparison, statementHeader} from './statement.js';
 import {app, button, dateName, el, own, store} from './core.js';
 import {openSheet} from './sheet.js';
 import {activity, today} from './trades.js';
@@ -310,6 +310,48 @@ function plan(t) {
     }), store.state.goal && !t.unpriced ? note('Current progress · '+(100*t.value/store.state.goal).toFixed(1)+'%') : null);
 }
 
+function exposureReport() {
+  const result=el('div',{class:'stack','aria-live':'polite'});
+  const input=el('input',{type:'file',accept:'.csv,text/csv',hidden:true,onchange:async()=>{
+    const file=input.files[0];
+    input.value='';
+    if (!file) return;
+    try {
+      if (file.size>2_000_000) throw Error('Use a CSV under 2 MB.');
+      const text=await file.text();
+      if (!input.isConnected || store.state.hidden) return;
+      const held=store.state.items.filter(i=>i.type==='stock' && i.shares>0);
+      const positions=held.map(i=>({symbol:i.symbol,value:i.shares*store.quotes[i.id]?.price}));
+      const {list,total,remainder}=fundExposure(text,positions);
+      const overlap=list.filter(r=>r.sources.length>1);
+      result.replaceChildren(grid(fact('Stocks & funds',money(total)),fact('Unassigned in funds',money(remainder))),
+        note(overlap.length+' symbols held through multiple positions. Based on saved prices at import.'));
+      function display(title,rows) {
+        if (!rows.length) return;
+        const block=el('details',{},el('summary',{},title));
+        const more=button('Show more',append,'quiet');
+        function append() {
+          more.remove();
+          for (const r of rows.splice(0,25)) block.append(el('div',{class:'line'},
+            el('span',{},r.symbol,el('small',{},r.sources.join(' · '))),
+            el('span',{},money(r.value),el('small',{},(100*r.value/total).toFixed(2)+'%'))));
+          if (rows.length) block.append(more);
+        }
+        append();
+        result.append(block);
+      }
+      display('Overlapping positions',overlap);
+      display('All identified exposures',list);
+    } catch(e) {result.replaceChildren(note(e.message));}
+  }});
+  return el('details',{},el('summary',{},'ETF holdings & overlap'),el('div',{class:'inside stack'},
+    note('Combine fund holdings with stocks you own directly. Use fund issuer weights from the same date. This local report clears when closed.'),
+    el('code',{class:'csv-example'},'fund,symbol,weight_percent'),
+    el('code',{class:'csv-example'},'EXAMPLE,AAPL,4.25'),
+    note('Replace EXAMPLE with a held fund ticker. One level only. Unlisted funds count as direct holdings. Cash and crypto are excluded.'),
+    input,button('Check fund weights CSV',()=>input.click()),result));
+}
+
 function statementCheck() {
   const result = el('div',{class:'stack','aria-live':'polite'});
   const show = (v,type) => v == null ? '—' : type==='cash' ? money(v) : v.toLocaleString('en-US',{maximumFractionDigits:12});
@@ -462,5 +504,5 @@ export function openInsights() {
   const {items, hidden, cash} = store.state, t = totals(items, store.quotes, cash), rows = activity(items, store.facts);
   openSheet('Performance & planning',el('div',{class:'stack'},
     hidden === 'all' ? note('Show percentages on Portfolio to view performance.') : [performance(rows),income(rows)],
-    hidden ? note('Show amounts on Portfolio to plan goals and record cash transfers.') : [lotReport(items),taxEstimate(items),ledger(),reconciliation(),statementCheck(),allocation(items,cash),simulation(items),plan(t),retirementPlan(t)]));
+    hidden ? note('Show amounts on Portfolio to plan goals and record cash transfers.') : [lotReport(items),taxEstimate(items),ledger(),reconciliation(),statementCheck(),exposureReport(),allocation(items,cash),simulation(items),plan(t),retirementPlan(t)]));
 }

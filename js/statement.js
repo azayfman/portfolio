@@ -63,3 +63,43 @@ export function statementComparison({date,positions}, state, facts) {
   }
   return {matching,differences};
 }
+
+// One level only. Unknown constituents remain assigned to their fund.
+export function fundExposure(text, positions) {
+  const [header=[],...rows]=csv(text.trim().replace(/\r\n?/g,'\n'));
+  if (header.join(',').toLowerCase()!=='fund,symbol,weight_percent' || !rows.length)
+    throw Error('Use fund,symbol,weight_percent followed by one row per constituent.');
+  const held=new Map(positions.map(p=>[p.symbol,p.value]));
+  const funds=new Map(), exposure=new Map();
+  for (const row of rows) {
+    const [fund,symbol,weight]=row.map(v=>v.toUpperCase());
+    if (row.length!==3 || !held.has(fund) || !/^[A-Z0-9][A-Z0-9.-]{0,11}$/.test(symbol) ||
+        symbol===fund || !/^\d+(\.\d+)?$/.test(weight) || !(+weight>0))
+      throw Error('Use held fund symbols, distinct constituent tickers and positive decimal percentages.');
+    const entries=funds.get(fund)??new Map();
+    if (entries.has(symbol)) throw Error('Duplicate constituent in '+fund+'.');
+    entries.set(symbol,+weight);
+    funds.set(fund,entries);
+  }
+  function add(symbol,source,value) {
+    const entry=exposure.get(symbol)??{symbol,value:0,sources:[]};
+    entry.value+=value;
+    entry.sources.push(source);
+    exposure.set(symbol,entry);
+  }
+  let total=0, remainder=0;
+  for (const [ticker,value] of held) {
+    if (!Number.isFinite(value) || value<=0) throw Error('Prices are needed for all stock and ETF positions.');
+    total+=value;
+    if (!funds.has(ticker)) { add(ticker,'Direct',value); continue; }
+    let weight=0;
+    for (const [symbol,pct] of funds.get(ticker)) {
+      weight+=pct;
+      add(symbol,ticker,value*pct/100);
+    }
+    if (weight>100+1e-8) throw Error(ticker+' weights exceed 100%.');
+    remainder+=value*Math.max(0,100-weight)/100;
+  }
+  const list=[...exposure.values()].sort((a,b)=>b.value-a.value);
+  return {total,remainder,list};
+}
