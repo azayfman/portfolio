@@ -182,3 +182,20 @@ export function benchmarkRisk(series, points, now) {
     beta:vx>1e-15 ? cov/vx : null,
     correlation:vx>1e-15 && vy>1e-15 ? Math.min(1,Math.max(-1,cov/Math.sqrt(vx*vy))) : null};
 }
+
+// Equal initial dollars per symbol. No look-ahead when a market is closed.
+export function basket(items, history, end, days) {
+  const start = end - days*DAY;
+  const price = (points, d) => {
+    const point = points?.findLast(p=>p[0]<=d);
+    return point && d-point[0]<=4*DAY && point[1]>0 ? point[1] : null;
+  };
+  const rows = [];
+  for (const item of items) {
+    const points = history[item.id]?.points;
+    const a = price(points,start), b = price(points,end);
+    if (a && b) rows.push({item,move:b/a-1});
+  }
+  rows.sort((a,b)=>b.move-a.move);
+  return {start,end,rows,mean:rows.length ? rows.reduce((s,r)=>s+r.move,0)/rows.length : null};
+}

@@ -171,3 +171,13 @@ test('weekly risk matches exact dates, excludes current week and rejects large g
   assert.equal(benchmarkRisk(rows,points.toSpliced(7,1),day(130)),null);
   assert.equal(benchmarkRisk(rows,points.map(([d])=>[d,100]),day(130)).beta,null);
 });
+
+import {basket} from '../js/reports.js';
+test('basket returns exclude stale endpoints and future prices and weight members equally',()=>{
+  const items = ['a','b','c'].map(id=>({id}));
+  const data = {a:{points:[[day(1),10],[day(8),15],[day(9),20]]},b:{points:[[day(1),200],[day(7),150]]},c:{points:[[day(2),100],[day(8),90]]}};
+  const r = basket(items,data,day(8),7);
+  assert.equal(r.mean,.125);
+  assert.equal(r.rows.length,2);
+  assert.equal(basket(items,data,day(21),14).mean,null);
+});

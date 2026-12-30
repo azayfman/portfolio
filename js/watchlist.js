@@ -1,11 +1,12 @@
 // The Watchlist screen: search, groups, order, and notes about targets that were reached.
-import {ICONS, el, app, button, chips, icon, searchBox, store, toast, own} from './core.js';
-import {openSheet, field} from './sheet.js';
+import {basket} from './reports.js';
+import {dateName, ICONS, el, app, button, chips, icon, searchBox, store, toast, own} from './core.js';
+import {closeSheet, openSheet, field} from './sheet.js';
 import {cleanAmount} from './store.js';
 import {breadth} from './pulse.js';
-import {adjustTargets, crossedTargets} from './market.js';
+import {lastClosed, adjustTargets, crossedTargets} from './market.js';
 import {looksSplit} from './trades.js';
-import {price, sorted, when} from './math.js';
+import {percent, tone, price, sorted, when} from './math.js';
 import {keyNotice, removeSymbol, row} from './portfolio.js';
 import {play} from './motion.js';
 
@@ -185,6 +186,52 @@ function editor(items) {
   return list;
 }
 
+function mapSheet(items) {
+  const output = el('div',{class:'stack'});
+  let period = 30;
+  function show(days) {
+    period = days;
+    const yesterday = (Math.floor(Date.now()/86400000)-1)*86400000;
+    const end = items.every(i=>i.type === "crypto") ? yesterday : items.some(i=>i.type === "crypto") ? Math.min(lastClosed(), yesterday) : lastClosed();
+    const {start, rows, mean} = basket(items, store.history, end, days);
+    output.replaceChildren(chips('Return period',[[7,'1W'],[30,'1M'],[90,'3M'],[365,'1Y']],period,show),
+      el('p',{class:'fine'},dateName(start),' – ',dateName(end),' · ',rows.length,' of ',items.length,' priced'),
+      el('p',{class:'sum small'},mean == null ? 'No matching prices' : percent(mean,1)),
+      el('p',{class:'fine'},'Equal starting dollars in each priced symbol on the filtered list. Uses saved closes up to four days before each date. Excludes dividends, fees and missing histories. Darker tiles indicate larger absolute moves.'),
+      el('div',{class:'heat-grid'},rows.map(({item,move})=>{
+        const tile = button([el('b',{},item.symbol),el('span',{},percent(move,1))],()=>app.openItem(item.id),'heat-cell '+tone(move));
+        tile.style.setProperty('--intensity',Math.min(28,5+Math.abs(move)*135)+'%');
+        return tile;
+      })));
+  }
+  show(period);
+  openSheet('Watchlist returns',output);
+}
+
+function bulkSheet(items) {
+  const boxes = items.map(i=>el('input',{type:'checkbox',value:i.id}));
+  const [label,group] = field('batch-group','Group name',{maxlength:24});
+  const error = el('p',{class:'error',role:'alert'});
+  const apply = patch => {
+    const ids = new Set(boxes.filter(b=>b.checked).map(b=>b.value));
+    if (!ids.size) {error.textContent='Select at least one symbol.';return;}
+    const updated = store.state.items.map(i=>ids.has(i.id)?{...i,...patch}:i);
+    if (!store.set({items:updated,changed:store.state.changed+1})) {error.textContent='Could not save changes.';return;}
+    closeSheet();
+    app.render();
+    toast('Updated '+ids.size+' symbols');
+  };
+  openSheet('Edit multiple symbols',el('div',{class:'stack'},
+    el('div',{class:'pair-buttons'},button('Select all',()=>boxes.forEach(b=>b.checked=true)),button('Select none',()=>boxes.forEach(b=>b.checked=false))),
+    el('div',{class:'bulk-items'},items.map((i,index)=>el('label',{class:'toggle'},i.symbol+' · '+i.type,boxes[index]))),
+    label,group,error,
+    el('div',{class:'pair-buttons'},button('Set group',()=>{
+      if (!group.value.trim()) {error.textContent='Enter a group name.';return;}
+      apply({group:group.value.trim()});
+    }),button('Clear group',()=>apply({group:''}))),
+    el('div',{class:'pair-buttons'},button('Pin selected',()=>apply({pinned:true})),button('Unpin selected',()=>apply({pinned:false})))));
+}
+
 export function watchlistView() {
   const {items, sort} = store.state;
   if (!items.length) {
@@ -196,7 +243,10 @@ export function watchlistView() {
   const found = items.filter(i => (!group || i.group === group) && (!q || i.symbol.toLowerCase().includes(q) || (store.nameOf(i) ?? '').toLowerCase().includes(q)));
   const list = sorted(found, store.quotes, sort), shown = [...list.filter(i => i.pinned), ...list.filter(i => !i.pinned)];
   app.order = shown.map(i => i.id);
-  return [...reached(found), keyNotice(found), breadth(found), button('Price alerts', alertSheet, 'quiet'),
+  return [...reached(found), keyNotice(found), breadth(found),
+    el('div',{class:'line watch-tools'},button('Price alerts', alertSheet, 'quiet'),
+      found.length && store.state.hidden !== 'all' ? button('Heatmap',()=>mapSheet(found),'quiet') : null,
+      found.length ? button('Bulk edit',()=>bulkSheet(found),'quiet') : null),
     items.length > LONG ? search : null,
     groups.length ? chips('Group', [['', 'All'], ...groups.map(g => [g, g])], group, g => { store.set({group: g}); app.render(); }) : null,
     items.length > 2 ? chips('Order', [['added', 'My order'], ['up', 'Gainers'], ['down', 'Losers'], ['name', 'A to Z']], sort, how => { store.set({sort: how}); app.render(); }) : null,
