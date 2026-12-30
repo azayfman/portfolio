@@ -71,7 +71,7 @@ export function project(start, monthly, rate, months) {
 
 // Hypothetical lot selection. Never mutates the portfolio's average-cost ledger.
 export function compareLots(trades, splits, newest = false) {
-  const lots = [];
+  const lots = [], sales = [];
   let realized = 0;
   for (const trade of trades) {
     if (trade.k === 'dividend') continue;
@@ -82,18 +82,22 @@ export function compareLots(trades, splits, newest = false) {
       continue;
     }
     let remaining = quantity;
+    const proceeds = tradeAmount(trade);
+    if (newest === 'highest') lots.sort((a,b) => b.price - a.price);
     realized += tradeAmount(trade);
     while (remaining > quantity * 1e-10) {
       if (!lots.length) return null;
-      const at = newest ? lots.length - 1 : 0, lot = lots[at];
+      const at = newest === true ? lots.length - 1 : 0, lot = lots[at];
       const sold = Math.min(lot.quantity, remaining);
+      const profit = sold * (proceeds / quantity - lot.price);
+      sales.push({bought:lot.date, sold:trade.d, units:sold, profit, long:longTerm(lot.date, trade.d)});
       realized -= sold * lot.price;
       remaining -= sold;
       lot.quantity -= sold;
       if (!lot.quantity) lots.splice(at, 1);
     }
   }
-  return {realized, lots, basis: lots.reduce((v, l) => v + l.quantity * l.price, 0)};
+  return {realized, lots, sales, basis: lots.reduce((v, l) => v + l.quantity * l.price, 0)};
 }
 
 // Rebuild from a statement balance, never from the current cash (which already
@@ -137,4 +141,13 @@ export function rebalance(positions, cash, deposit) {
   }
   for (const r of [...rows].sort((a,b) => b.remainder - a.remainder).slice(0,left)) r.target++;
   return rows.map(r => ({target:r.target / 100, delta:(r.target - r.current) / 100}));
+}
+
+// A US long-term holding must be held beyond its first anniversary.
+export function longTerm(bought, sold) {
+  const date = new Date(bought);
+  const month = date.getUTCMonth();
+  date.setUTCFullYear(date.getUTCFullYear()+1);
+  if (date.getUTCMonth() !== month) date.setUTCDate(0);
+  return sold > date.getTime();
 }

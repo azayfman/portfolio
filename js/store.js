@@ -235,7 +235,10 @@ export function createStore(storage) {
     index: Array.isArray(index?.symbols) && index.symbols.every(p => Array.isArray(p) && p.every(s => typeof s === 'string')) ? index : null, // {symbols: [[symbol, name], ...], fetchedAt}
     coins: Array.isArray(coins?.list) && coins.list.every(c => typeof c?.symbol === 'string' && typeof c.name === 'string') ? coins : null, // {list, fetchedAt}
     news: Array.isArray(news?.items) && news.items.every(story) && Object.values(news.own ?? {}).every(n => Array.isArray(n?.items) && n.items.every(story)) ? news : null, // {items, own, fetchedAt}
-    log: valid(LOG, pairs), // past estimates, see noteEstimate in outlook.js
+    log: Object.fromEntries(Object.entries(valid(LOG, Array.isArray)).map(([id, list]) => [id,
+      list.filter(p => Array.isArray(p) && p.length >= 5 && p.slice(0, 5).every(Number.isFinite) &&
+        p[1] >= 0 && p[1] <= 1 && p[2] >= 0 && p[2] <= 1 && p[3] <= p[4] &&
+        (p[5] == null || [21,30].includes(p[5]))).sort((a,b) => a[0]-b[0]).slice(-104)])),
     seen: Array.isArray(seen) ? seen : [], // stories already opened
     saveFailed: false,
     find: id => store.state.items.find(i => i.id === id),

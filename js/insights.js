@@ -2,7 +2,7 @@ import {app, button, dateName, el, own, store} from './core.js';
 import {openSheet} from './sheet.js';
 import {activity, today} from './trades.js';
 import {change, gainSeries, money, percent, totals} from './math.js';
-import {rebalance, reconcileCash, returns, risk, annualReturn, project, compareLots} from './reports.js';
+import {longTerm, rebalance, reconcileCash, returns, risk, annualReturn, project, compareLots} from './reports.js';
 
 const day = 86400000;
 const note = text => el('p', {class:'fine'}, text);
@@ -54,21 +54,50 @@ function income(rows) {
 }
 
 function lotReport(items) {
-  const traded = items.filter(item => item.sum.sales);
+  const traded = items.filter(item => item.trades.some(t => t.k === 'buy'));
   if (!traded.length) return null;
-  return el('details', {class:'part'}, el('summary', {}, 'Compare FIFO and LIFO'),
-    note('Estimates by symbol, using recorded fees and available splits. FIFO sells oldest shares first. LIFO sells newest first. Your portfolio keeps average cost. Tax adjustments are excluded.'),
-    traded.map(i => {
-      const splits = store.facts[i.id]?.splits;
-      const fifo = compareLots(i.trades, splits), lifo = compareLots(i.trades, splits, true);
-      return el('section', {class:'part'}, el('h3', {}, i.symbol),
-        !fifo || !lifo ? note('Check trade dates, costs and quantities.') : [
-          grid(fact('FIFO realized', change(fifo.realized)), fact('FIFO basis left', money(fifo.basis)),
-            fact('LIFO realized', change(lifo.realized)), fact('LIFO basis left', money(lifo.basis))),
-          [fifo, lifo].map((method, index) => method.lots.length ? el('details', {},
-            el('summary', {}, index ? 'Remaining LIFO lots' : 'Remaining FIFO lots'),
-            grid(method.lots.map(l => fact(dateName(l.date), l.quantity.toLocaleString('en-US', {maximumFractionDigits:8}) + ' × ' + money(l.price))))) : null)]);
-    }));
+  const ticker = el('select', {'aria-label':'Tax lot symbol'}, traded.map(i => el('option',{value:i.id},i.symbol+' · '+i.type)));
+  const method = el('select', {'aria-label':'Lot selection'}, ['FIFO · oldest first','LIFO · newest first','HIFO · highest cost first'].map(s=>el('option', {}, s)));
+  const output = el('div', {class:'stack'});
+  function draw() {
+    const item = traded[ticker.selectedIndex];
+    const r = compareLots(item.trades, store.facts[item.id]?.splits, [false,true,'highest'][method.selectedIndex]);
+    if (!r) return output.replaceChildren(note('Check trade dates, costs and quantities.'));
+    const years = new Map();
+    for (const s of r.sales) {
+      const year = new Date(s.sold).getUTCFullYear();
+      const totals = years.get(year) ?? {short:0, long:0};
+      totals[s.long ? 'long' : 'short'] += s.profit;
+      years.set(year, totals);
+    }
+    output.replaceChildren(grid(fact('Realized', change(r.realized)),fact('Basis left',money(r.basis))),
+      ...[...years].reverse().map(([year,v])=>grid(fact(year+' short-term',change(v.short)),fact(year+' long-term',change(v.long)))));
+    if (!r.lots.length) return;
+    const price = field('Sale price per unit ($)', store.quotes[item.id]?.price ?? '', .00000001);
+    const inputs = r.lots.map(l => field(dateName(l.date)+' · '+l.quantity.toLocaleString('en-US',{maximumFractionDigits:10})+' units at '+money(l.price),0,0,l.quantity));
+    const preview = el('div', {'aria-live':'polite'});
+    function calculate() {
+      if ([price,...inputs].some(l=>!l.lastChild.validity.valid)) return preview.replaceChildren(note('Enter a price and stay within each lot’s quantity.'));
+      let short = 0, long = 0, total = 0;
+      r.lots.forEach((l,i) => {
+        const n = inputs[i].lastChild.valueAsNumber;
+        const gain = n * (price.lastChild.valueAsNumber - l.price);
+        if (longTerm(l.date,today())) long += gain;
+        else short += gain;
+        total += n * price.lastChild.valueAsNumber;
+      });
+      preview.replaceChildren(grid(fact('Proceeds',money(total)),fact('Total gain',change(long+short)),
+        fact('Short-term',change(short)),fact('Long-term',change(long))));
+    }
+    output.append(el('details', {oninput:calculate}, el('summary', {}, 'Preview selling specific lots'),
+      el('div',{class:'inside stack'},note('Enter units to sell from each remaining lot today. Excludes new fees. Changing the method or symbol resets this preview.'),
+        price, inputs, button('Estimate sale',calculate), preview)));
+  }
+  draw();
+  return el('details', {class:'part'}, el('summary', {}, 'Tax lots & sale preview'),
+    el('div',{class:'inside stack',onchange:e=>{if (e.target === ticker || e.target === method) draw();}},
+      note('Hypothetical US holding periods using available splits and recorded fees. Excludes wash sales and tax adjustments. The main ledger uses average cost. No orders or elections are sent.'),
+      ticker,method,output));
 }
 
 function allocation(items, cash) {

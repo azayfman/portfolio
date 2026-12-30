@@ -75,3 +75,19 @@ test('lot comparison adjusts quantities for splits and includes fees on both sid
   assert.equal(newest.basis,102);
   assert.equal(trades[0].n,1);
 });
+
+test('legacy forecast windows survive restart alongside newer baselines and malformed records', () => {
+  const valid = [[1,.6,.1,-.2,.2,null],[2,.55,.15,-.3,.3,21,.54]];
+  const disk = memory({'pf:log':JSON.stringify({a:[valid[1],{},valid[0]]})});
+  assert.deepEqual(createStore(disk).log.a, valid);
+});
+test('highest cost first attributes net gains to each purchase through the sale anniversary',()=>{
+  const trades = [{k:'buy',d:Date.UTC(2023,0,1),n:2,p:10},
+    {k:'buy',d:Date.UTC(2024,1,29),n:1,p:19,fee:1},
+    {k:'buy',d:Date.UTC(2024,5,4),n:1,p:15},
+    {k:'sell',d:Date.UTC(2025,1,28),n:3,p:25,fee:3}];
+  const r = compareLots(trades,[],'highest');
+  assert.equal(r.basis,10);
+  assert.deepEqual(r.sales.map(s=>[s.long,s.profit]),[[false,4],[false,9],[true,14]]);
+  assert.equal(r.realized,27);
+});
