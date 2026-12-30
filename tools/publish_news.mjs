@@ -6,7 +6,8 @@ import {existsSync, readFileSync, writeFileSync} from 'node:fs';
 import {pathToFileURL} from 'node:url';
 import {trials} from './rumor_trials.mjs';
 import {readScan} from '../js/signals.js';
-import {phase, WEEK} from '../js/events.js';
+import {citation} from '../js/journal.js';
+import {companyIndex, phase, WEEK} from '../js/events.js';
 import {outletOf} from '../js/news.js';
 
 const HOUR = 3_600_000;
@@ -153,7 +154,28 @@ async function load([source, kind, url], place) {
   return list;
 }
 
-async function main(output, previousFile, scanFile) {
+// An optional read, separate from the much smaller routine news refresh.
+// Retain only the public headline, link, publisher, date and ticker metadata.
+export function eventArchive(previous, items, stocks, now=Date.now()) {
+  if (!Array.isArray(previous)) throw Error('Invalid headline archive');
+  const rows=new Map(), index=companyIndex(stocks);
+  for (const n of [...previous,...items]) {
+    const source=citation(n,now);
+    if (!source || source.at<=now-90*86400000 || !['news','official'].includes(n.k) || phase(n.t)==='news') continue;
+    const key=n.s.toLowerCase()+':'+n.t.toLowerCase().replace(/[^\p{L}\p{N}]+/gu,'');
+    const old=rows.get(key);
+    // Keep repeats that are far apart, including periodic earnings reports.
+    const id=old && Math.abs(old.at-source.at)>WEEK ? key+':'+Math.floor(source.at/WEEK) : key;
+    const prior=rows.get(id);
+    if (prior && prior.at<=source.at) continue;
+    const tags=Array.isArray(n.tags) ? n.tags.filter(t=>typeof t==='string' && /^[A-Z0-9.-]{1,12}$/.test(t)) : [];
+    rows.set(id,{...source,k:n.k,tags:[...new Set([...tags,...index({t:n.t})])].slice(0,50)});
+  }
+  return {made:new Date(now).toISOString(),limited:rows.size>6000,
+    items:[...rows.values()].sort((a,b)=>b.at-a.at).slice(0,6000)};
+}
+
+async function main(output, previousFile, scanFile, archiveFile, archiveOutput) {
   const prior = previousFile && existsSync(previousFile) ? JSON.parse(readFileSync(previousFile, 'utf8')) : {};
   const previous = prior.items ?? [];
   const results = await Promise.allSettled(SOURCES.map(load));
@@ -163,12 +185,19 @@ async function main(output, previousFile, scanFile) {
   const items = merge(results.map(r => r.status === 'fulfilled' ? r.value : null), previous);
   if (!items.length) throw new Error('Nothing to publish');
   const sources = [...new Set(items.map(n => SOURCES[n.from][0]))];
-  let journal = prior.journal ?? [];
+  let journal = prior.journal ?? [], stocks=[];
   if (scanFile && existsSync(scanFile)) {
     try {
       const scan = readScan(JSON.parse(readFileSync(scanFile, 'utf8')));
+      stocks=scan.stocks;
       journal = trials(journal, items, scan, Date.now());
     } catch (err) { console.warn('Keeping previous rumor journal', err.message); }
+  }
+  if (archiveOutput) {
+    const existing=archiveFile && existsSync(archiveFile) ? JSON.parse(readFileSync(archiveFile,'utf8')).items : previous;
+    const archive=eventArchive(existing,items,stocks);
+    writeFileSync(archiveOutput,JSON.stringify(archive));
+    console.log(archive.items.length+' archived event headlines');
   }
   writeFileSync(output, JSON.stringify({journal, made: new Date().toISOString(), sources, failedFeeds, items}));
   console.log(`${items.length} headlines from ${sources.length} sources`);
