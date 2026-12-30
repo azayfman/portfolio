@@ -92,6 +92,16 @@ export function importTrades(text, state, facts) {
   const entries = [];
   const file = JSON.parse(makeBackup(state)), touched = new Set();
   const map = new Map(file.items.map(i => [i.type + ':' + i.symbol, i]));
+  // Index once per import. Both predecessor and successor symbols can
+  // otherwise create duplicate positions for trades before a conversion.
+  const converted = new Map(), signatures = new Map();
+  for (const item of file.items) {
+    for (const c of item.conversions ?? []) {
+      for (const symbol of [c.from,item.symbol])
+        converted.set(symbol,Math.max(converted.get(symbol) ?? -Infinity,c.d));
+    }
+  }
+  const signature = t => JSON.stringify([t.d,t.k,t.n,t.p,t.fee || 0]);
   const decimal = s => numeric.test(s) && Number.isFinite(+s) ? +s : NaN;
   for (const [index,line] of lines.entries()) {
     if (line.length !== names.length) throw Error('Unexpected columns on record '+(index+2)+'.');
@@ -117,14 +127,15 @@ export function importTrades(text, state, facts) {
         new Date(d).toISOString().slice(0,10) !== date || !(n>0) || !(fee>=0) ||
         (k === 'dividend' ? p !== null || fee !== 0 : p === null || !(p >= 0))) throw Error('Check CSV row ' + (index+2) + '. Nothing imported.');
     const id = type + ':' + symbol;
-    if (type==='stock' && file.items.some(item=>item.conversions?.some(c=>
-        (c.from===symbol && d<c.d) || (item.symbol===symbol && d<c.d)))) {
+    if (type==='stock' && d < converted.get(symbol)) {
       throw Error('Row '+(index+2)+' predates a recorded conversion. Check the predecessor ticker in Activity before adding this trade.');
     }
     if (!map.has(id)) map.set(id,{symbol,type,trades:[]});
     const item = map.get(id);
-    if (item.trades.some(t => t.d === d && t.k === k && t.n === n && t.p === p && (t.fee||0) === fee))
-      throw Error('Possible duplicate on row ' + (index+2) + '. Nothing imported.');
+    if (!signatures.has(id)) signatures.set(id, new Set(item.trades.map(signature)));
+    const known = signatures.get(id), key = signature({d,k,n,p,fee});
+    if (known.has(key)) throw Error('Possible duplicate on row ' + (index+2) + '. Nothing imported.');
+    known.add(key);
     if (broker && k === 'dividend') payments++;
     if (drip) reinvested++;
     const entry = {d,k,n,p,...(drip && {drip:true}),...(net !== undefined && {net}),...(fee && {fee}),...(k === 'dividend' && matchDate && {matchDate:true})};
@@ -161,7 +172,11 @@ export function importTrades(text, state, facts) {
   }
   if (!touched.size) throw Error('No entered transactions in this export.');
   const result = readBackup(JSON.stringify({...file,items:[...map.values()]}));
-  if (!result || result.items.some(i => touched.has(i.id) && (settle(i.trades,actionFacts(i,facts[i.id])).short || settle(i.trades,actionFacts(i,facts[i.id])).lotProblem)))
+  if (!result || result.items.some(i => {
+    if (!touched.has(i.id)) return false;
+    const check = settle(i.trades,actionFacts(i,facts[i.id]));
+    return check.short || check.lotProblem;
+  }))
     throw Error('Invalid amounts, cash balance or sale exceeds recorded shares. Check prices, lots and split coverage.');
   const preview = {symbols:touched.size,buy:0,sell:0,dividend:0,fees:0};
   for (const {entry} of entries) {
