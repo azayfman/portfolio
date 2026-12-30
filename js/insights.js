@@ -252,7 +252,7 @@ function statementCheck() {
   }});
   return el('details',{},el('summary',{},'Compare a broker statement'),el('div',{class:'inside stack'},
     note('Check all positions on one closing date. This reads a CSV on this device and leaves your records unchanged.'),
-    el('code',{},statementHeader),el('code',{},'2025-12-31,AAPL,stock,2,400'),el('code',{},'2025-12-31,USD,cash,750,'),
+    el('code',{class:'csv-example'},statementHeader),el('code',{class:'csv-example'},'2025-12-31,AAPL,stock,2,400'),el('code',{class:'csv-example'},'2025-12-31,USD,cash,750,'),
     note('Use stock, crypto or cash. Combine lots into one row per symbol. Total cost basis in USD and cash are optional. Use plain decimals. Earlier balances require automatic cash.'),
     note('Verify differences against your fills. Split coverage and how your broker assigns lots or adjusts tax basis can affect the result.'),
     input,button('Check positions CSV',()=>input.click()),result));
