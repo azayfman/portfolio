@@ -14,10 +14,11 @@ test('device vault authenticates account and password, coalesces edits and refus
   const state=JSON.stringify({items:[{symbol:'TESTDATA'}],key:'private-secret'});
   a.setItem('pf:state',state);
   a.setItem('pf:alerts','private-alert');
+  a.setItem('pf:seen','private-headline');
   a.setItem('pf:history','transient');
   assert.ok(a.unsaved);
   assert.ok(await a.flush());
-  assert.doesNotMatch(file,/TESTDATA|private-secret|private-alert/);
+  assert.doesNotMatch(file,/TESTDATA|private-secret|private-alert|private-headline/);
   const stored=file;
   b.setItem('pf:state','{}');
   assert.equal(await b.flush(),false);
@@ -25,6 +26,7 @@ test('device vault authenticates account and password, coalesces edits and refus
   const c=await open();
   assert.equal(c.getItem('pf:state'),state);
   assert.equal(c.getItem('pf:alerts'),'private-alert');
+  assert.equal(c.getItem('pf:seen'),'private-headline');
   assert.equal(c.getItem('pf:history'),null);
   full=true;
   c.removeItem('pf:alerts');
