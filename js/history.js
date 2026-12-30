@@ -30,6 +30,9 @@ export function loadRanges(symbol, redraw) {
       redraw();
       const cache = await caches.open('pf-bars-v1');
       await cache.put(url, new Response(JSON.stringify(raw)));
+      const files = await cache.keys();
+      // Bound the disk footprint too. This cache contains only detailed ranges.
+      for (const file of files.slice(0, Math.max(0, files.length - 50))) await cache.delete(file);
     } catch {} // ordinary close charts still work with a missing or stale file
     finally {
       state.pending = false;

@@ -2,6 +2,7 @@
 // What testing showed: the direction of a price is close to a coin toss with a known tilt, while the size of its moves
 // can be forecast fairly well. So the chance of a rise stays near the usual rate, and the useful part is the risk.
 import MODEL from './outlook-model.js';
+import {tradingDay} from './market.js';
 
 const std = v => { const m = v.reduce((a, b) => a + b, 0) / v.length; return Math.sqrt(v.reduce((a, b) => a + (b - m) ** 2, 0) / v.length); };
 const clip = (v, low, high) => Math.max(low, Math.min(high, v));
@@ -37,22 +38,23 @@ export function estimate(kind, closes, market, model = MODEL[kind]) {
 
 // Broad index funds behave differently from single companies. Any other fund, and one moving far more than an index
 // fund does (such as a leveraged one), is treated like a stock.
+const INDEX_FUNDS = new Set([...MODEL.funds, ...'VXUS VT VEA VWO EFA EEM ACWI SCHX SCHF IXUS IEMG IEFA ITOT'.split(' ')]);
 export function kindOf(item, closes) {
   if (item.type === 'crypto') return 'crypto';
-  return MODEL.funds.includes(item.symbol) && vol(steps(closes.slice(-64)), 63) <= MODEL.fund.riskLevels[2] ? 'fund' : 'stock';
+  return INDEX_FUNDS.has(item.symbol) && vol(steps(closes.slice(-64)), 63) <= MODEL.fund.riskLevels[2] ? 'fund' : 'stock';
 }
 
 // Bond funds behave like neither group the model learned from, so no estimate is honest for them.
-const BONDS = new Set('BND AGG BNDX TLT IEF SHY GOVT LQD HYG JNK MUB TIP SCHP VCIT VCSH VGIT VGSH VGLT BSV BIV BLV SGOV BIL SHV SPAB SCHZ FBND BNDW EMB IGSB USFR JPST MINT'.split(' '));
-export const isBondFund = item => item.type === 'stock' && BONDS.has(item.symbol);
+const BONDS = new Set('BND AGG BNDX TLT IEF SHY GOVT LQD HYG JNK MUB TIP SCHP VCIT VCSH VGIT VGSH VGLT BSV BIV BLV SGOV BIL SHV SPAB SCHZ FBND BNDW EMB IGSB USFR JPST MINT USIG IUSB USHY FLOT SHYG MBB VTEB VCLT SCHI SCHO SCHR TLTW TFLO ICSH SPSB'.split(' '));
+export const isBondFund = item => item.type === 'stock' && (BONDS.has(item.symbol) || /\b(?:bond|treasury|fixed income)\b.*\b(?:fund|etf)\b/i.test(item.name ?? ''));
 
 export function outlook(item, points, marketPoints) {
   if (isBondFund(item)) return null;
   if (!points || !marketPoints) return null;
   const closes = points.map(p => p[1]), kind = kindOf(item, closes), result = estimate(kind, closes, marketPoints.map(p => p[1]));
   if (!result) return null;
-  const year = closes.slice(-253), high = Math.max(...year);
-  return {...result, kind, asOf: points.at(-1)[0], belowHigh: 1 - closes.at(-1) / high, fullYear: closes.length >= 253};
+  const year = closes.slice(kind === 'crypto' ? -365 : -253), high = Math.max(...year);
+  return {...result, kind, asOf: points.at(-1)[0], belowHigh: 1 - closes.at(-1) / high, fullYear: closes.length >= (kind === 'crypto' ? 365 : 253)};
 }
 
 export const horizonName = days => days < 45 ? '1 month' : days < 150 ? '3 months' : '1 year';
@@ -63,8 +65,9 @@ export const leaning = h => h.up - h.usual >= .015 ? 'better' : h.up - h.usual <
 const DAY = 86_400_000;
 export function noteEstimate(log, id, o) {
   const h = o.horizons[0], list = log[id] ?? [], last = list.at(-1)?.[0] ?? 0, short = n => +n.toFixed(4);
+  if (h.days && h.days !== 21 && h.days !== 30) return null;
   if (o.asOf - last < 7 * DAY) return null;
-  return {...log, [id]: [...list, [o.asOf, short(h.up), short(h.fall10), short(h.low), short(h.high)]].slice(-104)};
+  return {...log, [id]: [...list, [o.asOf, short(h.up), short(h.fall10), short(h.low), short(h.high), h.days ?? null]].slice(-104)};
 }
 // Prices come from the saved history, which is adjusted for splits.
 export function review(log, history) {
@@ -72,10 +75,21 @@ export function review(log, history) {
   for (const [id, list] of Object.entries(log)) {
     const points = history[id]?.points;
     if (!points) continue;
-    for (const [day, up, fall, low, high] of list) {
-      const start = points.find(p => p[0] === day), end = points.find(p => p[0] >= day + 30 * DAY);
-      if (!start || !end || end[0] - day > 37 * DAY) continue;
-      const move = end[1] / start[1] - 1;
+    const prices = new Map(points);
+    for (const [day, up, fall, low, high, horizon] of list) {
+      if (!Number.isSafeInteger(day) || Math.abs(day) > 8e15 || !prices.has(day)) continue;
+      let due = day + 30 * DAY;
+      if (horizon === 21) {
+        due = day;
+        for (let count = 0; count < 21;) {
+          due += DAY;
+          if (tradingDay(due)) count++;
+        }
+      }
+      // Legacy records used the first available close after 30 calendar days.
+      const start = prices.get(day), end = horizon ? prices.get(due) : points.find(p => p[0] >= due && p[0] <= due + 7 * DAY)?.[1];
+      if (!start || !end) continue;
+      const move = end / start - 1;
       r.n++; r.up += up; r.fall += fall; r.rose += move > 0; r.fell += move <= -.1; r.inside += move >= low && move <= high;
     }
   }
@@ -93,18 +107,21 @@ export function verdict(o, h, share = 0) {
     : `The odds are ${points} points ${lean} than usual. In testing, a tilt like this was only just better than guessing.`];
   if (o.kind === 'crypto') lines.push('Over a typical month, more coins fell than rose.');
   lines.push({high: `It has been moving more than most ${kinds}, so expect a rougher ride.`, low: `It has been calmer than most ${kinds}.`, typical: `Its swings are about normal for ${kinds}.`}[o.risk]);
-  if (o.belowHigh >= .2) lines.push(`It's ${pct(o.belowHigh)} below its highest close of the past year. That alone doesn't make it a bargain.`);
+  if (o.belowHigh >= .2) lines.push(`It's ${pct(o.belowHigh)} below its highest close ${o.fullYear ? 'of the past year' : 'in the available history'}. That alone doesn't make it a bargain.`);
   if (share >= .25) lines.push(`It's already ${pct(share)} of your portfolio, so buying more would lean further on one thing.`);
   return {title: {level: 'No clear signal either way', better: 'Slightly better odds than usual', worse: 'Slightly worse odds than usual'}[lean], text: lines.join(' ')};
 }
 
 export function trust(o, h) {
   const t = h.test, lines = [
-    `Tested on ${t.tested.toLocaleString('en-US')} past cases from ${t.from} to ${t.to}, using only what was known at the time.`,
+    `Tested on ${t.tested.toLocaleString('en-US')} past cases from ${t.from} to ${t.to}, using overlapping samples. These are not independent observations.`,
     o.kind === 'stock' ? 'Chance of a rise: barely better than quoting the average every time.' : "Chance of a rise: this is the historical average. Nothing tested beat it.",
     `Chance of a fall: for the riskiest tenth it said ${pct(t.riskiestSaid)} on average, and ${pct(t.riskiestWas)} did fall that far.`,
     `Likely range: meant to hold 8 times in 10. It held ${pct(t.inRange)} of the time, and ${pct(t.inRangeWorst)} in its worst year.`,
     "It only knows past prices. It can't see news, earnings, debt or whether the price is fair."];
+  if (t.inRangeWorst < .5 || Math.abs(t.riskiestSaid - t.riskiestWas) > .08)
+    lines.unshift('Poor calibration for this horizon. The model missed risk substantially in testing.');
+  lines.push('The historical universe used full-history filters. Missing and discontinued investments can bias results.');
   if (o.kind === 'stock') lines.push('Companies that failed are mostly missing from the test data, so real risk is somewhat higher.');
   if (o.kind === 'crypto') lines.push("Only one month is shown, because longer forecasts for coins failed testing.");
   return lines;

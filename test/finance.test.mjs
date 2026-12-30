@@ -1,0 +1,109 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {activity, activityCSV, activityTotals, cleanTrades, sameMoney, settle, spending, splitLabel} from '../js/trades.js';
+import {dayReturn, position, series, totals, tradeSeries} from '../js/math.js';
+import {createStore, makeBackup, readBackup} from '../js/store.js';
+import {readBars, withHistory} from '../js/bars.js';
+
+const day = n => Date.UTC(2025, 0, n);
+const quote = {price: 210, prev: 110, at: day(3) + 20 * 3_600_000};
+const buy = (d, n, p, fee) => ({d: day(d), k: 'buy', n, p, fee});
+const sell = (d, n, p, fee) => ({d: day(d), k: 'sell', n, p, fee});
+function stock(...rows) {
+  const trades = cleanTrades(rows), {shares, cost, ...sum} = settle(trades);
+  return {id: 'stock:ABC', type: 'stock', symbol: 'ABC', trades, shares, cost, sum};
+}
+
+test('selling before buying again on one day resets average cost in execution order', () => {
+  const item = stock(buy(2, 1, 100), sell(3, 1, 120), buy(3, 1, 200));
+  assert.equal(item.cost, 200);
+  assert.equal(item.sum.realized, 20);
+  assert.equal(settle(cleanTrades([sell(1, 1, 1), buy(1, 1, 1)])).short, true);
+  const pos = position(item, quote);
+  assert.equal(pos.day, 20);
+  assert.equal(dayReturn(pos), 20 / 310);
+});
+
+test('reverse splits in older six-decimal feeds allow sale of every resulting share', () => {
+  for (const factor of [1 / 3, .333333, 1 / 7, .142857]) {
+    const units = Math.round(1 / factor);
+    const result = settle([buy(1, units, 10), sell(3, 1, 100)], {splits: [[day(2), factor]]});
+    assert.equal(result.shares, null);
+    assert.equal(result.short, false);
+    assert.equal(result.realized, 100 - 10 * units);
+    assert.equal(splitLabel(factor), '1-for-' + units);
+  }
+});
+
+test('session gain includes new purchases and exited positions but excludes stale stock days and idle cash', () => {
+  const a = stock(buy(3, 2, 200, 1));
+  const b = {...stock(buy(1, 1, 100), sell(3, 1, 120, 2)), id: 'b'};
+  const c = {...stock(buy(1, 1, 100)), id: 'c'};
+  const t = totals([a, b, c], {[a.id]: quote, b: quote, c: {...quote, at: quote.at - 86400000}}, 500);
+  assert.deepEqual([t.value, t.day, t.dayBase, t.noChange], [1130, 27, 511, 1]);
+  assert.equal(position(stock(buy(4, 1, 200)), quote).day, null);
+  assert.equal(position(stock(buy(3, 1, null)), quote).day, null);
+});
+
+test('fees are counted once in spend, basis, proceeds, gains, activity and backup', () => {
+  const item = stock(buy(1, 2, 100, 2), sell(2, 1, 150, 1));
+  assert.equal(item.cost, 101);
+  assert.equal(item.sum.realized, 48);
+  assert.deepEqual(spending([item]), {buys: 1, missing: 0, gross: 202, net: 53, basis: 101});
+  const rows = activity([item], {});
+  assert.deepEqual(activityTotals(rows), {buy: 202, sell: 149, profit: 48});
+  assert.match(activityCSV(rows), /149.00,48.00,Entered,1/);
+  const store = createStore({getItem() {}, setItem() {}});
+  store.replace([]);
+  store.add('stock', 'ABC', {shares: 2, cost: 100, fee: 2, day: day(1)});
+  assert.equal(readBackup(makeBackup(store.state)).items[0].cost, 101);
+});
+
+test('a manual ex-date adjustment preserves estimates for unrelated payments', () => {
+  const manual = {k: 'dividend', d: day(2), n: 5, matchDate: true};
+  const facts = {dividends: [[day(2), 1], [day(3), 2]]};
+  const rows = cleanTrades([buy(1, 10, 3), manual]);
+  assert.equal(settle(rows, facts).dividends, 25);
+  assert.equal(settle([...rows, {...manual, matchDate: false}], facts).dividends, 10);
+});
+
+test('invested history distinguishes changing quantities from investment profit', () => {
+  const item = stock(buy(1, 2, 100, 2), sell(2, 1, 150, 1));
+  const seriesFor = i => tradeSeries([i], {[i.id]: {points: [[day(1), 100], [day(2), 150]]}}, {[i.id]: quote}, {});
+  const result = seriesFor(item);
+  assert.deepEqual(result.invested, [[day(1), 200], [day(2), 150], [day(3), 210]]);
+  assert.deepEqual(result.gains, [[day(1), -2], [day(2), 97], [day(3), 157]]);
+  const unknown = seriesFor(stock(buy(1, 2, null), sell(2, 1, 150)));
+  assert.equal(unknown.gains, null);
+  assert.deepEqual(unknown.invested, result.invested);
+});
+
+test('SPY comparison avoids future or excessively old prices and uses fee-inclusive cash flows', () => {
+  const market = [[day(2), 100], [day(20), 200]];
+  assert.equal(sameMoney([[buy(1, 1, 100)]], market), null);
+  assert.equal(sameMoney([[buy(12, 1, 100)]], market), null);
+  assert.equal(sameMoney([[buy(2, 1, 100, 1)]], market).gain, 101);
+});
+
+test('a valuation chart ends at the quote used for the balance, and bars retain older closes', () => {
+  const points = [[day(1), 100], [day(2), 150], [day(4), 202]];
+  assert.deepEqual(series({type: 'stock'}, {points}, quote).at(-1), [day(3), 210]);
+  const bars = [[day(2), 150, 145, 151, 144], [day(4), 202, 200, 210, 180]];
+  assert.deepEqual(withHistory(points, bars), [points[0], ...bars]);
+  assert.throws(() => readBars([[0, 1, 1, 1, 1], [100000001, 1, 1, 1, 1]]));
+});
+
+test('chart averages and oscillators use complete history and honest warmup periods', async () => {
+  const {indicators} = await import('../js/chart-tools.js');
+  const line = indicators(Array.from({length: 100}, (_, t) => [t, t + 1]));
+  assert.equal(line.get(18).fast, null);
+  assert.equal(line.get(19).fast, 10.5);
+  assert.equal(line.get(49).slow, 25.5);
+  assert.equal(line.get(13).rsi, null);
+  assert.equal(line.get(14).rsi, 100);
+  assert.equal(line.get(24).macd, null);
+  assert.equal(line.get(32).signal, null);
+  assert.ok(Math.abs(line.get(33).signal - 7) < 1e-10);
+  const flat = indicators(Array.from({length: 20}, (_, t) => [t, 1]));
+  assert.equal(flat.get(19).rsi, 50);
+});

@@ -1,7 +1,11 @@
 // The Watchlist screen: search, groups, order, and notes about targets that were reached.
-import {ICONS, el, app, button, chips, icon, searchBox, store, toast} from './core.js';
+import {ICONS, el, app, button, chips, icon, searchBox, store, toast, own} from './core.js';
+import {openSheet, field} from './sheet.js';
+import {cleanAmount} from './store.js';
 import {breadth} from './pulse.js';
-import {price, sorted} from './math.js';
+import {adjustTargets, crossedTargets} from './market.js';
+import {looksSplit} from './trades.js';
+import {price, sorted, when} from './math.js';
 import {keyNotice, removeSymbol, row} from './portfolio.js';
 import {play} from './motion.js';
 
@@ -9,21 +13,112 @@ const LONG = 8; // a shorter list needs no search box
 let editing = false;
 const search = searchBox('Search your list', () => app.render()), text = () => search.firstChild.value.trim().toLowerCase();
 
+import {accountKey} from './accounts.js';
+const ALERTS = accountKey('pf:alerts');
+function alertHistory() {
+  try {
+    return JSON.parse(localStorage.getItem(ALERTS) || '[]').filter(h =>
+      typeof h?.id === 'string' && Number.isFinite(h.at) && Number.isFinite(h.price) && Number.isFinite(h.target)).slice(0, 100);
+  } catch { return []; }
+}
+
+function recordAlerts(id, hits) {
+  try {
+    const rows = [...hits.map(({side, price, target, at}) => ({id, side, price, target, at})), ...alertHistory()];
+    localStorage.setItem(ALERTS, JSON.stringify(rows.slice(0, 100)));
+    return true;
+  } catch { return false; }
+}
+
+function alertSheet() {
+  const items = store.state.items.filter(i => store.quotes[i.id]?.price);
+  const pick = el('select', {id: 'alert-symbol'}, items.map(i => el('option', {value: i.id}, i.symbol, i.type === 'crypto' && ' (crypto)')));
+  const above = field('alert-up', 'Rise by (%)', {inputmode: 'decimal'});
+  const below = field('alert-down', 'Fall by (%)', {inputmode: 'decimal'});
+  const preview = el('p', {class: 'fine', role: 'status'}), result = el('p', {role: 'status'});
+  let shown;
+  function calculate(event) {
+    event?.preventDefault();
+    const item = store.find(pick.value), quote = store.quotes[pick.value];
+    if (!item || !quote) return;
+    const changed = event && shown?.price !== quote.price;
+    shown = quote;
+    const up = cleanAmount(above[1].value), down = cleanAmount(below[1].value);
+    const high = up ? quote.price * (1 + up / 100) : null, low = down ? quote.price * (1 - down / 100) : null;
+    preview.textContent = `${item.symbol} at ${price(quote.price)} · ${when(quote.at)}`;
+    result.textContent = '';
+    if (!up && !down && !event && up === null && down === null) return;
+    if (up === undefined || down === undefined || up === 0 || down === 0 || down >= 100 ||
+        (!high && !low) || high && (!Number.isFinite(high) || high <= quote.price) || low && low >= quote.price) {
+      result.textContent = 'Enter a positive percentage for either side or both. A fall must be less than 100%.';
+      return;
+    }
+    const text = [high && 'Above ' + price(high), low && 'Below ' + price(low)].filter(Boolean).join(' · ');
+    result.textContent = text;
+    if (!event) return;
+    if (changed) { result.textContent = 'Price changed. Review the new targets and tap again. ' + text; return; }
+    if ((item.above || item.below) && !confirm(`Replace existing targets for ${item.symbol} with these fixed prices? ${text}`)) return;
+    store.edit(item.id, {above: high, below: low, targetAt: Date.now(), hit: null});
+    result.textContent = store.saveFailed || store.conflict || store.damaged ? 'Could not save targets.' : 'Targets saved. ' + text;
+    app.render();
+  }
+  const form = el('form', {onsubmit: calculate, oninput: () => calculate()},
+    el('label', {for: pick.id}, 'Symbol'), pick, preview, above, below,
+    el('p', {class: 'fine'}, 'These percentages set fixed prices from the displayed quote. Leave one side blank for a single target. Saving replaces both targets.'),
+    result, el('button', {class: 'primary'}, 'Set targets'));
+  const log = el('div', {class: 'stack'});
+  function redraw() {
+    const rows = alertHistory();
+    log.replaceChildren(el('h3', {}, 'Alert history'),
+      el('p', {class: 'fine'}, 'Up to 100 alerts on this device, separate from backups. Times refer to the quote, not the exact crossing.'),
+      ...rows.map(h => el('p', {}, el('b', {}, h.id.split(':')[1]), h.side === 'above' ? ' rose to ' : ' fell to ',
+        own(price(h.price)), ' · Target ', own(price(h.target)), el('br'), el('small', {}, new Date(h.at).toLocaleString()))),
+      rows.length ? button('Clear history', () => {
+        if (!confirm('Clear alert history on this device? Active targets stay in place.')) return;
+        try { localStorage.removeItem(ALERTS); redraw(); } catch { toast('Could not clear history'); }
+      }, 'secondary') : el('p', {class: 'fine'}, 'No alerts recorded yet.'));
+  }
+  calculate();
+  redraw();
+  openSheet('Price alerts', [el('p', {class: 'fine'}, 'The app checks available quotes while open. Delayed data and gaps can miss a crossing.'),
+    store.state.hidden ? el('p', {}, 'Show amounts in Portfolio to set percentage targets.') : items.length ? form : el('p', {}, 'Waiting for prices.'), log],
+    {redraw: () => { if (shown !== store.quotes[pick.value]) calculate(); redraw(); }});
+}
+
 // Compares prices with targets. Each is reported once, and stays on the list until it is cleared.
 export function checkTargets() {
   for (const i of store.state.items) {
+    if (!i.above && !i.below || store.conflict || store.damaged) continue;
     const q = store.quotes[i.id];
-    if (!q || i.hit) continue;
-    const side = i.above && q.price >= i.above ? 'above' : i.below && q.price <= i.below ? 'below' : null;
-    if (!side) continue;
-    store.mark(i.id, {side, target: i[side], price: q.price, at: q.at});
-    toast(`${i.symbol} ${side === 'above' ? 'rose to' : 'fell to'} your ${price(i[side])} target`, 'Open', () => app.openItem(i.id));
+    if (!q) continue;
+    // Old saves lack a target date. Start tracking splits at their last known quote.
+    const fix = !i.targetAt ? {targetAt: q.at} : adjustTargets(i, store.facts[i.id]?.splits);
+    if (fix) {
+      store.edit(i.id, fix);
+      if (i.targetAt) toast(`${i.symbol} targets adjusted for a split`);
+    }
+    if (i.type === 'stock' && looksSplit(q, store.history[i.id]?.points)) continue;
+    const hits = crossedTargets(fix ? {...i, ...fix} : i, q);
+    if (!hits.length) continue;
+    const [first, other] = i.hit ? [i.hit, hits[0]] : hits;
+    store.mark(i.id, other ? {...first, other} : first);
+    const logged = !store.conflict && !store.damaged && recordAlerts(i.id, hits);
+    const {side, target} = hits[0];
+    const message = hits.length > 1 ? 'crossed both targets' :
+      `${side === 'above' ? 'rose to' : 'fell to'} your ${own(price(target))} target`;
+    toast(`${i.symbol} ${message}` + (logged ? '' : ' · History not saved'), 'Open', () => app.openItem(i.id));
   }
 }
-function reached() {
-  return store.state.items.filter(i => i.hit).map(i => el('section', {class: 'notice line'},
-    el('p', {}, el('b', {}, i.symbol), ` ${i.hit.side === 'above' ? 'rose to' : 'fell to'} ${price(i.hit.price)}, reaching your ${price(i.hit.target)} target.`),
-    button('Clear', () => { store.edit(i.id, {hit: null, [i.hit.side]: null}); app.render(); }, 'quiet')));
+
+function reached(items) {
+  return items.filter(i => i.hit).flatMap(i => [i.hit, i.hit.other].filter(Boolean).map(hit =>
+    el('section', {class: 'notice line'},
+      el('p', {}, el('b', {}, i.symbol), ` ${hit.side === 'above' ? 'rose to' : 'fell to'} ${own(price(hit.price))}, reaching your ${own(price(hit.target))} target. Quote from ${when(hit.at)}.`),
+      button('Clear', () => {
+        const keep = hit === i.hit ? i.hit.other : {...i.hit, other: null};
+        store.edit(i.id, {hit: keep ?? null, [hit.side]: null});
+        app.render();
+      }, 'quiet'))));
 }
 
 function editor(items) {
@@ -41,11 +136,24 @@ function editor(items) {
       document.querySelector(`[data-id="${CSS.escape(item.id)}"] .grip`)?.focus();
     });
     grip.addEventListener('pointerdown', e => {
+      if (!e.isPrimary || e.button !== 0) return;
       grip.setPointerCapture(e.pointerId);
       list.dataset.busy = ''; // holds off redraws until the row is dropped
       li.classList.add('lifted');
-      let from = e.clientY;
+      let from = e.clientY, latest = e, frame;
       const drag = m => {
+        latest = m;
+        cancelAnimationFrame(frame);
+        const shift = m.clientY < 90 ? -8 : m.clientY > innerHeight - 100 ? 8 : 0;
+        if (shift) frame = requestAnimationFrame(() => {
+          if (!grip.isConnected || !grip.hasPointerCapture(e.pointerId)) return;
+          const before = scrollY;
+          scrollBy(0, shift);
+          if (before !== scrollY) {
+            from -= scrollY - before;
+            drag(latest);
+          }
+        });
         li.style.transform = `translateY(${m.clientY - from}px)`;
         for (const other of [li.previousElementSibling, li.nextElementSibling]) {
           if (!other) continue;
@@ -59,12 +167,13 @@ function editor(items) {
           break;
         }
       };
-      const drop = () => {
+      const drop = event => {
+        cancelAnimationFrame(frame);
         grip.removeEventListener('pointermove', drag);
         delete list.dataset.busy;
         li.classList.remove('lifted');
         li.style.transform = '';
-        store.move(item.id, li.nextElementSibling?.dataset.id);
+        if (event.type === 'pointerup') store.move(item.id, li.nextElementSibling?.dataset.id);
         app.render();
       };
       grip.addEventListener('pointermove', drag);
@@ -82,17 +191,17 @@ export function watchlistView() {
     editing = false;
     return [el('section', {class: 'empty'}, el('h2', {}, 'Nothing here yet'), el('p', {}, 'Add a stock, ETF or coin to follow its price.'), button('Add a symbol', () => app.openAdd(), 'primary'))];
   }
-  if (editing) return [el('div', {class: 'line'}, el('p', {class: 'fine'}, 'Drag to reorder. Pinned ones stay at the top.'), button('Done', () => { editing = false; app.render(); }, 'quiet')), editor(items)];
+  if (editing) return [el('div', {class: 'line'}, el('p', {class: 'fine'}, 'Drag to set My order. Pins take priority on the watchlist.'), button('Done', () => { editing = false; app.render(); }, 'quiet')), editor(items)];
   const groups = [...new Set(items.map(i => i.group).filter(Boolean))].sort(), group = groups.includes(store.state.group) ? store.state.group : '', q = items.length > LONG ? text() : '';
   const found = items.filter(i => (!group || i.group === group) && (!q || i.symbol.toLowerCase().includes(q) || (store.nameOf(i) ?? '').toLowerCase().includes(q)));
   const list = sorted(found, store.quotes, sort), shown = [...list.filter(i => i.pinned), ...list.filter(i => !i.pinned)];
   app.order = shown.map(i => i.id);
-  return [...reached(), keyNotice(), breadth(items),
+  return [...reached(found), keyNotice(found), breadth(found), button('Price alerts', alertSheet, 'quiet'),
     items.length > LONG ? search : null,
     groups.length ? chips('Group', [['', 'All'], ...groups.map(g => [g, g])], group, g => { store.set({group: g}); app.render(); }) : null,
     items.length > 2 ? chips('Order', [['added', 'My order'], ['up', 'Gainers'], ['down', 'Losers'], ['name', 'A to Z']], sort, how => { store.set({sort: how}); app.render(); }) : null,
     shown.length ? el('ul', {class: 'list watch-prices'},
       el('li', {class: 'price-head'}, el('span', {}, 'Symbol'), el('span', {}, '1 month'), el('span', {}, 'Price · day')),
       shown.map(i => row(i))) : el('p', {class: 'fine'}, 'Nothing on your list matches.'),
-    items.length > 1 && !q && !group ? button('Reorder or remove', () => { editing = true; app.render(); }, 'quiet wide') : null];
+    items.length > 1 && !q && !group ? button('Reorder or remove', () => { editing = true; store.set({sort: 'added'}); app.render(); }, 'quiet wide') : null];
 }

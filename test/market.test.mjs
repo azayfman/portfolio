@@ -1,0 +1,131 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {createSync} from '../js/sync.js';
+import {createBackfill} from '../js/backfill.js';
+import {createStore} from '../js/store.js';
+import {createDaily, join, readDaily} from '../js/daily.js';
+import {getQuote, getToday, getHistory, QuoteError} from '../js/providers.js';
+import {adjustTargets, closeOf, crossedTargets, isOpen, lastClosed} from '../js/market.js';
+
+test('US equity half-days change both the open flag and the daily close', () => {
+  for (const [date, hour] of [['2025-07-03', 17], ['2026-11-27', 18], ['2026-12-24', 18]]) {
+    const day = Date.parse(date), close = day + hour * 3_600_000;
+    assert.equal(closeOf(day), close);
+    assert.ok(isOpen(close - 1) && !isOpen(close));
+    assert.equal(lastClosed(close), day);
+    assert.ok(lastClosed(close - 1) < day);
+  }
+});
+
+test('split adjustment runs once, quotations and intraday extremes respect target dates', () => {
+  const item = {type: 'stock', above: 110, below: 90, targetAt: Date.parse('2026-12-21T20:00Z')};
+  const day = Date.parse('2026-12-22'), splits = [[day, 2]];
+  const next = {...item, ...adjustTargets(item, splits)};
+  assert.equal(next.above, 55);
+  assert.equal(next.below, 45);
+  assert.equal(adjustTargets(next, splits), null);
+  assert.deepEqual(crossedTargets(next, {at: item.targetAt, price: 100, closing: true}), []);
+  const q = {at: closeOf(day), price: 51, high: 56, low: 42};
+  const hits = crossedTargets(next, q);
+  assert.deepEqual(hits.map(x => x.side), ['above', 'below']);
+  assert.deepEqual(crossedTargets({...next, hit: hits[0]}, q), [hits[1]]);
+  assert.deepEqual(crossedTargets({...next, targetAt: q.at - 3600_000}, q), []);
+});
+
+test('partial or stale history does not truncate newer dates and bad ranges are omitted', () => {
+  const original = [[1, 10], [2, 20], [3, 30], [4, 40]];
+  assert.deepEqual(join(original, [[1, 9], [3, 29]]), [[1, 9], [2, 20], [3, 29], [4, 40]]);
+  const f = {d: [18000, 1], p: [2, 3], q: [1, 4, 2]};
+  const {quote} = readDaily(f);
+  assert.deepEqual([quote.price, quote.open, quote.high, quote.low], [3, null, null, null]);
+  assert.throws(() => readDaily({...f, x: [[18001, 0]]}));
+  assert.throws(() => readDaily({...f, v: [[18002, 10]]}));
+});
+
+test('independently cached files cannot be marked with a different revision', async t => {
+  t.mock.method(globalThis, 'fetch', async () => Response.json({revision: 'old', d: [18000], p: [2]}));
+  const daily = createDaily('market/');
+  await assert.rejects(daily.stock('ABC', undefined, 'new'), /revision/);
+  await assert.rejects(daily.symbols(undefined, 'new'), /revision/);
+});
+
+test('stock providers reject missing timestamps, distinguish plan errors, and share a quota', async t => {
+  let response = () => Response.json({c: 10});
+  t.mock.method(globalThis, 'fetch', async () => response());
+  const item = {type: 'stock', symbol: 'ABC'};
+  await assert.rejects(getQuote(item, {key: 'test'}), {kind: 'network'});
+  response = () => new Response(null, {status: 403});
+  await assert.rejects(getQuote(item, {key: 'test'}), {kind: 'denied'});
+  response = () => Response.json({values: [{datetime: '2025-01-02', close: '10'}]});
+  const options = {chartKey: 'test'};
+  for (let i = 0; i < 8; i++) await getHistory(item, options);
+  await assert.rejects(getToday(item, options), {kind: 'limit'});
+});
+
+test('failing quotes rotate to the back without falsely reporting success', async () => {
+  const items = Array.from({length: 51}, (_, n) => ({id: String(n), type: 'stock'}));
+  const calls = [], store = {state: {items, key: 'test'}, quotes: {}};
+  const sync = createSync({store, isOnline: () => true, isVisible: () => true, onChange() {},
+    getQuote: async item => { calls.push(item.id); throw new QuoteError('unknown'); }});
+  try {
+    await sync.wake();
+    assert.equal(calls.length, 50);
+    assert.equal(sync.status, 'partial');
+    await sync.wake();
+    assert.equal(new Set(calls).size, 51);
+  } finally { sync.offline(); }
+});
+
+test('only failed symbols are retried before the next regular refresh', async t => {
+  t.mock.timers.enable({apis: ['setTimeout']});
+  const calls = [], store = createStore({getItem() {}, setItem() {}});
+  store.replace(store.state.items.filter(i => i.type === 'crypto'));
+  const sync = createSync({store, isOnline: () => true, isVisible: () => true, onChange() {},
+    getQuote: async i => {
+      calls.push(i.symbol);
+      if (i.symbol === 'ETH') throw new QuoteError('network');
+      return {price: 10, at: Date.now()};
+    }});
+  try {
+    await sync.wake();
+    t.mock.timers.tick(1_000);
+    assert.deepEqual(calls, ['BTC', 'ETH', 'ETH']);
+  } finally { sync.offline(); }
+});
+
+test('a failing coin does not block stocks and explicit refresh rechecks the daily revision', async () => {
+  const store = createStore({getItem() {}, setItem() {}});
+  store.replace(store.state.items.filter(i => ['BTC', 'SPY'].includes(i.symbol)));
+  store.set({chartKey: 'test'});
+  let checks = 0;
+  const daily = {latest: async () => String(++checks), stock: async () => readDaily({d: [18000], p: [10]}), symbols: async () => []};
+  const fill = createBackfill({store, daily, onChange() {}, getHistory: async i => {
+    if (i.type === 'crypto') throw new QuoteError('network');
+    return [[18001 * 86_400_000, 12]];
+  }});
+  await fill.run();
+  assert.equal(store.history['stock:SPY'].points.at(-1)[1], 12);
+  await fill.run();
+  assert.equal(checks, 1);
+  await fill.run(true);
+  assert.equal(checks, 2);
+});
+
+test('after hours a late fetch cannot make a prior session look settled', async () => {
+  const close = Date.parse('2026-12-24T18:00Z'), now = close + 60 * 60_000;
+  const store = createStore({getItem() {}, setItem() {}});
+  store.replace(store.state.items.filter(i => ['AAPL', 'SPY'].includes(i.symbol)));
+  store.set({key: 'test'});
+  store.saveQuote('stock:AAPL', {price: 10, at: close, fetchedAt: now});
+  store.saveQuote('stock:SPY', {price: 20, at: close - 86_400_000, fetchedAt: now});
+  const calls = [];
+  const sync = createSync({store, now: () => now, isOnline: () => true, isVisible: () => true, onChange() {},
+    getQuote: async item => { calls.push(item.symbol); return {price: 12, at: close}; }});
+  try {
+    await sync.refresh();
+    await sync.refresh();
+    assert.deepEqual(calls, ['SPY']);
+    await sync.wake();
+    assert.equal(calls.length, 3);
+  } finally { sync.offline(); }
+});

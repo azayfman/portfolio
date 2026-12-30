@@ -1,0 +1,142 @@
+import {app, button, dateName, el, own, store} from './core.js';
+import {openSheet} from './sheet.js';
+import {activity, today} from './trades.js';
+import {change, gainSeries, money, percent, totals} from './math.js';
+import {returns, risk, annualReturn, project, compareLots} from './reports.js';
+
+const day = 86400000;
+const note = text => el('p', {class:'fine'}, text);
+const fact = (title, value) => el('div', {}, el('dt', {}, title), el('dd', {}, value));
+const grid = (...children) => el('dl', {class:'facts'}, ...children);
+const section = (name, ...nodes) => el('section', {class:'part stack'}, el('h3', {}, name), nodes);
+const field = (name, value, min = 0, max = 1e12) => el('label', {}, name,
+  el('input', {value, type:'number', min, max, step:'any', required:true, inputmode: min < 0 ? 'text' : 'decimal'}));
+
+function performance(rows) {
+  const gains = gainSeries(store.state.items, store.history, store.quotes, store.facts);
+  const series = returns(gains, rows), stats = risk(series);
+  if (!stats) return note('Complete trade dates, costs and price history are needed to calculate returns.');
+  const end = series.at(-1), year = new Date(end.date).getUTCFullYear(), annual = annualReturn(series);
+  const cuts = [['Week', end.date-7*day], ['Month', end.date-30*day], ['Year to date', Date.UTC(year,0,1)-day], ['Year',end.date-365*day], ['Since first trade',null]];
+  const groups = new Map();
+  for (const row of series) {
+    const month = new Date(row.date).toISOString().slice(0,7);
+    groups.set(month, (groups.get(month) ?? 1) * (1+row.r));
+  }
+  return section('Investment returns', note('Through ' + dateName(end.date) + '. Estimated time-weighted returns with buys at the start of each day and sales and dividends at the end. Excludes separate cash.'),
+    grid(cuts.map(([name, cutoff]) => {
+      const start = cutoff && series.findLast(r => r.date <= cutoff);
+      if (cutoff && (!start?.index || cutoff-start.date > 5*day)) return null;
+      return fact(name, percent(end.index/(start?.index ?? 1)-1,1));
+    }), annual === null ? null : fact('Annual money-weighted return', percent(annual,1)),
+    fact('Max drawdown',percent(stats.drawdown,1)),
+    stats.trough && fact('Recovery',stats.recovery ? dateName(stats.recovery) : 'Still below peak')),
+    note('Drawdown uses the deepest decline from a previous peak. Monthly values include partial months.'),
+    el('details', {}, el('summary', {}, 'Monthly returns'), grid([...groups].reverse().map(([month, index]) => fact(month,percent(index-1,1))))),
+    store.state.hidden ? null : grid([['Best',stats.best],['Worst',stats.worst]].map(([label,row]) => fact(label + ' interval ending ' + dateName(row.date), change(row.change)))));
+}
+
+function income(rows) {
+  const dividends = rows.filter(r => r.k === 'dividend');
+  const recent = dividends.filter(r => r.d > today()-365*day && r.d <= today()).reduce((a,r) => a+r.amount,0);
+  const years = new Map();
+  for (const r of rows) {
+    if (!['dividend','sell'].includes(r.k)) continue;
+    const key = new Date(r.d).getUTCFullYear(), x = years.get(key) ?? {income:0, profit:0};
+    if (r.k === 'dividend') x.income += r.amount;
+    else if (x.profit !== null) x.profit = r.profit == null ? null : x.profit + r.profit;
+    years.set(key,x);
+  }
+  return section('Dividends & sales', grid(fact('Trailing 12 months',own(money(recent))), fact('Monthly average',own(money(recent/12))),
+    fact('Lifetime fees',own(money(rows.reduce((sum,r) => sum + (r.fee || 0),0))))),
+    note('Includes closed holdings and available estimates on ex-dividend dates. Annual figures use average cost and may differ from tax statements.'),
+    [...years].map(([year, x]) => grid(fact(year + ' dividends', own(money(x.income))), fact(year + ' realized', x.profit == null ? 'Incomplete' : own(change(x.profit))))));
+}
+
+function lotReport(items) {
+  const traded = items.filter(item => item.sum.sales);
+  if (!traded.length) return null;
+  return el('details', {class:'part'}, el('summary', {}, 'Compare FIFO and LIFO'),
+    note('Estimates by symbol, using recorded fees and available splits. FIFO sells oldest shares first. LIFO sells newest first. Your portfolio keeps average cost. Tax adjustments are excluded.'),
+    traded.map(i => {
+      const splits = store.facts[i.id]?.splits;
+      const fifo = compareLots(i.trades, splits), lifo = compareLots(i.trades, splits, true);
+      return el('section', {class:'part'}, el('h3', {}, i.symbol),
+        !fifo || !lifo ? note('Check trade dates, costs and quantities.') : [
+          grid(fact('FIFO realized', change(fifo.realized)), fact('FIFO basis left', money(fifo.basis)),
+            fact('LIFO realized', change(lifo.realized)), fact('LIFO basis left', money(lifo.basis))),
+          [fifo, lifo].map((method, index) => method.lots.length ? el('details', {},
+            el('summary', {}, index ? 'Remaining LIFO lots' : 'Remaining FIFO lots'),
+            grid(method.lots.map(l => fact(dateName(l.date), l.quantity.toLocaleString('en-US', {maximumFractionDigits:8}) + ' × ' + money(l.price))))) : null)]);
+    }));
+}
+
+function simulation(items) {
+  const available = items.filter(i => store.quotes[i.id]);
+  if (!available.length) return null;
+  const symbol = el('select', {'aria-label':'Simulated investment'}, available.map(i => el('option',{value:i.id},i.symbol+' · '+i.type)));
+  const spend = field('Hypothetical purchase ($)', 1000, .01), move = field('Price change (%)',0,-100,10000);
+  const output = el('div',{'aria-live':'polite'});
+  function preview() {
+    const q = store.quotes[symbol.value], n = +spend.lastChild.value, r = +move.lastChild.value / 100;
+    if (!q || !spend.lastChild.validity.valid || !move.lastChild.validity.valid) return output.replaceChildren();
+    output.replaceChildren(grid(fact('Units at last quote',(n/q.price).toLocaleString('en-US',{maximumFractionDigits:8})),
+      fact('Scenario value',money(n*(1+r))), fact('Gain or loss',change(n*r))));
+  }
+  preview();
+  return el('details', {class:'part',oninput:preview},el('summary',{},'Simulate a purchase'),
+    el('div',{class:'stack'},note('Uses the last available quote and fractional units. No fees, taxes or orders. Does not change your holdings.'),symbol,spend,move,output));
+}
+
+function plan(t) {
+  const start = field('Starting balance ($)', t.unpriced ? '' : t.value.toFixed(2)), monthly = field('Monthly deposit ($)', 0),
+    rate = field('Assumed annual return (%)', 0,-99,100), years = field('Years',10,1,80), goal = field('Target balance ($)', store.state.goal ?? '');
+  years.lastChild.step = '1';
+  goal.lastChild.required = false;
+  const result = el('div', {'aria-live':'polite'});
+  const update = () => {
+    const inputs = [start,monthly,rate,years,goal].map(l => l.lastChild);
+    if (inputs.some(i => !i.validity.valid)) return result.replaceChildren();
+    const [a,b,c,d,g] = inputs.map(i => Number(i.value));
+    const projected = project(a,b,c,d*12);
+    result.replaceChildren(grid(fact('Projected value',money(projected)),fact('Growth',change(projected-a-b*d*12)),
+      g ? fact('Projected goal coverage', (100*projected/g).toFixed(1)+'%') : null));
+  };
+  update();
+  return section('Plan a goal', note('Hypothetical monthly compounding with deposits at month end. Excludes taxes, fees and inflation.'),
+    el('div',{class:'plan',oninput:update},start,monthly,rate,years,goal),result,
+    button('Save target', () => {
+      if (!goal.lastChild.reportValidity()) return;
+      if (store.set({goal:Number(goal.lastChild.value)||null,changed:store.state.changed+1})) {app.render(); openInsights();}
+    }), store.state.goal && !t.unpriced ? note('Current progress · '+(100*t.value/store.state.goal).toFixed(1)+'%') : null);
+}
+
+function ledger() {
+  const {cash, flows} = store.state;
+  const amount = field('Amount ($)', '',.01), date = el('input',{type:'date',required:true,max:new Date(today()).toISOString().slice(0,10)});
+  date.value = date.max;
+  const error = el('p',{role:'alert',class:'error'});
+  function adjust(delta, next) {
+    const balance = Math.round(((cash || 0)+delta)*100)/100;
+    if (balance<0) {error.textContent='This would make cash negative.';return;}
+    if (store.set({cash: balance || null,flows:next,changed:store.state.changed+1})) {app.render(); openInsights();}
+  }
+  const apply = sign => {
+    if (!amount.lastChild.reportValidity() || !date.reportValidity()) return;
+    const delta = sign * Math.round(Number(amount.lastChild.value)*100)/100;
+    adjust(delta,[...flows,{amount:delta,d:Date.parse(date.value)}]);
+  };
+  return section('Cash transfers',grid(fact('Cash',money(cash||0)),fact('Net transfers',change(flows.reduce((s,f)=>s+f.amount,0)))),
+    note('Transfers update cash immediately. Manual cash edits, trades and dividends are separate. Only transfers entered here count toward net deposits.'),
+    amount,el('label',{},'Transfer date',date), error,
+    el('div',{class:'pair-buttons'},button('Deposit',()=>apply(1)),button('Withdraw',()=>apply(-1))),
+    [...flows].reverse().map(f=>el('div',{class:'line'},dateName(f.d),change(f.amount),button('Undo transfer',()=>{
+      if (confirm('Reverse this cash transfer?')) adjust(-f.amount,flows.filter(x=>x!==f));
+    },'quiet'))));
+}
+export function openInsights() {
+  const {items, hidden, cash} = store.state, t = totals(items, store.quotes, cash), rows = activity(items, store.facts);
+  openSheet('Performance & planning',el('div',{class:'stack'},
+    hidden === 'all' ? note('Show percentages on Portfolio to view performance.') : [performance(rows),income(rows)],
+    hidden ? note('Show amounts on Portfolio to plan goals and record cash transfers.') : [lotReport(items),ledger(),simulation(items),plan(t)]));
+}

@@ -1,6 +1,7 @@
 // The files in the market-data branch: closing prices and facts for the most traded US stocks, prepared once a day by
 // .github/workflows/market.yml. They need no key, and are usually a day or two old.
 import {closeOf} from './market.js';
+import {validBar} from './bars.js';
 import {getJSON} from './providers.js';
 
 const DAY = 86_400_000;
@@ -24,25 +25,47 @@ export function readDaily(f) {
   if (!last || points.some(([d, price], i) => !Number.isFinite(d) || !(price > 0) || !Number.isFinite(price) || (i && d <= points[i - 1][0]))) {
     throw new Error('Invalid daily prices');
   }
-  const days = list => (list ?? []).map(([day, n]) => [day * DAY, n]);
+  const days = list => (list ?? []).map(([day, n], i) => {
+    if (!Number.isSafeInteger(day) || day * DAY > last[0] || !Number.isFinite(n) || n <= 0 ||
+        (i && day <= list[i - 1][0])) throw new Error('Invalid corporate action');
+    return [day * DAY, n];
+  });
+  const valid = validBar([...last.slice(0, 2), open, high, low]);
   return {
     points,
-    quote: {price: last[1], prev: points.at(-2)?.[1] ?? null, open: open ?? null, high: high ?? null, low: low ?? null, at: closeOf(last[0]), closing: true},
+    quote: {price: last[1], prev: points.at(-2)?.[1] ?? null, open: valid ? open : null, high: valid ? high : null, low: valid ? low : null, at: closeOf(last[0]), closing: true},
     facts: {name: f.n, sector: f.s ?? null, industry: f.i ?? null, country: f.c ?? null, about: f.a ?? null, splits: days(f.x), dividends: days(f.v), reports: (f.e ?? []).map(d => d * DAY), shares: f.m ?? null, earned: f.r ?? null},
   };
 }
 
 export function createDaily(base) {
-  const get = (name, signal) => getJSON(base + name, signal);
+  // Files can be cached independently. Don't mark yesterday's data as today's revision.
+  const get = async (name, signal, revision) => {
+    const data = await getJSON(base + name, signal);
+    if (revision && (data.revision || revision.endsWith('.2')) && data.revision !== revision) {
+      throw new Error('Mismatched market data revisions');
+    }
+    return data;
+  };
   return {
-    latest: async signal => String((await get('latest.json', signal)).revision),
-    symbols: async signal => (await get('index.json', signal)).symbols,
-    stock: async (symbol, signal) => readDaily(await get(`s/${encodeURIComponent(symbol)}.json`, signal)),
+    latest: async signal => {
+      const {revision} = await get('latest.json', signal);
+      if (typeof revision !== 'string' || !revision) throw new Error('Missing market revision');
+      return revision;
+    },
+    symbols: async (signal, revision) => (await get('index.json', signal, revision)).symbols,
+    stock: async (symbol, signal, revision) => readDaily(await get(`s/${encodeURIComponent(symbol)}.json`, signal, revision)),
   };
 }
 
-// Two runs of prices as one. Where they overlap, the second is used.
-export const join = (older, newer) => newer.length ? [...older.filter(p => p[0] < newer[0][0]), ...newer] : older;
+// Never lose newer closes to a stale or incomplete provider response.
+export function join(older, newer) {
+  if (!newer.length || !older.length) return newer.length ? newer : older;
+  if (older.at(-1)[0] < newer[0][0]) return [...older, ...newer];
+  const points = new Map(older.map(p => [p[0], p]));
+  for (const p of newer) points.set(p[0], p);
+  return [...points.values()].sort((a, b) => a[0] - b[0]);
+}
 
 // Every day for the past 400 days, one close a week for six years and one a month before that, as in the daily files.
 export function thin(points) {

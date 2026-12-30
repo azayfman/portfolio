@@ -1,6 +1,8 @@
 """Trains and tests the Outlook estimates, and writes js/outlook-model.js.
 
-Not needed to run the app. To retrain (about 2 minutes):
+Not needed to run the app. The shipped model predates the changes below to
+universe selection and validation. Compare results before replacing it.
+To retrain:
   pip install numpy duckdb scikit-learn
   python tools/train_outlook.py prices.parquet coins.json
 prices.parquet: data/US/stock_prices.parquet from huggingface.co/datasets/defeatbeta/yahoo-finance-data (ODC-By)
@@ -11,11 +13,11 @@ prices up to that day, and record what happened next. Testing is walk-forward: e
 only seen outcomes from before that year. Known flaw: companies that failed are mostly missing from the source, so real
 risk is somewhat higher than these figures.
 """
-import json, sys, warnings
+import json, sys, hashlib, sklearn
 import duckdb, numpy as np
 from pathlib import Path
 from sklearn.linear_model import LinearRegression, LogisticRegression
-warnings.filterwarnings('ignore')
+
 ROOT = Path(__file__).resolve().parent.parent
 FUNDS = ('SPY QQQ DIA IWM MDY VTI VOO IVV EFA EEM VEA VWO XLK XLF XLE XLV XLY XLP XLI XLU XLB XLRE XLC IWF IWD IWB IJR IJH VUG VTV '
          'RSP SMH IBB IYR VNQ SCHD SCHB VT VXUS ACWI VGT VIG VYM').split()
@@ -27,8 +29,9 @@ def table(prices):
     c = duckdb.connect()
     c.sql(f"create view p as select symbol, cast(report_date as date) d, close::float c, (close*volume)::double dv from '{prices}' where close > 0")
     c.sql("create table cal as select d, row_number() over(order by d)-1 i from (select distinct d from p where symbol in ('AAPL','GE'))")
-    listed = ','.join(f"'{f}'" for f in FUNDS)
-    c.sql(f"create table k as select symbol, row_number() over(order by symbol)-1 j from (select symbol from p group by 1 having count(*) > 400 and (quantile_cont(dv,.9) > 1e7 or symbol in ({listed})))")
+    # No full-sample liquidity or survival filter. A symbol with fewer
+    # than 253 observations cannot appear in any complete training window.
+    c.sql("create table k as select symbol, row_number() over(order by symbol)-1 j from (select symbol from p group by 1 having count(*) >= 253)")
     r = c.sql('select i,j,c,dv from p join cal using(d) join k using(symbol)').fetchnumpy()
     C = np.full((r['i'].max() + 1, r['j'].max() + 1), np.nan, np.float32); V = np.zeros_like(C)
     C[r['i'], r['j']] = r['c']; V[r['i'], r['j']] = r['dv']
@@ -59,7 +62,12 @@ def sample(C, V, market, horizons, top, step, floor, limit):
         use = use[np.argsort(-np.median(V[t - 62:t + 1][:, use], 0))[:top]]
         if len(use): X.append(features(w[:, use], G[t - 252:t + 1])); D.append(np.full(len(use), t)); S.append(use)
     X, D, S = map(np.concatenate, (X, D, S))
-    # A stock that stops trading keeps its last price instead of dropping out of the sample.
+    # Missing delisting returns cannot be recovered from this source.
+    # Keep last prices, but report how much this convention affects coverage.
+    for h in horizons:
+        known = D + h < len(C)
+        missing = np.isnan(C[D[known] + h, S[known]])
+        print('Missing end closes carried forward', h, int(missing.sum()), '/', len(missing))
     return X, D, [np.where(D + h < len(C), np.log(F[np.minimum(D + h, len(C) - 1), S] / F[D, S]), np.nan) for h in horizons]
 
 def fit(X, r, scale, lean):
@@ -104,14 +112,25 @@ def build(name, C, V, market, dates, horizons, year, first, lean, **how):
         scale = (h / year) ** .5; ok = ~np.isnan(r)
         model['horizons'].append({'days': h, 'scale': scale, **fit(X[ok], r[ok], scale, lean), 'test': walk(X, D, r, years, h, scale, lean, first, rng)})
         t = model['horizons'][-1]; print(name, h, 'usual', round(t['usual'], 3), {k: round(v, 4) for k, v in t['test'].items()})
-        if t['test']['fallSkill'] <= 0: model['horizons'].pop(); print('  dropped: no better than the average at spotting falls')
+        if t['test']['fallSkill'] <= 0:
+            raise ValueError(f'{name} {h}: failed predeclared evaluation, declining to replace model')
     return model
+
+def fingerprint(filename):
+    digest = hashlib.sha256()
+    with open(filename, 'rb') as source:
+        for block in iter(lambda: source.read(1048576), b''):
+            digest.update(block)
+    return digest.hexdigest()
+
 
 def main(prices, coins):
     C, V, dates, names = table(prices); spy = C[:, names.index('SPY')]; H = [21, 63, 252]
     funds = [names.index(f) for f in FUNDS if f in names]; print('funds', len(funds))
     rest = [j for j in range(len(names)) if j not in funds]
     out = {'trainedTo': str(dates[-1]), 'funds': [str(names[j]) for j in funds] + SAME}
+    out['provenance'] = {'prices': fingerprint(prices), 'coins': fingerprint(coins),
+                         'numpy': np.__version__, 'duckdb': duckdb.__version__, 'sklearn': sklearn.__version__}
     out['stock'] = build('stock', C[:, rest], V[:, rest], spy, dates, H, 252, 2006, True, top=1000, step=5, floor=5, limit=.7)
     out['fund'] = build('fund', C[:, funds], V[:, funds], spy, dates, H, 252, 2006, False, top=99, step=5, floor=1, limit=.35)
     raw = {k: v for k, v in json.load(open(coins)).items() if v}
@@ -120,7 +139,7 @@ def main(prices, coins):
     for j, v in enumerate(raw.values()):
         for t, c in v: K[(t - t0) // 86400, j] = c
     days = np.datetime64(t0, 's').astype('datetime64[D]') + np.arange(n)
-    out['crypto'] = build('crypto', K, np.ones_like(K), K[:, list(raw).index('BTC')], days, [30, 91, 365], 365, 2019, False, top=99, step=5, floor=0, limit=2.5)
+    out['crypto'] = build('crypto', K, np.ones_like(K), K[:, list(raw).index('BTC')], days, [30], 365, 2019, False, top=99, step=5, floor=0, limit=2.5)
     short = lambda v: [short(x) for x in v] if isinstance(v, list) else {k: short(x) for k, x in v.items()} if isinstance(v, dict) else round(v, 4) if isinstance(v, float) else v
     (ROOT / 'js/outlook-model.js').write_text('// Written by tools/train_outlook.py. Do not edit by hand.\nexport default ' + json.dumps(short(out), separators=(',', ':')) + ';\n')
     # Worked examples, so the tests can prove the app's arithmetic matches this script's.
@@ -130,4 +149,5 @@ def main(prices, coins):
         X = features(w[:, None], m); ex.append({'kind': kind, 'closes': w.tolist(), 'market': m.tolist(), 'answers': [{k: float(v[0]) for k, v in predict(short(q), X, short(q['scale'])).items()} for q in out[kind]['horizons']]})
     (ROOT / 'test/outlook-examples.json').write_text(json.dumps(ex, separators=(',', ':')))
 
-main(*sys.argv[1:])
+if __name__ == '__main__':
+    main(*sys.argv[1:])

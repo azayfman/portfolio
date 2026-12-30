@@ -4,17 +4,18 @@
 import {closeOf, isOpen, lastClosed} from './market.js';
 
 const EVERY = 60_000, AT_ONCE = 6;
-const PER_PASS = 50; // Finnhub allows 60 a minute. A longer list takes turns, oldest price first.
+const PER_PASS = 50; // Finnhub allows 60 a minute. A longer list takes turns, least recently attempted first.
 const RETRY = [1_000, 2_000, 4_000, 8_000, 15_000, 30_000, 60_000];
 
-// status: updating | live | offline | unreachable
+// status: updating | live | partial | offline | unreachable
 export function createSync({store, getQuote, isOnline, isVisible, onChange, onLive = () => {}, now = Date.now}) {
   const sync = {status: isOnline() ? 'updating' : 'offline', problems: {}, progress: null, refresh, wake, offline};
-  let run = null, timer = null, failures = 0;
+  let run = null, timer = null, failures = 0, attempt = 0, regularAt = 0;
+  const order = new Map();
 
-  function later(ms) {
+  function later(ms, retry) {
     clearTimeout(timer);
-    timer = setTimeout(() => { if (isVisible()) refresh(); }, ms);
+    timer = setTimeout(() => { if (isVisible()) refresh(false, retry && now() < regularAt); }, ms);
   }
   function stop() {
     clearTimeout(timer);
@@ -31,20 +32,31 @@ export function createSync({store, getQuote, isOnline, isVisible, onChange, onLi
   function wake() { failures = 0; return refresh(true); }
 
   // progress runs from 0 to 1 when someone is waiting for prices. The routine refresh each minute leaves it null.
-  async function refresh(awaited = false) {
+  async function refresh(awaited = false, retry = false) {
     if (!isOnline()) return offline();
     stop();
     const mine = run = new AbortController();
     const key = store.state.key;
-    const age = i => store.quotes[i.id]?.fetchedAt ?? 0;
-    const shut = !awaited && !isOpen(now()), settled = shut && closeOf(lastClosed(now())) + 20 * 60_000;
-    const rests = i => store.quotes[i.id] && !store.quotes[i.id].closing && age(i) > settled && !sync.problems[i.id];
-    const queue = store.state.items.filter(i => i.type !== 'stock' || key && !(shut && rests(i))).sort((a, b) => age(a) - age(b)).slice(0, PER_PASS);
-    for (const i of store.state.items) if (i.type === 'stock' && !key) sync.problems[i.id] = 'key';
+    const current = new Set(store.state.items.map(i => i.id));
+    for (const id of order.keys()) if (!current.has(id)) order.delete(id);
+    for (const id in sync.problems) if (!current.has(id)) delete sync.problems[id];
+    const shut = !awaited && !isOpen(now()), closed = shut && closeOf(lastClosed(now()));
+    function due(item) {
+      if (item.type === 'stock' && !key) { sync.problems[item.id] = 'key'; return false; }
+      if (retry) return sync.problems[item.id] === 'network';
+      const q = store.quotes[item.id];
+      // Don't rest on a quote from an earlier session just because it arrived after hours.
+      return item.type !== 'stock' || !shut || !q || q.closing || sync.problems[item.id] ||
+        !(q.at >= closed - 60_000 && q.fetchedAt >= closed + 20 * 60_000);
+    }
+    const queue = store.state.items.filter(due).sort((a, b) =>
+      (order.get(a.id) ?? 0) - (order.get(b.id) ?? 0) ||
+      (store.quotes[a.id]?.fetchedAt ?? 0) - (store.quotes[b.id]?.fetchedAt ?? 0)).slice(0, PER_PASS);
     const total = queue.length;
     let done = 0;
     if (awaited && total) sync.progress = 0;
-    let reached = queue.length === 0, saved = false, failed = false, limited = false;
+    let saved = false, failed = false;
+    const limited = new Set();
     sync.status = 'updating';
     onChange();
 
@@ -52,18 +64,18 @@ export function createSync({store, getQuote, isOnline, isVisible, onChange, onLi
       while (queue.length && run === mine) {
         const item = queue.shift();
         if (sync.progress !== null) sync.progress = done++ / total;
-        if (limited && item.type === 'stock') continue;
+        if (limited.has(item.type)) { sync.problems[item.id] = 'limit'; continue; }
+        order.set(item.id, ++attempt);
         try {
           const quote = await getQuote(item, {key, signal: mine.signal});
           if (run !== mine) return;
-          reached = true;
           delete sync.problems[item.id];
           if (store.saveQuote(item.id, {...quote, fetchedAt: now()})) saved = true;
         } catch (error) {
           if (run !== mine) return;
           const kind = error?.kind ?? 'network';
-          if (kind === 'network') failed = true; else reached = true;
-          if (kind === 'limit') limited = true;
+          if (kind === 'network') failed = true;
+          if (kind === 'limit') limited.add(item.type);
           sync.problems[item.id] = kind;
         }
         onChange();
@@ -74,12 +86,15 @@ export function createSync({store, getQuote, isOnline, isVisible, onChange, onLi
     run = null;
     sync.progress = null;
     if (saved) store.set({syncedAt: now()});
-    sync.status = reached ? 'live' : 'unreachable';
-    // Anything that failed on the network is retried soon, then less and less often.
-    if (failed) later(RETRY[Math.min(failures++, RETRY.length - 1)]);
-    else { failures = 0; later(EVERY); }
+    const partial = store.state.items.some(i => (key || i.type !== 'stock') && sync.problems[i.id]);
+    sync.status = failed && !saved && !retry ? 'unreachable' : partial ? 'partial' : 'live';
+    // A failed symbol should not burn the whole allowance by re-fetching successful ones.
+    if (!retry) regularAt = now() + EVERY;
+    const wait = Math.max(0, regularAt - now());
+    if (failed) later(Math.min(wait, RETRY[Math.min(failures++, RETRY.length - 1)]), true);
+    else { failures = 0; later(wait); }
     onChange();
-    if (reached) onLive();
+    if (!retry) onLive();
   }
   return sync;
 }

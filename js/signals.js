@@ -23,22 +23,33 @@ export function signals(r, benchmark) {
   const score = Object.values(checks).filter(Boolean).length;
   const reversal = r.lowRsi < 30 && r.rsi >= 30 && day > 0 && close > p.at(-6);
   const growth = r.eps?.[1] ?? null;
-  return {...r, close, month, day, checks, score, reversal, growth};
+  const week = close / p.at(-6) - 1;
+  const excess = month - benchmark;
+  let peak = p[0], drawdown = 0;
+  for (const value of p) {
+    peak = Math.max(value, peak);
+    drawdown = Math.min(drawdown, value / peak - 1);
+  }
+  return {...r, close, month, week, excess, drawdown, day, checks, score, reversal, growth};
 }
 
 export function readScan(data) {
   if (data?.version !== 1 || !series(data.days, 22) || !series(data.spy, 22) ||
       !data.days.every((d, i, a) => Number.isInteger(d) && (!i || d > a[i - 1])) ||
-      !Array.isArray(data.stocks) || !data.stocks.length || !data.stocks.every(validStock)) throw new Error('Invalid screen');
+      !Array.isArray(data.stocks) || !data.stocks.length || !data.stocks.every(validStock) ||
+      new Set(data.stocks.map(r => r.symbol)).size !== data.stocks.length ||
+      data.days.some(d => d > 100_000_000) || data.stocks.some(r => r.eps && (r.eps[0] > data.days.at(-1) || r.eps[0] < 0))) throw new Error('Invalid screen');
   const benchmark = data.spy.at(-1) / data.spy[0] - 1;
   const days = data.days.map(day => day * DAY);
   return {days, at: days.at(-1), spy: data.spy, benchmark, stocks: data.stocks.map(r => signals(r, benchmark))};
 }
 
-export function matches(stocks, {query = '', signal = '', sector = '', sort = 'score', watched = null} = {}) {
+export function matches(stocks, {query = '', signal = '', sector = '', sort = 'score', watched = null, minScore = 0, risk = '', liquidity = 0, priceMin = 0, priceMax = Infinity} = {}) {
   const q = query.trim().toLowerCase().replace(/^\$/, '');
   const symbols = q.includes(',') ? new Set(q.split(',').map(s => s.trim().replace(/^\$/, ''))) : null;
   const selected = stocks.filter(r => {
+    if (r.score < minScore || r.turnover < liquidity || r.close < priceMin || r.close > priceMax) return false;
+    if (risk && risk !== (r.swing >= 3 ? 'high' : r.swing >= 1.5 ? 'moderate' : 'low')) return false;
     if (watched && !watched.has(r.symbol)) return false;
     if (sector && r.sector !== sector) return false;
     if (symbols) {

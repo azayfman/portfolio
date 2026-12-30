@@ -3,7 +3,23 @@ import {el, app, chips, listed, market, past, store, sync} from './core.js';
 import {horizonName, isBondFund, outlook, review, trust, verdict} from './outlook.js';
 import {bumps, holdingsSeries, isHeld, percent, position, totals} from './math.js';
 
-export const outlookFor = item => outlook(item, past(item), market(item.type));
+import {lastClosed} from './market.js';
+import {MARKET} from './store.js';
+import MODEL from './outlook-model.js';
+
+const DAY = 86_400_000;
+const latest = type => type === 'crypto' ? (Math.floor(Date.now() / DAY) - 1) * DAY : lastClosed();
+// Use completed sessions, never append a live quote or compare two different dates.
+export function outlookFor(item) {
+  const own = store.history[item.id]?.points, index = store.history[MARKET[item.type].id]?.points;
+  if (!own || !index) return null;
+  const through = latest(item.type);
+  const prices = new Map(own.slice(-400).filter(([day]) => day >= through - 400 * DAY));
+  const aligned = index.slice(-400).filter(([day]) => day <= through && prices.has(day));
+  const end = aligned.at(-1)?.[0];
+  if (!end || through - end > 7 * DAY || aligned.length < 64 || end - aligned.at(-64)[0] > 110 * DAY) return null;
+  return outlook(item, aligned.map(([day]) => [day, prices.get(day)]), aligned);
+}
 const whole = n => n < .01 ? 'Under 1%' : `${Math.round(n * 100)}%`, near = n => percent(n, 1).replace(/\.\d+/, '');
 const HORIZONS = ['1 month', '3 months', '1 year'];
 const pickHorizon = redraw => chips('How far ahead', HORIZONS.map((h, i) => [i, h]), store.state.horizon, i => { store.set({horizon: i}); redraw(); });
@@ -13,7 +29,7 @@ function noOutlook(item) {
   if (sync.problems[item.id] === 'unknown') return 'Symbol not found';
   if (isBondFund(item)) return 'Not made for bond funds';
   const points = past(item);
-  if (points && market(item.type)) return 'Too new to judge';
+  if (points && market(item.type)) return 'Need recent, aligned prices';
   if (item.type === 'stock' && store.facts[item.id] && !points && !store.state.chartKey) return 'Needs a Twelve Data key';
   return sync.status === 'offline' ? 'Loads when you connect' : 'Collecting past prices';
 }
@@ -21,8 +37,8 @@ function noOutlook(item) {
 
 const meaning = () => el('details', {}, el('summary', {}, 'What these numbers mean'), el('ul', {},
   ['Rise: out of 100 similar times in the past, how many ended higher than they started. 60% means 60 went up and 40 went down.',
-    'Falls 10%: out of 100, how many ended at least 10% lower. This is the more useful number, because risk can be judged better than direction.',
-    "Likely range: where the price should end up 8 times in 10. The other 2 times it lands outside, and that isn't a mistake.",
+    'Falls 10%: out of 100, how many ended at least 10% lower. This measures the final change, not the largest drop along the way.',
+    "Likely range targets 80% of final outcomes. Actual coverage varies by year and investment type.",
     'None of them know about news, earnings or whether a price is fair.'].map(t => el('li', {}, t))));
 
 function yourMix() {
@@ -40,7 +56,11 @@ function yourMix() {
 }
 
 function record() {
-  const r = review(store.log, store.history), first = Object.values(store.log).flat().reduce((a, e) => Math.min(a, e[0]), Infinity);
+  const complete = Object.fromEntries(Object.entries(store.history).map(([id, h]) => {
+    const through = latest(id.startsWith('crypto:') ? 'crypto' : 'stock');
+    return [id, {points: h.points.filter(([day]) => day <= through)}];
+  }));
+  const r = review(store.log, complete), first = Object.values(store.log).flat().reduce((a, e) => Math.min(a, e[0]), Infinity);
   if (!Number.isFinite(first)) return null;
   return el('section', {class: 'card'}, el('h2', {}, 'How past estimates did'), r.n < 10
     ? el('p', {}, `The app started keeping its one-month estimates on ${new Date(first).toLocaleDateString([], {month: 'long', day: 'numeric', timeZone: 'UTC'})}. ${r.n ? `${r.n} can be checked so far.` : 'The first can be checked a month later.'} Results appear here once there are 10.`)
@@ -55,15 +75,21 @@ export function outlookView() {
   const {items, horizon, oddsSort} = store.state;
   if (!items.length) return [el('section', {class: 'empty'}, el('h2', {}, 'Nothing here yet'), el('p', {}, 'Add a stock, ETF or coin to see its estimate.'), el('button', {type: 'button', class: 'primary', onclick: () => app.openAdd()}, 'Add a symbol'))];
   const rows = items.map(item => { const o = outlookFor(item); return {item, o, h: o?.horizons[horizon] ?? o?.horizons[0]}; }); // coins only have one month
-  if (oddsSort !== 'added') rows.sort((a, b) => !a.h ? (b.h ? 1 : 0) : !b.h ? -1 : (a.h.fall10 - b.h.fall10) * (oddsSort === 'calm' ? 1 : -1));
+  for (const row of rows) {
+    if (row.h && row.h.test.inRangeWorst < .5) row.h = null;
+  }
+  if (oddsSort !== 'added') rows.sort((a, b) =>
+    horizon && a.h && b.h && a.h.days !== b.h.days ? b.h.days - a.h.days : !a.h ? (b.h ? 1 : 0) : !b.h ? -1 : (a.h.fall10 - b.h.fall10) * (oddsSort === 'calm' ? 1 : -1));
   app.order = rows.map(r => r.item.id);
   return [
     pickHorizon(app.render),
+    horizon && rows.some(r => r.h?.days === 30) ? el('p', {class: 'fine'}, 'Crypto has one-month estimates only. Risk sorting groups it separately.') : null,
+    rows.some(r => r.h && unreliable(r.h)) ? el('p', {class: 'notice'}, 'Some estimates performed poorly in testing. Check the warning on each fund before relying on a range.') : null,
     items.length > 2 ? chips('Order', [['added', 'My order'], ['calm', 'Calmest'], ['risky', 'Riskiest']], oddsSort, s => { store.set({oddsSort: s}); app.render(); }) : null,
     el('ul', {class: 'list odds'},
       el('li', {class: 'head', 'aria-hidden': 'true'}, el('span', {}, ''), el('span', {}, 'Rise'), el('span', {}, 'Falls 10%')),
       rows.map(({item, o, h}) => {
-        const note = !o ? noOutlook(item) : o.horizons.length === 1 && horizon ? '1-month estimate' : RISKS[o.risk];
+        const note = !o ? noOutlook(item) : !h ? 'Withheld after poor test results' : o.horizons.length === 1 && horizon ? '1-month estimate' : unreliable(h) ? 'Weak calibration' : o.asOf < latest(item.type) ? 'Delayed prices' : RISKS[o.risk];
         return el('li', {}, el('button', {type: 'button', class: 'row', onclick: () => app.openItem(item.id),
           'aria-label': h ? `${item.symbol}: ${whole(h.up)} chance of a rise, ${whole(h.fall10)} chance of falling 10% or more. ${note}` : `${item.symbol}: ${note}`},
         el('span', {class: 'who'}, el('b', {}, item.symbol), el('small', {}, note)),
@@ -71,7 +97,7 @@ export function outlookView() {
       })),
     yourMix(), record(),
     el('section', {class: 'card slim'}, meaning()),
-    el('p', {class: 'fine'}, 'Learned from up to 30 years of prices. Good at judging risk, poor at calling direction, so most chances of a rise sit close together. Tap one to see how well it tested. Estimates, not financial advice.')];
+    el('p', {class: 'fine'}, 'Model trained through ' + MODEL.trainedTo + '. Risk estimates vary in quality. Direction is barely predictable. Tap one to see how well it tested. Estimates, not financial advice.')];
 }
 
 // The likely range drawn around today's price, which sits in the middle.
@@ -82,7 +108,15 @@ function rangeBar(low, high) {
   bar.style.right = `${100 - at(high)}%`;
   return el('div', {class: 'range', role: 'img', 'aria-label': `Likely range: ${short(low)} to ${short(high)}`},
     el('div', {class: 'track'}, bar, el('i', {class: 'now'})),
-    el('div', {class: 'line'}, el('b', {}, short(low)), el('small', {}, 'Likely range from today'), el('b', {}, short(high))));
+    el('div', {class: 'line'}, el('b', {}, short(low)), el('small', {}, 'Range from last aligned close'), el('b', {}, short(high))));
+}
+
+const unreliable = h => h.test.inRangeWorst < .5 || Math.abs(h.test.riskiestSaid - h.test.riskiestWas) > .08;
+export function refreshOutlook(view, item) {
+  const opened = [...view.querySelectorAll('details')].map(d => d.open);
+  const fresh = outlookSection(item);
+  fresh.querySelectorAll('details').forEach((d, i) => { d.open = !!opened[i]; });
+  if (!view.firstChild?.isEqualNode(fresh)) view.replaceChildren(fresh);
 }
 
 export function outlookSection(item) {
@@ -92,15 +126,22 @@ export function outlookSection(item) {
     if (!o) { box.replaceChildren(el('h3', {}, 'Outlook'), el('p', {class: 'fine'}, `${noOutlook(item)}.`)); return; }
     // Coins only have a one-month estimate.
     const h = o.horizons[store.state.horizon] ?? o.horizons[0], t = totals(store.state.items, store.quotes, store.state.cash), mine = position(item, store.quotes[item.id]);
-    const v = verdict(o, h, store.state.hidden !== 'all' && isHeld(item) && mine && t.value ? mine.value / t.value : 0), fact = (name, value) => el('div', {}, el('dt', {}, name), el('dd', {}, value));
+    if (h.test.inRangeWorst < .5) {
+      box.replaceChildren(el('h3', {}, 'Outlook for ' + horizonName(h.days)), pickHorizon(draw),
+        el('p', {class:'notice'}, 'Estimate withheld. In the weakest test year only ' + whole(h.test.inRangeWorst) +
+          ' of outcomes fell inside the intended 80% range. Select a shorter period to review other results.'));
+      return;
+    }
+    const v = verdict(o, h, !t.unpriced && store.state.hidden !== 'all' && isHeld(item) && mine && t.value ? mine.value / t.value : 0), fact = (name, value) => el('div', {}, el('dt', {}, name), el('dd', {}, value));
     const kinds = {stock: 'stocks', fund: 'index funds', crypto: 'coins'}[o.kind];
     box.replaceChildren(el('h3', {}, `Outlook for ${horizonName(h.days)}`),
       ...(o.horizons.length > 1 ? [pickHorizon(draw)] : []),
       el('dl', {class: 'facts'},
         fact('Chance of ending higher', whole(h.up)), fact(`Usual for ${kinds}`, whole(h.usual)),
         fact('Chance of ending down 10% or more', whole(h.fall10)), fact('Chance of ending down 20% or more', whole(h.fall20))),
+      unreliable(h) ? el('p', {class: 'notice'}, 'Weak calibration. In the worst test year the 80% range held only ' + whole(h.test.inRangeWorst) + ' of outcomes.') : null,
       rangeBar(h.low, h.high),
-      el('div', {class: 'answer'}, el('p', {class: 'label'}, 'Good time to buy?'), el('h4', {}, v.title), el('p', {}, v.text)),
+      el('div', {class: 'answer'}, el('p', {class: 'label'}, 'Historical context'), el('h4', {}, v.title), el('p', {}, v.text)),
       el('details', {}, el('summary', {}, 'How far to trust this'), el('ul', {}, trust(o, h).map(line => el('li', {}, line)))),
       meaning(),
       el('p', {class: 'fine'}, `From prices up to ${new Date(o.asOf).toLocaleDateString([], {month: 'short', day: 'numeric', timeZone: 'UTC'})}. An estimate, not financial advice.`));

@@ -106,16 +106,20 @@ function parseStocktwits(json, now) {
 // from = which entry of SOURCES an item came from, so a failed source can keep what it had.
 export function merge(batches, previous, now = Date.now()) {
   const seen = new Set(), out = [];
+  const keyOf = n => n.s.toLowerCase() + ':' + n.t.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '');
+  const original = new Map(previous.map(n => [keyOf(n), n.at]));
   batches.forEach((batch, from) => {
     const [, kind] = SOURCES[from], prior = previous.filter(p => p.from === from);
     // Keep the initial report even if it rolls out of an RSS feed after an
     // update. Bound the extra history independently from ordinary stories.
     const event = n => kind === 'news' && phase(n.t) !== 'news';
     const list = (batch ? [...batch, ...prior.filter(event)] : prior)
-      .filter(n => n.t && n.t.length <= 300 && n.u && n.at > now - (event(n) ? WEEK : KEEP[kind]) && n.at < now + HOUR).sort((a, b) => b.at - a.at);
+      .filter(n => n.t && n.t.length <= 300 && n.u && n.at > now - (event(n) ? WEEK : KEEP[kind]) && n.at <= now + 300_000)
+      .map(n => event(n) ? {...n, at: Math.min(n.at, original.get(keyOf(n)) ?? now)} : n)
+      .filter(n => !event(n) || n.at > now - WEEK).sort((a, b) => b.at - a.at);
     let kept = 0, reports = 0;
     for (const n of list) {
-      const key = n.t.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '');
+      const key = keyOf(n);
       if (seen.has(key)) continue;
       if (event(n)) { if (reports++ >= 40) continue; }
       else if (kept++ >= MOST[kind]) continue;
@@ -152,10 +156,12 @@ async function main(output, previousFile) {
   try { previous = JSON.parse(readFileSync(previousFile, 'utf8')).items ?? []; } catch {}
   const results = await Promise.allSettled(SOURCES.map(load));
   results.forEach((r, i) => console.log(`${SOURCES[i][0]} (${SOURCES[i][1]}): ${r.status === 'fulfilled' ? r.value.length : 'FAILED ' + r.reason.message}`));
+  const failedFeeds = results.filter(r => r.status === 'rejected').length;
+  if (failedFeeds === results.length) throw new Error('Every feed failed. Keeping the prior publication.');
   const items = merge(results.map(r => r.status === 'fulfilled' ? r.value : null), previous);
   if (!items.length) throw new Error('Nothing to publish');
   const sources = [...new Set(items.map(n => SOURCES[n.from][0]))];
-  writeFileSync(output, JSON.stringify({made: new Date().toISOString(), sources, items}));
+  writeFileSync(output, JSON.stringify({made: new Date().toISOString(), sources, failedFeeds, items}));
   console.log(`${items.length} headlines from ${sources.length} sources`);
 }
 if (import.meta.url === pathToFileURL(process.argv[1]).href) await main(...process.argv.slice(2));

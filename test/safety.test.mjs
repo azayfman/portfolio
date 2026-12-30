@@ -1,0 +1,77 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {createStore, readBackup, makeBackup} from '../js/store.js';
+import {protect, unlock} from '../js/vault.js';
+import {annualReturn, project, returns, risk} from '../js/reports.js';
+
+const memory = (data = {}) => ({data, getItem:k=>data[k]??null, setItem:(k,v)=>data[k]=v});
+test('a stale tab cannot undo a purchase, even during automatic quote updates', () => {
+  const disk = memory(), one = createStore(disk), two = createStore(disk);
+  one.add('stock','AAPL',{shares:2,cost:4,fee:1});
+  assert.equal(two.set({syncedAt:100}),false);
+  assert.equal(two.conflict,true);
+  assert.equal(createStore(disk).find('stock:AAPL').cost,4.5);
+});
+test('bad cache entries are isolated and unreadable holdings stay untouched', () => {
+  const disk = memory({'pf:history':'{"a":{},"b":{"p":[1],"d":[15]}}','pf:news':'{"items":[{}]}','pf:state':'{broken'});
+  const s = createStore(disk);
+  assert.equal(s.history.b.points.length,1);
+  assert.equal(s.news,null);
+  assert.equal(s.set({tab:'portfolio'}),false);
+  assert.equal(disk.data['pf:state'],'{broken');
+});
+test('reject malformed or duplicate rows, invalid saved links and unrecognized settings', () => {
+  const file = {app:'portfolio',v:3,items:[{symbol:'A'}]};
+  for(const patch of [{items:[...file.items,...file.items]}, {items:[{symbol:'A',trades:[{k:'sell'}]}]}, {settings:{saved:[{t:'x',u:'file:',s:'x',at:1}]}}, {settings:{theme:'bright'}}]) {
+    assert.equal(readBackup(JSON.stringify({...file,...patch})),null);
+  }
+});
+test('recovery and snapshots omit keys, restore preserves notes and fails safely on quota', () => {
+  const disk=memory(), s=createStore(disk);
+  s.set({archive:true,key:'private-key',cash:400});
+  const before=makeBackup(s.state), note='x'.repeat(4000);
+  s.edit('stock:AAPL',{note});
+  assert.equal(s.archives().length,1);
+  assert.ok(!s.archives()[0].includes('private-key'));
+  assert.ok(s.restoreBackup(readBackup(before)));
+  assert.equal(s.find('stock:AAPL').note,'');
+  assert.ok(!JSON.stringify(s.recovery).includes('private-key'));
+  const undo=readBackup(JSON.stringify(s.recovery));
+  assert.ok(s.restoreBackup(undo));
+  assert.equal(s.find('stock:AAPL').note,note);
+  disk.setItem=()=>{throw Error('quota')};
+  assert.equal(s.restoreBackup(readBackup(before)),false);
+  assert.equal(s.find('stock:AAPL').note,note);
+});
+test('encrypted exports require the right password',async()=>{
+  const encrypted=JSON.parse(await protect('example','this is a test passphrase'));
+  assert.equal(await unlock(encrypted,'this is a test passphrase'),'example');
+  await assert.rejects(unlock(encrypted,'different'));
+});
+test('returns exclude external flows and use dated growth and recovery',()=>{
+  const d=86400000;
+  const values=returns([[0,0],[d,-10],[365*d,10]],[{k:'buy',amount:100,d:0}]);
+  assert.ok(Math.abs(annualReturn(values)-.1)<1e-7);
+  assert.equal(risk(values).recovery,365*d);
+  assert.equal(returns([[0,0],[d,0]],[{k:'buy',amount:100,d:0},{k:'buy',amount:10,d}]).at(-1).index,1);
+  assert.equal(project(100,10,0,12),220);
+});
+import {columns, importTrades} from '../js/import.js';
+test('CSV import is all or nothing, rejects duplicate trades and applies fees',()=>{
+  const s=createStore(memory()), text=columns+'\n2025-03-10,AAPL,stock,buy,2,210,1';
+  const found=importTrades(text,s.state,s.facts);
+  assert.ok(s.restoreBackup(found));
+  assert.equal(s.find('stock:AAPL').cost,210.5);
+  assert.throws(()=>importTrades(text,s.state,s.facts),/duplicate/);
+  assert.throws(()=>importTrades(text.replace('buy','sell').replace(',2,',',5,'),s.state,s.facts),/exceeds/);
+});
+import {compareLots} from '../js/reports.js';
+test('lot comparison adjusts quantities for splits and includes fees on both sides',()=>{
+  const trades = [{k:'buy',n:1,p:100,d:1,fee:2},{k:'buy',n:2,p:70,d:3},{k:'sell',n:2,p:80,fee:1,d:4}];
+  const oldest = compareLots(trades,[[2,2]]), newest = compareLots(trades,[[2,2]],true);
+  assert.equal(oldest.realized,57);
+  assert.equal(oldest.basis,140);
+  assert.equal(newest.realized,19);
+  assert.equal(newest.basis,102);
+  assert.equal(trades[0].n,1);
+});

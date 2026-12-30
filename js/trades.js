@@ -8,14 +8,31 @@ export const today = (now = Date.now()) => { const d = new Date(now); return Dat
 export function cleanTrades(list) {
   if (!Array.isArray(list)) return [];
   return list.filter(t => t && Object.hasOwn(KINDS, t.k) && Number.isFinite(t.d) && Math.abs(t.d) <= 8.64e15 && t.n > 0 && Number.isFinite(t.n))
-    .map(t => ({k: t.k, d: Math.floor(t.d / DAY) * DAY, n: t.n, p: t.k !== 'dividend' && Number.isFinite(t.p) && t.p >= 0 && t.p !== null ? t.p : null, ...(t.open && {open: true})}))
-    .sort((a, b) => a.d - b.d || (a.k === 'sell') - (b.k === 'sell'));
+    .map(t => ({k: t.k, d: Math.floor(t.d / DAY) * DAY, n: t.n, p: t.k !== 'dividend' && Number.isFinite(t.p) && t.p >= 0 && t.p !== null ? t.p : null, ...(t.open && {open: true}),
+      ...(t.k !== 'dividend' && Number.isFinite(t.p) && t.p >= 0 && t.fee > 0 && Number.isFinite(t.fee) &&
+        (t.k === 'buy' || t.fee <= t.n * t.p) && {fee: t.fee}),
+      ...(t.k === 'dividend' && t.matchDate === true && {matchDate: true})}))
+    // Same-day fills stay in entered order. A sale followed by a repurchase resets basis.
+    .sort((a, b) => a.d - b.d);
+}
+
+// Net proceeds or all-in purchase cost, in the units entered before splits.
+export function tradeAmount(t) {
+  if (t.k === 'dividend') return t.n;
+  return t.p == null ? null : t.n * t.p + (t.k === 'buy' ? 1 : -1) * (t.fee || 0);
+}
+
+// Older feeds rounded reverse splits to six decimals. Recover simple
+// reciprocals so a 1:3 split of three shares can be closed out in full.
+export function splitRatio(ratio) {
+  const denominator = Math.round(1 / ratio);
+  return ratio > 0 && ratio < 1 && denominator <= 1000 && +(1 / denominator).toFixed(6) === ratio ? 1 / denominator : ratio;
 }
 
 // How many of today's shares one share from that day has become.
-export const splitSince = (day, splits = []) => splits.reduce((n, [d, ratio]) => d > day ? n * ratio : n, 1);
+export const splitSince = (day, splits = []) => splits.reduce((n, [d, ratio]) => d > day ? n * splitRatio(ratio) : n, 1);
 
-export const splitLabel = ratio => ratio >= 1 ? `${+ratio.toFixed(4)}-for-1` : `1-for-${+(1 / ratio).toFixed(4)}`;
+export const splitLabel = ratio => ratio >= 1 ? `${+ratio.toFixed(4)}-for-1` : `1-for-${+(1 / splitRatio(ratio)).toFixed(4)}`;
 
 // Count actual cash paid once, in the original units on each trade.
 // Selling shares or splitting them never changes a past purchase.
@@ -25,14 +42,15 @@ export function spending(items) {
     if (item.shares && item.cost == null) unknownBasis = true;
     else if (item.shares) basis += item.shares * item.cost;
     if (item.sum?.short) incomplete = true;
-    for (const {k, n, p} of item.trades) {
+    for (const trade of item.trades) {
+      const {k, p} = trade;
       if (k === 'buy') {
         buys++;
         if (p == null) missing++;
-        else gross += n * p;
+        else gross += tradeAmount(trade);
       } else if (k === 'sell') {
         if (p == null) incomplete = true;
-        else proceeds += n * p;
+        else proceeds += tradeAmount(trade);
       }
     }
   }
@@ -43,11 +61,12 @@ export function spending(items) {
 // Everything below is in today's shares. Cost is the average of what is still held, and is null when any buy has no price.
 // Dividends are what the company paid on the shares held at the time, unless some were entered by hand.
 export function settle(trades, facts, record) {
-  const splits = facts?.splits ?? [], own = trades.some(t => t.k === 'dividend');
+  const splits = facts?.splits ?? [], manual = trades.filter(t => t.k === 'dividend');
+  const own = manual.some(t => !t.matchDate), replaced = new Set(manual.map(t => t.d));
   let missingSales = 0, sales = 0, shares = 0, cost = 0, known = true, realized = 0, sold = 0, bought = 0, dividends = 0, short = false, next = 0;
   let splitIndex = 0;
   const applied = [];
-  const paid = own ? [] : facts?.dividends ?? [];
+  const paid = own ? [] : (facts?.dividends ?? []).filter(([d]) => !replaced.has(d));
   // The activity view can collect individual rows without saving a second copy of every trade.
   const collect = until => {
     // Trades on a split date are already in post-split shares. A split
@@ -65,13 +84,13 @@ export function settle(trades, facts, record) {
   for (const t of trades) {
     collect(t.d); // shares bought on the day itself come too late for that dividend
     if (t.k === 'dividend') { dividends += t.n; record?.({...t, amount: t.n}); continue; }
-    const amount = t.p === null ? null : t.n * t.p;
-    const ratio = splitSince(t.d, splits), n = t.n * ratio, p = t.p === null ? null : t.p / ratio;
+    const amount = tradeAmount(t);
+    const ratio = splitSince(t.d, splits), n = t.n * ratio, p = amount === null ? null : amount / n;
     if (t.k === 'buy') {
       if (!shares) { cost = 0; known = true; } // starting again after selling everything
       shares += n;
       record?.({...t, amount, shares});
-      if (p === null) known = false; else { cost += n * p; bought += n * p; }
+      if (p === null) known = false; else { cost += amount; bought += amount; }
     } else {
       if (n > shares * (1 + 1e-9)) short = true;
       const out = Math.min(n, shares), each = shares ? cost / shares : 0;
@@ -107,8 +126,10 @@ export function sameMoney(lists, market) {
   let units = 0, put = 0;
   for (const t of lists.flat().sort((a, b) => a.d - b.d)) {
     if (t.k === 'dividend') continue;
-    if (t.open || t.p === null || t.d > market.at(-1)[0] || t.d < market[0][0] - 5 * DAY) return null;
-    const at = market.filter(p => p[0] <= t.d).at(-1)?.[1] ?? market[0][1], money = t.n * t.p * (t.k === 'buy' ? 1 : -1);
+    if (t.open || t.p === null || t.d > market.at(-1)[0] || t.d < market[0][0]) return null;
+    const prior = market.findLast(p => p[0] <= t.d);
+    if (!prior || t.d - prior[0] > 5 * DAY) return null;
+    const at = prior[1], money = tradeAmount(t) * (t.k === 'buy' ? 1 : -1);
     units += money / at;
     if (units < -1e-9) return null; // the hypothetical account cannot fund this sale
     put += money;
@@ -140,10 +161,11 @@ export function activityTotals(rows) {
 
 // Only validated symbols, dates, fixed labels and numbers. No notes, account settings or credentials.
 export function activityCSV(rows) {
-  const header = 'Date,Symbol,Asset,Activity,Quantity,Unit price USD,Amount USD,Realized gain USD,Source';
+  const fees = rows.some(t => t.fee);
+  const header = 'Date,Symbol,Asset,Activity,Quantity,Unit price USD,Amount USD,Realized gain USD,Source' + (fees ? ',Fee USD' : '');
   const dollars = n => n == null ? '' : n.toFixed(2);
   return [header, ...rows.map(t => [
     t.open ? '' : new Date(t.d).toISOString().slice(0, 10), t.symbol, t.type, t.k === 'split' ? splitLabel(t.ratio) + ' split' : t.open ? 'Opening balance' : KINDS[t.k],
-    t.k === 'dividend' ? '' : t.n, t.p, dollars(t.amount), dollars(t.profit), t.k === 'split' ? 'Market data' : t.automatic ? 'Estimated' : 'Entered',
+    t.k === 'dividend' ? '' : t.n, t.p, dollars(t.amount), dollars(t.profit), t.k === 'split' ? 'Market data' : t.automatic ? 'Estimated' : 'Entered', ...(fees ? [t.fee ?? ''] : []),
   ].join(','))].join('\r\n') + '\r\n';
 }

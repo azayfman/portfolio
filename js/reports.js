@@ -1,0 +1,97 @@
+import {splitSince, tradeAmount} from './trades.js';
+// Performance of dated investments, excluding the separately entered cash balance.
+// Treat purchases as opening flows and sales and distributions as closing flows.
+const DAY = 86400000;
+export function returns(gains, rows) {
+  if (!gains?.length || rows.some(t => t.open || (t.k !== 'split' && t.amount == null))) return [];
+  const flows = new Map();
+  for (const t of rows) {
+    if (t.k === 'split') continue;
+    const f = flows.get(t.d) ?? {paid: 0, received: 0};
+    if (t.k === 'buy') f.paid += t.amount;
+    else f.received += t.amount;
+    flows.set(t.d, f);
+  }
+  if ([...flows.keys()].some(d => d < gains[0][0] || d > gains.at(-1)[0])) return [];
+  const result = [];
+  let prior = 0, basis = 0, index = 1;
+  for (const [date, gain] of gains) {
+    const {paid, received} = flows.get(date) ?? {paid: 0, received: 0};
+    const capital = prior + basis + paid, change = gain - prior;
+    if (capital < -.01 || (capital <= 1e-8 && Math.abs(change) > .01)) return [];
+    const r = capital > 1e-8 ? change / capital : 0;
+    index *= 1 + r;
+    basis += paid - received;
+    result.push({date, gain, change, index, r, value: gain + basis, flow: received - paid});
+    prior = gain;
+  }
+  return result;
+}
+export function annualReturn(rows) {
+  if (rows.length < 2 || rows.at(-1).date - rows[0].date < 365 * DAY) return null;
+  const flows = rows.filter(r => r.flow).map(r => [r.date, r.flow]);
+  const end = rows.at(-1);
+  flows.push([end.date, end.value]);
+  // Multiple sign changes may allow multiple internal rates of return.
+  const first = flows.findIndex(([,f]) => f > 0);
+  if (first <= 0 || flows.slice(first).some(([,f]) => f < -1e-6)) return null;
+  const balance = rate => flows.reduce((s,[d,f]) => s + f * (1 + rate) ** ((end.date - d) / DAY / 365), 0);
+  let lo = -.999, hi = 100;
+  if (!(balance(lo) > 0 && balance(hi) < 0)) return null;
+  for (let i = 0; i < 70; i++) {
+    const mid = (lo + hi) / 2;
+    if (balance(mid) > 0) lo = mid; else hi = mid;
+  }
+  return lo;
+}
+export function risk(rows) {
+  if (!rows.length) return null;
+  let peak = 1, drawdown = 0, recovery = null, trough, best, worst;
+  for (const row of rows) {
+    if (row.index >= peak) {
+      peak = row.index;
+      if (trough && !recovery) recovery = row.date;
+    }
+    if (row.index / peak - 1 < drawdown) {
+      drawdown = row.index / peak - 1;
+      trough = row.date;
+      recovery = null;
+    }
+    if (!best || row.change > best.change) best = row;
+    if (!worst || row.change < worst.change) worst = row;
+  }
+  return {drawdown, recovery, trough, best, worst};
+}
+export function project(start, monthly, rate, months) {
+  const growth = (1 + rate / 100) ** (1 / 12);
+  let balance = start;
+  for (let m = 0; m < months; m++) balance = balance * growth + monthly;
+  return balance;
+}
+
+// Hypothetical lot selection. Never mutates the portfolio's average-cost ledger.
+export function compareLots(trades, splits, newest = false) {
+  const lots = [];
+  let realized = 0;
+  for (const trade of trades) {
+    if (trade.k === 'dividend') continue;
+    if (trade.p == null || trade.open) return null;
+    const quantity = trade.n * splitSince(trade.d, splits);
+    if (trade.k === 'buy') {
+      lots.push({date: trade.d, quantity, price: tradeAmount(trade) / quantity});
+      continue;
+    }
+    let remaining = quantity;
+    realized += tradeAmount(trade);
+    while (remaining > quantity * 1e-10) {
+      if (!lots.length) return null;
+      const at = newest ? lots.length - 1 : 0, lot = lots[at];
+      const sold = Math.min(lot.quantity, remaining);
+      realized -= sold * lot.price;
+      remaining -= sold;
+      lot.quantity -= sold;
+      if (!lot.quantity) lots.splice(at, 1);
+    }
+  }
+  return {realized, lots, basis: lots.reduce((v, l) => v + l.quantity * l.price, 0)};
+}

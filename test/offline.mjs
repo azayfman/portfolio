@@ -180,6 +180,7 @@ async function checkActivity() {
   await capture('large');
   assert.ok(await dialog.evaluate(node => node.scrollWidth <= node.clientWidth));
   await dialog.locator('.trade').click();
+  await dialog.getByRole('button', {name:'Show amounts'}).click();
   await dialog.getByText('Buys and sales (1)').click();
   await click('Add another');
   await p.getByRole('radio', {name: 'Sold'}).check();
@@ -190,6 +191,9 @@ async function checkActivity() {
   await dialog.getByText('Past activity').waitFor();
   await click('Close');
   await p.getByText('No open positions.', {exact: false}).waitFor();
+  assert.equal(await p.locator('#sum').innerText(), '$••••');
+  await click('Show % & shares');
+  await click('Show amounts');
   assert.match(await p.locator('.returns').innerText(), /\+\$105.80/);
   await p.evaluate(() => navigator.serviceWorker.ready);
   await ctx.setOffline(true);

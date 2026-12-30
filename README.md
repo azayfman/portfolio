@@ -2,6 +2,23 @@
 
 A personal stock and crypto tracker for the Home Screen. It opens without a connection, showing the last prices it saved, and refreshes as soon as a connection returns.
 
+## Using this release
+
+- **Portfolio → Performance, cash & goals** opens period returns, drawdown, dividend and sale reports, alternative lot comparisons, cash transfers, a purchase simulator and a savings goal calculator. Each report uses the current portfolio only. Complete trade dates and coverage are required for historical performance.
+- **Portfolio → Hide amounts** cycles through full masking, percentages with quantities, and visible amounts. Quantities and public quotes can reveal financial values. A reveal inside a detail panel applies to that panel. Settings can start each new session masked.
+- **Settings → Portfolios** creates separate local portfolios. Each has separate keys, transactions, saved screens, news and backups. Return to Main from the same menu. These profiles share a browser origin and are not an access-control boundary.
+- **Settings → Backup** exports an ordinary JSON file or a password-protected file. Protected files use Web Crypto with PBKDF2-SHA256 and AES-256-GCM. Keep the password elsewhere. Keys are excluded. A restore saves a local recovery copy first. Optional daily copies keep up to five days of edits. Device data and recovery copies are unencrypted. Save a separate backup before uninstalling.
+- **Import trade CSV** accepts the exact header below, one unquoted USD transaction per row in execution order. Use ISO dates. For dividend, enter dollars in quantity and leave price and fee empty. Convert brokerage statements before import. Activity exports have other columns. Import checks the whole file and rejects likely duplicates.
+
+```csv
+date,symbol,asset,action,quantity,price,fee
+```
+
+- **Watchlist → Price alerts** sets percentage-based price targets and shows recent hits. Alerts are checked while open. Recorded daily extremes can establish some crossings but cannot reconstruct the exact time.
+- **Charts** support expanded view, a percentage axis, buy and sale markers, and on individual securities, moving averages, RSI and MACD. Each period uses one available sample. Zooming into sparse historical data does not create new observations.
+- **Screener** supports saved screens, comparison and additional liquidity, event and risk filters. Follow a rumor to review possible updates under News. A shared company and topic can still connect unrelated stories. Outlet counts do not establish independent confirmation. Headline tone does not predict a trade outcome.
+- **Outlook** uses completed aligned dates. The shipped model has not been retrained with the revised selection rules. The app withholds the annual fund estimate because its intended 80% range covered only about 34% of outcomes in the weakest test year.
+
 ## Install on an iPhone or iPad
 
 1. Open the app's address in Safari (the `github.io` one, not this repository page).
@@ -49,15 +66,17 @@ Where open, high, low and close data are available, choose **Bars** or **Candles
 
 ## Holdings
 
-Use **+** to record a purchase, including for symbols already on your watchlist. To sell, open the holding and choose *Buys and sales → Add another → Sold*. Removing a symbol deletes its activity. A sale keeps the history, even after you sell the last share. Cash is a separate manual balance.
+Use **+** to record a purchase, including for symbols already on your watchlist. To sell, open the holding and choose *Buys and sales → Add another → Sold*. Removing a symbol deletes its activity. A sale keeps the history, even after you sell the last share. Cash is a separate balance. Transfers adjust it directly. Trades and dividends require a separate cash adjustment.
 
 - **Total spent on stocks & ETFs** counts every recorded purchase, including opening balances and closed positions. It excludes cash, crypto and dividends. Each symbol has a separate purchase total. After a sale, **After sales** subtracts sale proceeds and **Remaining cost basis** gives the cost of what you still own. Missing prices are flagged. A split changes units and average price while preserving total spend.
-- **Gains & income** separates unrealized gains on investments you hold from realized gains on sales. Both use average cost. Total gain includes recorded or estimated dividends. Missing prices and costs limit which totals are shown.
+- **Gains & income** separates unrealized gains on investments you hold from realized gains on sales. Both use average cost. Fees increase purchase cost or reduce proceeds. Same-day transactions keep their entered order. Verify older records as earlier app versions sorted buys first. Total gain includes recorded or estimated dividends. Missing prices and costs limit which totals are shown.
 - **Activity** lists purchases, sales, dividends and reported splits while you held shares. Filter by year, symbol or type and export the matching entries as CSV. Purchases without a date appear under *Undated*. The export contains private transaction details. Use the JSON backup in Settings to restore the app.
-- **Current mix** shows today's quantities at past prices, excluding cash. **Gain history** shows cumulative dollar gains using actual trade dates, split-adjusted quantities, available prices and dividends. It needs dated, priced trades and enough history. Chart ranges change the time shown. The cumulative gain still counts from the first trade.
+- **Current mix** shows today's quantities at past prices, excluding cash. **Invested value** reconstructs dated positions at historical prices, excluding cash. **Gain history** shows cumulative dollar gains using actual trade dates, split-adjusted quantities, available prices and dividends. It needs dated, priced trades and enough history. Chart ranges change the time shown. The cumulative gain still counts from the first trade.
 - **Against the S&P 500** uses the same purchases and sale proceeds in SPY at available historical prices. It excludes dividends on both sides. The comparison requires complete prices and dates, sufficient index history and enough hypothetical shares to cover sales.
 
-Automatic dividends are estimates based on available ex-dividend dates and may be incomplete. Recording a dividend manually replaces all estimates for that symbol. These calculations do not determine tax liability.
+Automatic dividends are estimates based on available ex-dividend dates and may be incomplete. By default a manual dividend replaces all estimates for that symbol. Select the matching ex-dividend date option on every manual payment to keep estimates on other dates. Use the ex-date, which can differ from the payment date. These calculations do not determine tax liability.
+
+Period returns use an approximate time-weighted method with buys at the start and sales and dividends at the end of each interval. Money-weighted annual returns require at least a year and a conventional pattern of cash flows. Results exclude separate idle cash. Estimated dividends, sparse prices and missing corporate actions affect these figures. FIFO and LIFO comparisons illustrate remaining lots and realized gains. They do not change the main ledger or establish a tax filing position.
 
 ## What it comes with
 
@@ -67,12 +86,12 @@ News starts with 15 outlets switched on: the ones known for their own reporting,
 
 ## Outlook
 
-Each symbol gets an estimated chance of ending higher, chances of a 10% or 20% fall, and a likely range. It is worked out on the device, so it works offline.
+With sufficient recent aligned price history, eligible symbols get an estimated chance of ending higher, chances of a 10% or 20% fall, and a likely range. It is worked out on the device, so it works offline.
 
-It comes from a statistical model trained on daily prices back to 1997. It was tested year by year from 2006 to 2026, on 1,051,000 one-month cases for stocks, always using only what was known at the time.
+It comes from a statistical model trained on daily prices back to 1997. It was tested year by year from 2006 to 2026, on 1,051,000 one-month cases for stocks, using a walk-forward test. The original symbol selection used full-history information, and overlapping samples are correlated. The historical test can overstate predictive accuracy.
 
 - **Direction is barely predictable.** Simple and more complex models were tried, and none clearly beat quoting the average. The chance of a rise therefore stays near the usual rate.
-- **Risk is predictable.** Among the riskiest tenth of stocks, it expected 30% to be down 10% or more after three months, and 31% were.
+- **Risk estimates vary in reliability.** Among the riskiest tenth of stocks, it expected 30% to be down 10% or more after three months, and 31% were.
 - **Crypto gets one month only.** Longer forecasts failed testing and are left out.
 - Companies that failed are mostly missing from the source data, so real risk is somewhat higher.
 
@@ -98,7 +117,11 @@ There is no build step or dependency. Serve the folder with any web server.
 | `js/stock.js`, `js/sheet.js` | The page for one stock, the Add page, and the panel they slide up in |
 | `js/core.js` | What the screens share |
 | `js/trades.js`, `js/activity.js` | Trade accounting, activity filters and CSV export |
-| `js/store.js` | Saved data and backups |
+| `js/store.js`, `js/accounts.js`, `js/import.js`, `js/vault.js` | Local portfolios, recovery, CSV and protected files |
+| `js/reports.js`, `js/insights.js` | Performance, cash and planning |
+| `js/history.js`, `js/bars.js`, `js/chart-tools.js` | Chart history, candles and technical studies |
+| `js/pulse.js`, `js/events.js` | Market overview and headline matching |
+| `js/theme.js` | Early theme selection |
 | `js/providers.js` | Price sources |
 | `js/sync.js` | When to refresh, and what to do when it fails |
 | `js/market.js` | Trading hours and holidays |
@@ -113,3 +136,5 @@ There is no build step or dependency. Serve the folder with any web server.
 After changing an app file, run `node tools/stamp.mjs`. Without it, installed copies keep the old version. `npm test` checks this and runs the unit tests. `npm run test:offline` runs the app in a browser through losing and regaining its connection (needs Playwright).
 
 With DuckDB installed, run `python -m unittest discover -s test` to check the indicator calculations used by the market publisher.
+
+CI runs the Node tests, the Python publisher tests with DuckDB 2.0.1, and the offline integration suite in Chromium. For local testing use Node 24, Python 3.12, and Playwright with its Chromium browser installed. See `.github/workflows/check.yml` for the installation commands.

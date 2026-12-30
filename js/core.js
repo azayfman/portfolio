@@ -7,7 +7,7 @@ import {createDaily, dailyURL} from './daily.js';
 import {createNews, feedURL} from './news.js';
 import {createLine, createNote} from './updates.js';
 import {glide, spot, drawCharts} from './motion.js';
-import {isOpen} from './market.js';
+import {isOpen, closeOf, lastClosed} from './market.js';
 import {lineChart, inRange, RANGES} from './chart.js';
 import {maskedMoney, series, when} from './math.js';
 
@@ -41,13 +41,14 @@ export const link = (href, text) => el('a', {href, target: '_blank', rel: 'noope
 // Filled in by app.js and stock.js, so the screens can reach each other without importing each other.
 export const app = {render() {}, go() {}, openItem() {}, openAdd() {}, order: []};
 
-export const store = createStore(localStorage);
+import {disk} from './accounts.js';
+export const store = createStore(disk);
 export const online = () => navigator.onLine !== false;
 export const visible = () => document.visibilityState === 'visible';
 export const sync = createSync({store, getQuote, isOnline: online, isVisible: visible, onChange: soon, onLive: () => { backfill.run(); news.run(); }});
 export const backfill = createBackfill({store, getHistory, daily: createDaily(dailyURL(location)), onChange: soon});
 export const news = createNews({store, url: feedURL(location), onChange: soon});
-export function wake() { if (online()) { news.run(true); backfill.run(); } return sync.wake(); }
+export function wake() { if (online()) { news.run(true); backfill.run(true); } return sync.wake(); }
 export const line = createLine($('load')), toast = createNote($('note'));
 
 // Several prices can land together, so they share one redraw.
@@ -60,7 +61,7 @@ export function soon() {
 
 // ---- wording ----
 // Both privacy modes mask personal dollar values. Public market prices stay visible.
-export const own = text => store.state.hidden ? maskedMoney : text;
+export const own = (text, hidden = store.state.hidden) => hidden ? maskedMoney : text;
 export const listed = words => words.length < 2 ? words.join('') : `${words.slice(0, -1).join(', ')} and ${words.at(-1)}`;
 export const count = (n, item) => `${n.toLocaleString('en-US', {maximumFractionDigits: 8})} ${item.type === 'crypto' ? item.symbol : n === 1 ? 'share' : 'shares'}`;
 export const dayName = ms => new Date(ms).toLocaleDateString([], {month: 'short', day: 'numeric', timeZone: 'America/New_York'});
@@ -71,18 +72,25 @@ export function priceAge() {
   const quotes = store.state.items.map(i => ({...store.quotes[i.id], type: i.type})).filter(q => q.at);
   const stocks = quotes.filter(q => q.type === 'stock'), newest = Math.max(...stocks.map(q => q.at));
   const crypto = Math.max(...quotes.filter(q => q.type === 'crypto').map(q => q.at));
+  const oldest = Math.min(...stocks.map(q => q.at));
+  const late = stocks.filter(q => q.at < closeOf(lastClosed()) - 60000 || newest - q.at > 1800000);
+  const warning = late.length ? ' · Older prices from ' + dayName(oldest) : '';
   if (!stocks.length) return crypto > 0 ? `Updated ${when(crypto)}` : null;
   const coins = crypto > 0 ? `, crypto ${when(crypto)}` : '';
-  if (stocks.find(q => q.at === newest).closing) return `${crypto > 0 ? `Crypto ${when(crypto)}, stocks` : 'Stocks'} at ${dayName(newest)} close`;
-  if (!isOpen()) return `Market closed. Stocks from ${when(newest)}${coins}`;
-  return `Updated ${when(newest)}${coins}`;
+  if (stocks.find(q => q.at === newest).closing) return `${crypto > 0 ? `Crypto ${when(crypto)}, stocks` : 'Stocks'} at ${dayName(newest)} close${warning}`;
+  if (!isOpen()) return `Market closed. Stocks from ${when(newest)}${coins}${warning}`;
+  return `Updated ${when(newest)}${coins}${warning}`;
 }
 export function statusText() {
   const from = priceAge()?.replace(/^Updated/, 'Prices from').replace(/^Market closed\. /, '');
+  if (store.damaged) return 'Saved data unreadable. Restore a backup in Settings.';
+  if (store.conflict) return 'Changed in another tab. Reload before editing.';
   if (store.saveFailed) return "This device's storage is full, so changes aren't being saved";
+  if (store.archiveFailed) return 'Local snapshot failed. Export a backup in Settings.';
   if (sync.status === 'offline') return from ? `Offline. ${from}` : 'Offline. Prices load when you connect';
   if (backfill.unreachable && !store.state.key && sync.status === 'live') return from ? `Stock update failed. ${from}` : 'Could not load stock prices';
   if (sync.status === 'unreachable') return from ? `Retrying. ${from}` : "Can't reach prices, retrying";
+  if (sync.status === 'partial') return (from || 'Partial update') + ' · Some quotes unavailable';
   if (sync.status === 'updating') return from ? `Updating. ${from}` : 'Updating';
   return priceAge() ?? 'Connected';
 }
@@ -100,7 +108,7 @@ export function chips(label, options, current, pick) {
     const next = [...root.querySelectorAll('.chips')].find(g => g.getAttribute('aria-label') === label), on = next?.querySelector('[aria-pressed=true]');
     if (!on) return;
     next.scrollLeft = left;
-    next.scrollTo({left: on.offsetLeft - (next.clientWidth - on.offsetWidth) / 2, behavior: 'smooth'});
+    next.scrollTo({left: on.offsetLeft - (next.clientWidth - on.offsetWidth) / 2, behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth'});
     glide(on, from);
   };
   return el('div', {class: 'chips', role: 'group', 'aria-label': label}, options.map(([value, text]) =>

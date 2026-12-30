@@ -1,3 +1,5 @@
+import {account, accountKey} from './accounts.js';
+import {openInsights} from './insights.js';
 // Starts the app: the frame around the screens, moving between them, and catching up when a connection returns.
 import {$, app, backfill, line, news, online, statusText, store, sync, toast, visible, wake} from './core.js';
 import {drawCharts, enter, glide, pullToRefresh, spot} from './motion.js';
@@ -38,7 +40,7 @@ function place(root, nodes) {
 
 app.render = function render() {
   showProgress();
-  const status = tab === 'screener' && !store.saveFailed ? scanStatus()
+  const status = tab === 'screener' && !store.saveFailed && !store.damaged && !store.conflict ? scanStatus()
     : {tone: store.saveFailed ? 'unreachable' : sync.status, text: statusText()};
   $('status').dataset.tone = status.tone;
   if ($('status-text').textContent !== status.text) $('status-text').textContent = status.text;
@@ -49,14 +51,21 @@ app.render = function render() {
   // Settings holds a text box, so a price arriving must not redraw it.
   if (tab === 'settings' && drawn === 'settings') return;
   const view = $('view'), same = drawn === tab;
-  if (view.querySelector('[data-busy]')) return; // a chart is being read or a row moved; it asks for a redraw when done
+  if (view.querySelector('[data-busy], .viewer.expanded')) return; // a chart is being read or a row moved; it asks for a redraw when done
   const focus = same ? [...view.querySelectorAll('button, a')].indexOf(document.activeElement) : -1;
   const slid = new Map([...view.querySelectorAll('.chips')].map(g => [g.getAttribute('aria-label'), g.scrollLeft])), unfolded = same ? [...view.querySelectorAll('details[id][open]')].map(d => d.id) : [];
-  $('title').textContent = TITLES[tab];
+  $('title').textContent = account && tab === 'portfolio' ? account.name : TITLES[tab];
   $('add').hidden = tab === 'settings' || tab === 'news' || tab === 'screener';
   for (const b of bar.children) b.toggleAttribute('aria-current', b.dataset.tab === tab);
   view.dataset.screen = tab;
   place(view, VIEWS[tab]().filter(Boolean));
+  if (tab === "portfolio") {
+    const tools = document.createElement("button");
+    tools.className = "secondary wide";
+    tools.textContent = "Performance, cash & goals";
+    tools.onclick = openInsights;
+    view.append(tools);
+  }
   if (tab === 'screener') refreshSheet();
   for (const id of unfolded) { const d = document.getElementById(id); if (d) d.open = true; }
   if (focus >= 0) view.querySelectorAll('button, a')[focus]?.focus({preventScroll: true});
@@ -66,7 +75,7 @@ app.render = function render() {
 
 function markTab() { tabButton(tab).prepend($('tab-thumb')); }
 app.go = function go(next, setting = null) {
-  if (next === tab) { scrollTo({top: 0, behavior: 'smooth'}); return; }
+  if (next === tab) { scrollTo({top: 0, behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth'}); return; }
   const order = Object.keys(TITLES), side = Math.sign(order.indexOf(next) - order.indexOf(tab)), from = spot(tabButton(tab));
   places.set(tab, scrollY);
   if (tab === 'screener' && location.hash.startsWith('#screener')) history.replaceState(null, '', location.pathname + location.search);
@@ -112,12 +121,37 @@ function keepEstimates() {
   if (log !== store.log) store.saveLog(log);
 }
 
+function warnConflict() {
+  if (store.damaged || $('conflict')) return;
+  store.conflict = true;
+  const dialog = document.createElement('dialog');
+  dialog.id = 'conflict';
+  dialog.setAttribute('aria-label', 'Portfolio updated elsewhere');
+  const reload = document.createElement('button');
+  reload.textContent = 'Reload latest portfolio';
+  reload.className = 'primary wide';
+  reload.onclick = () => location.reload();
+  dialog.append('Another tab changed this portfolio. Editing here has paused to protect those changes. Reloading discards unsubmitted input.', reload);
+  document.body.append(dialog);
+  dialog.addEventListener('cancel', e => e.preventDefault());
+  dialog.showModal();
+}
+store.onBlocked = warnConflict;
+addEventListener('storage', e => {
+  if (e.key === accountKey('pf:state') && store.outdated()) warnConflict();
+});
+if (store.damaged) { tab = 'settings'; unfold('backup'); }
+if (store.state.autoHide && !store.damaged) store.set({hidden: 'all'});
 applyTheme();
 drawCharts();
 app.render(); // saved prices first, before any network
 markTab();
 wake();
 setTimeout(keepEstimates, 20_000);
+setInterval(() => { if (visible()) keepEstimates(); }, 30 * 60_000);
+document.addEventListener('visibilitychange', () => {
+  if (visible()) setTimeout(keepEstimates, 20_000);
+});
 navigator.storage?.persist?.().catch(() => {});
 const checkForUpdate = followUpdates({
   onProgress(part, worked) { updating = part; showProgress(worked); },

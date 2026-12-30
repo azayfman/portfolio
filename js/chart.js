@@ -3,6 +3,7 @@ import {splitLabel} from './trades.js';
 import {aggregate, validBar} from './bars.js';
 import {alongside, percent, price, tone} from './math.js';
 import {draw} from './motion.js';
+import {indicators} from './chart-tools.js';
 
 const SVG = 'http://www.w3.org/2000/svg', W = 300, H = 120, PAD = 6, DAY = 86_400_000;
 const svg = (tag, props) => { const n = document.createElementNS(SVG, tag); for (const [k, v] of Object.entries(props)) n.setAttribute(k, v); return n; };
@@ -21,7 +22,7 @@ export function inRange(points, range) {
     return [[start - DAY, points[i - 1][1]], ...points.slice(i)];
   }
   const from = points.at(-1)[0] - (RANGES[range] ?? 366) * DAY, list = points.filter(p => p[0] >= from);
-  return list.length > 1 ? list : points.slice(-2);
+  return list;
 }
 
 function plot(points, w, h, pad, more = []) {
@@ -42,6 +43,7 @@ function shade(picture, line, w, h) {
 export function sparkline(points) {
   const s = svg('svg', {class: 'spark', viewBox: '0 0 84 32', preserveAspectRatio: 'none', 'aria-hidden': 'true'});
   s.dataset.move = tone(points.at(-1)[1] - points[0][1]);
+  if (points.length < 2) return s;
   const shape = plot(points, 84, 32, 3), line = shape.line(points);
   shade(s, line, 84, 32);
   s.append(svg('path', {d: line}));
@@ -56,7 +58,7 @@ export function lineChart(points, options) {
   const key = label + (hours ? '1D' : ''), total = history.length;
   let state = views.get(key);
   if (!state || state.range !== range) {
-    state = {range, size: null, offset: 0, type: state?.type ?? 'line'};
+    state = {...state, range, size: null, offset: 0, type: state?.type ?? 'line', marks: state?.marks ?? false};
     views.set(key, state);
     if (views.size > 32) views.delete(views.keys().next().value);
   }
@@ -77,6 +79,9 @@ export function lineChart(points, options) {
     b.dataset.type = id;
     modes.append(b);
   }
+  const trades = (options.trades ?? []).filter(t => !t.open && t.k !== 'dividend');
+  const markers = control('Trades', 'Show trade dates', () => { state.marks = !state.marks; paint(); });
+  if (trades.length) modes.append(markers);
   const size = () => Math.min(total, state.size ?? points.length);
   const clamp = (n, max) => Math.max(0, Math.min(max, Math.round(n)));
   const move = offset => {
@@ -99,14 +104,81 @@ export function lineChart(points, options) {
   pan.addEventListener('input', () => move(total - size() - Number(pan.value)));
   const caption = html('div', 'chart-caption');
   const events = html('div', 'chart-events');
-  root.append(stage, tools, pan, caption, events);
+  const analysis = html('div', 'chart-indicators plot-tools');
+  const selectors = [];
+  const choice = (key, label, name) => {
+    const b = control(label, name, () => {
+      state[key] = !state[key];
+      if (state[key] && key === 'rsi') state.macd = false;
+      if (state[key] && key === 'macd') state.rsi = false;
+      paint();
+    });
+    selectors.push([key, b]);
+    analysis.append(b);
+  };
+  if (!options.cumulative && !options.invested) choice('relative', '% axis', 'Percentage axis');
+  if (!portfolio) {
+    choice('averages', 'MA', 'Moving averages (20 and 50)');
+    choice('rsi', 'RSI', 'RSI (14)');
+    choice('macd', 'MACD', 'MACD (12, 26, 9)');
+  }
+  let studies;
+  const title = html('div', 'line');
+  title.append(html('p', 'label', label));
+  title.hidden = true;
+  const expand = control('Expand', 'Expand chart', () => fullscreen(!root.classList.contains('expanded')));
+  function fullscreen(open) {
+    root.classList.toggle('expanded', open);
+    title.hidden = !open;
+    expand.textContent = open ? 'Done' : 'Expand';
+    expand.setAttribute('aria-label', expand.title = open ? 'Exit expanded chart' : 'Expand chart');
+    if (open) {
+      title.append(expand);
+      expand.className = 'quiet';
+      root.dataset.busy = '';
+      if (root.showPopover) { root.popover = 'manual'; root.showPopover(); }
+      root.scrollTop = 0;
+    } else {
+      analysis.append(expand);
+      expand.className = '';
+      if (root.hidePopover) { root.hidePopover(); root.removeAttribute('popover'); }
+      delete root.dataset.busy;
+      options.onIdle?.();
+    }
+    expand.focus({preventScroll: true});
+  }
+  root.addEventListener('keydown', e => {
+    if (!root.classList.contains('expanded')) return;
+    if (e.key === 'Tab') {
+      const elements = [...root.querySelectorAll('button:not(:disabled), input, [tabindex="0"]')].filter(el => el.getClientRects().length);
+      const [first] = elements, last = elements.at(-1);
+      if ((e.shiftKey && e.target === first) || (!e.shiftKey && e.target === last)) {
+        e.preventDefault();
+        (e.shiftKey ? last : first).focus();
+      }
+    }
+    if (e.key === 'Escape') {
+      e.preventDefault();
+      e.stopPropagation();
+      fullscreen(false);
+    }
+  });
+  analysis.append(expand);
+  root.append(title, stage, tools, pan, analysis, caption, events);
 
   function paint() {
     state.offset = clamp(state.offset, total - size());
     const end = total - state.offset;
     const shown = state.size === null && !state.offset ? points : history.slice(end - size(), end);
     const type = types.some(([id]) => id === state.type) ? state.type : 'line';
+    root.dataset.type = type;
+    for (const [name, b] of selectors) {
+      b.hidden = type !== 'line';
+      b.setAttribute('aria-pressed', String(!!state[name]));
+    }
     for (const b of modes.children) b.setAttribute('aria-pressed', String(b.dataset.type === type));
+    markers.hidden = type !== 'line';
+    markers.setAttribute('aria-pressed', String(state.marks));
     out.disabled = size() >= total;
     into.disabled = size() <= 2;
     fit.disabled = state.size === null && !state.offset;
@@ -120,12 +192,40 @@ export function lineChart(points, options) {
       visible.length < complete.length ? 'Grouped by time. Zoom in for detail.' : hours ? '15-minute intervals.' : 'Daily sessions, monthly for older data.',
       complete.length < shown.length ? 'Missing ranges omitted.' : ''].filter(Boolean).join(' ')
       : type === 'changes' ? 'Change between displayed values. Zoom in for detail.' : '';
-    caption.textContent = hint;
-    caption.hidden = !hint;
-    stage.replaceChildren(visible.length < 2 ? html('p', 'fine gap', 'No complete price ranges here. Switch to Line or zoom out.')
-      : drawPlot(visible, {...options, type}));
+    const notes = [hint];
+    const technical = type === 'line' && !portfolio && (state.averages || state.rsi || state.macd);
+    if (technical) {
+      if (state.averages || state.macd) notes.push('Blue shows MA20 or MACD. Amber shows MA50 or signal.');
+      studies ??= indicators(history);
+      notes.push('Periods use available closes before zooming. Older history may use weekly or monthly samples.');
+    }
+    const relative = type === 'line' && state.relative && visible[0]?.[1] > 0;
+    const short = relative ? value => (options.formatPercent ?? percent)(value - visible[0][1], visible[0][1]) : options.short;
+    if (type === 'line' && options.other && !alongside(shown, options.other.points)) notes.push('Comparison unavailable for this window.');
+    if (state.size !== null) notes.push('Custom window · Fit resets the range.');
+    caption.textContent = notes.filter(Boolean).join(' ');
+    caption.hidden = !caption.textContent;
+    stage.replaceChildren(visible.length < 2 ? html('p', 'fine gap', bars ? 'No complete price ranges here. Switch to Line or zoom out.' : 'Too few samples. Select a longer range or zoom out.')
+      : drawPlot(visible, {...options, type, short, study: technical ? studies : null, state}));
     events.replaceChildren();
     const plot = stage.querySelector('.plot');
+    if (plot && type === 'line' && trades.length && state.marks) {
+      // Mark execution dates on the time axis. The close is not the execution price.
+      const first = visible[0][0], last = visible.at(-1)[0], shown = new Set();
+      for (const t of trades) {
+        const key = t.d + t.k;
+        if (t.d < first || t.d > last || shown.has(key)) continue;
+        shown.add(key);
+        const buy = t.k === 'buy', x = (t.d - first) / (last - first) * W;
+        const marker = svg('polygon', {class: buy ? 'up' : 'down', fill: 'currentColor', transform: `translate(${x} ${buy ? H - 1 : 1})`,
+          points: buy ? '-4,0 4,0 0,-6' : '-4,0 4,0 0,6'});
+        const tip = svg('title', {});
+        tip.textContent = (buy ? 'Bought' : 'Sold') + ' · ' + day(t.d, true);
+        marker.append(tip);
+        plot.querySelector('svg').append(marker);
+      }
+      events.append(html('span', '', shown.size ? '▲ Buy date · ▼ Sale date' : 'No trades in this window.'));
+    }
     if (plot && type !== 'changes' && options.splits?.length) {
       const start = visible[0][5] ?? visible[0][0], end = visible.at(-1)[0];
       const dates = [];
@@ -140,7 +240,7 @@ export function lineChart(points, options) {
         plot.append(marker);
         dates.unshift(text);
       }
-      if (dates.length) events.append(html('span', '', dates.join('  ·  ')));
+      if (dates.length) events.append(html('div', '', dates.join('  ·  ')));
     }
   }
 
@@ -173,7 +273,8 @@ export function lineChart(points, options) {
     // while transferring both fingers to the stage is not a finger lift.
     if (e.type === 'lostpointercapture' && e.target !== stage) return;
     pointers.delete(e.pointerId);
-    if (start && pointers.size < 2) { start = null; delete root.dataset.busy; paint(); }
+    if (start && pointers.size < 2) { start = null; paint(); }
+    if (!pointers.size && 'busy' in root.dataset && !root.classList.contains('expanded')) { delete root.dataset.busy; options.onIdle?.(); }
   };
   for (const event of ['pointerup', 'pointercancel', 'lostpointercapture', 'pointerleave']) stage.addEventListener(event, stop);
   stage.addEventListener('wheel', e => {
@@ -255,13 +356,20 @@ function drawPlot(points, options) {
   const first = points[0], last = points.at(-1), values = points.map(p => p[1]), low = points[values.indexOf(Math.min(...values))], high = points[values.indexOf(Math.max(...values))];
   const beside = other ? alongside(points, other.points) : null, room = (high[1] - low[1]) * .6;
   const flat = level && level.value > low[1] - room && level.value < high[1] + room ? level : null; // left out when it would squash the line
-  const {x, y, line} = plot(points, W, H, PAD, [...(beside ?? []).map(p => p[1]), ...(flat ? [flat.value] : [])]);
+  const {study, state} = options;
+  const data = key => points.map(([t]) => [t, study.get(t)?.[key]]).filter(p => Number.isFinite(p[1]));
+  const averages = study && state.averages ? [data('fast'), data('slow')] : [];
+  const {x, y, line} = plot(points, W, H, PAD, [...(beside ?? []).map(p => p[1]), ...(flat ? [flat.value] : []),
+    ...averages.flat().map(p => p[1])]);
   const name = (ms, long) => hours ? clock(ms) : day(ms, long), long = last[0] - first[0] > 330 * DAY;
   const picture = svg('svg', {viewBox: `0 0 ${W} ${H}`, preserveAspectRatio: 'none', 'aria-hidden': 'true'});
   root.dataset.move = tone(last[1] - first[1]);
   const path = line(points);
   shade(picture, path, W, H);
   if (flat) picture.append(svg('path', {class: 'level', d: `M0 ${y([0, flat.value]).toFixed(2)}H${W}`}));
+  averages.forEach((values, i) => {
+    if (values.length > 1) picture.append(svg('path', {class: i ? 'ma-slow' : 'ma-fast', d: line(values)}));
+  });
   if (beside) picture.append(svg('path', {class: 'beside', d: line(beside)}));
   picture.append(svg('path', {class: 'line', d: path}));
   const hair = html('i', 'hair'), dot = html('i', 'dot');
@@ -278,6 +386,24 @@ function drawPlot(points, options) {
   ends.append(html('span', '', name(first[0], long)), html('span', '', name(last[0], long)));
   root.append(read, area, scale, ends);
 
+  const extra = html('div', 'chart-caption');
+  extra.style.gridColumn = '1 / -1';
+  if (study) {
+    root.append(extra);
+    if (state.rsi || state.macd) {
+      const curves = state.rsi ? [data('rsi')] : [data('macd'), data('signal')];
+      const values = curves.flat().map(p => p[1]);
+      const min = state.rsi ? 0 : Math.min(0, ...values), max = state.rsi ? 100 : Math.max(0, ...values);
+      const chart = svg('svg', {class: 'oscillator', viewBox: '0 0 300 80', preserveAspectRatio: 'none', 'aria-hidden': 'true'});
+      const position = n => max === min ? 40 : 4 + (max - n) / (max - min) * 72;
+      for (const ref of state.rsi ? [30, 70] : [0]) chart.append(svg('path', {class: 'level', d: `M0 ${position(ref)}H300`}));
+      curves.forEach((list, i) => {
+        if (list.length > 1) chart.append(svg('path', {class: i ? 'ma-slow' : 'ma-fast',
+          d: list.map((p, j) => (j ? 'L' : 'M') + x(p).toFixed(2) + ' ' + position(p[1]).toFixed(2)).join('')}));
+      });
+      if (values.length > 1) root.append(chart);
+    }
+  }
   const versus = move => { const n = html('span', 'versus', `${other.name} `); n.append(move); return n; };
   function show(at, active) {
     const p = points[at], gain = v => { const moved = v - first[1]; return html('span', tone(moved), formatPercent(moved, first[1])); };
@@ -285,11 +411,22 @@ function drawPlot(points, options) {
     place(dot, p);
     hair.hidden = !active;
     const b = beside?.filter(q => q[0] <= p[0]).at(-1);
-    if (cumulative) {
+    if (options.invested) {
+      read.replaceChildren(`Invested on ${name(p[0], true)}: `, html('span', '', format(p[1])));
+    } else if (cumulative) {
       // A dollar gain may start at zero or be negative. A percentage of it is meaningless.
       read.replaceChildren(`Gain on ${name(p[0], true)}: `, html('span', tone(p[1]), format(p[1])));
     } else read.replaceChildren(active ? `${name(p[0], true)}: ${format(p[1])} ` : `Since ${name(first[0], true)}: `, gain(p[1]), ...(b ? [versus(gain(b[1]))] : []));
-    area.setAttribute('aria-valuetext', `${name(p[0], true)}, ${format(p[1])}`);
+    if (study) {
+      const row = study.get(p[0]);
+      const number = v => Number.isFinite(v) ? v.toFixed(2) : '–';
+      const notes = [];
+      if (state.averages) notes.push('MA20 ' + number(row?.fast) + ' · MA50 ' + number(row?.slow));
+      if (state.rsi) notes.push('RSI14 ' + number(row?.rsi) + ' · guides 30 and 70');
+      if (state.macd) notes.push('MACD ' + number(row?.macd) + ' · Signal ' + number(row?.signal));
+      extra.textContent = notes.join(' / ') + (notes.some(n => n.includes('–')) ? ' · More history needed' : '');
+    }
+    area.setAttribute('aria-valuetext', study ? read.textContent + ', ' + extra.textContent : active ? read.textContent : `${name(p[0], true)}, ${format(p[1])}`);
   }
   track(root, area, points.length, label, onIdle, show, ratio => {
     const t = first[0] + ratio * (last[0] - first[0]);

@@ -1,7 +1,7 @@
 // Headlines. Most news sites do not let another web page read their feeds, so tools/publish_news.mjs gathers them on
 // GitHub every half hour. With a Finnhub key, the phone also asks for news about the stocks on the list. That request goes
 // straight from the phone, so the list itself is never published.
-import {aliases, phase} from './events.js';
+import {companyIndex, phase} from './events.js';
 import {getJSON, companyNews} from './providers.js';
 
 export const KINDS = [['all', 'All'], ['rumors', 'Rumors'], ['updates', 'Updates'], ['mine', 'My list'], ['news', 'News'], ['video', 'Video'], ['community', 'Community'], ['official', 'Official'], ['saved', 'Saved']];
@@ -15,12 +15,14 @@ export function feedURL({hostname, pathname}) {
 
 export function cleanNews(list) {
   if (!Array.isArray(list)) return [];
-  return list.filter(n => typeof n?.t === 'string' && n.t && /^https:\/\//.test(n.u) && Number.isFinite(n.at))
-    .map(n => ({t: n.t.slice(0, 300).replace(/^Watch (?=[A-Z])/, ''), u: n.u, s: String(n.s ?? '').slice(0, 60), k: String(n.k), at: n.at, tags: Array.isArray(n.tags) ? n.tags.map(String) : []}));
+  return list.filter(n => typeof n?.t === 'string' && n.t.trim() && typeof n.u === 'string' &&
+    /^https:\/\//.test(n.u) && URL.canParse(n.u) && Number.isFinite(n.at) && Number.isFinite(new Date(n.at).getTime()) && n.at > 0)
+    .map(n => ({t: n.t.slice(0, 300).replace(/^Watch (?=[A-Z])/, ''), u: n.u, s: String(n.s ?? '').slice(0, 60), k: String(n.k), at: n.at, tags: Array.isArray(n.tags) ? n.tags.slice(0, 50).filter(s => typeof s === 'string' && /^[A-Z0-9.-]{1,12}$/.test(s)) : []}));
 }
 
 export function createNews({store, url, onChange, now = Date.now}) {
-  const news = {failed: false, run, stop};
+  const news = {failed: false, personalFailed: false, run, stop};
+  const retries = new Map();
   let going = null;
   function stop() { going?.abort(); going = null; }
   async function run(force = false) {
@@ -29,18 +31,38 @@ export function createNews({store, url, onChange, now = Date.now}) {
     let next = null;
     try {
       const feed = await getJSON(url, mine.signal), list = cleanNews(feed.items);
-      if (list.length) next = {...old, items: list, sources: Array.isArray(feed.sources) ? feed.sources.length : 0, made: Date.parse(feed.made) || now()};
-      news.failed = !list.length;
+      const made = Date.parse(feed.made);
+      if (!Number.isFinite(made) || made > now() + 300_000 || made < (old.made ?? 0) ||
+          !list.length || list.length !== feed.items.length || list.some(n => n.at > made + 300_000)) throw new Error('Invalid or older news');
+      next = {...old, items: list, sources: Array.isArray(feed.sources) ? feed.sources.length : 0,
+        failedFeeds: Number.isInteger(feed.failedFeeds) ? feed.failedFeeds : 0, made};
+      news.failed = false;
     } catch { news.failed = true; }
     if (going !== mine) return;
     const own = {}, age = i => old.own?.[i.id]?.fetchedAt ?? 0;
-    for (const i of items) if (old.own?.[i.id]) own[i.id] = old.own[i.id];
-    const due = key ? items.filter(i => i.type === 'stock' && now() - age(i) > OWN_EVERY).sort((a, b) => age(a) - age(b)).slice(0, OWN_AT_ONCE) : [];
+    for (const i of items) if (key && old.own?.[i.id]) own[i.id] = old.own[i.id];
+    const due = key ? items.filter(i => i.type === 'stock' && now() - age(i) > OWN_EVERY && now() >= (retries.get(i.id) ?? 0)).sort((a, b) => age(a) - age(b)).slice(0, OWN_AT_ONCE) : [];
     for (const i of due) {
-      try { own[i.id] = {items: cleanNews(await companyNews(i.symbol, {key, signal: mine.signal})), fetchedAt: now()}; } catch { break; }
-      if (going !== mine) return;
+      if (store.state.key !== key || !store.state.items.some(x => x.id === i.id)) break;
+      try {
+        const rows = await companyNews(i.symbol, {key, signal: mine.signal});
+        if (going !== mine) return;
+        const articles = cleanNews(rows).filter(n => n.at <= now() + 300_000);
+        if (articles.length !== rows.length) throw new Error('Invalid company news');
+        own[i.id] = {items: articles, fetchedAt: now()};
+        retries.delete(i.id);
+      } catch (error) {
+        if (going !== mine) return;
+        retries.set(i.id, now() + 2 * EVERY);
+        if (['key', 'limit'].includes(error.kind)) break;
+      }
     }
-    if (next || due.length) store.saveNews({...(next ?? old), own, fetchedAt: next ? now() : old.fetchedAt});
+    const current = new Set(store.state.items.map(i => i.id));
+    for (const id of Object.keys(own)) if (!current.has(id) || key !== store.state.key) delete own[id];
+    for (const id of retries.keys()) if (!key || !current.has(id)) retries.delete(id);
+    news.personalFailed = retries.size > 0;
+    if (next || due.length || Object.keys(own).length !== Object.keys(old.own ?? {}).length)
+      store.saveNews({...(next ?? old), own, fetchedAt: next ? now() : old.fetchedAt});
     going = null;
     onChange();
   }
@@ -65,35 +87,34 @@ export const outletOn = (chosen, id) => chosen?.[id] ?? OUTLETS.find(o => o.id =
 const PAID = new Set(['bloomberg', 'wsj', 'ft', 'nyt', 'barrons', 'economist']);
 export const isPaid = n => n.k !== 'video' && PAID.has(outletOf(n.s));
 
-const FILLER = /\b(incorporated|inc|corporation|corp|company|co|limited|ltd|plc|class [a-c]|cl [a-c]|holdings?|group|platforms|technolog(y|ies)|the|etf|trust|fund|index|common stock|com|nv|sa|ag|adr)\b\.?/gi;
-const escape = s => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-// Symbols that are also everyday words in a headline. They still match as $NOW or (NOW).
-const WORDS = new Set('AI ALL ANY ARE BIG CAN CEO CFO DAY EPS ETF EV FED FOR FUN GDP HAS HE IPO IT KEY LOW MAIN NEW NOW ON ONE OPEN OUT PLAY REAL SEC SEE SO TWO UK US USA WELL YOU'.split(' '));
-
 export function mentions(item) {
-  const {symbol} = item, s = escape(symbol), name = (item.name ?? '').replace(FILLER, ' ').replace(/[\s,.-]+$/, '').replace(/\s+/g, ' ').trim();
-  const tests = [new RegExp(`(\\$|\\()${s}\\b`)];
-  if (symbol.length > 2 && !WORDS.has(symbol)) tests.push(new RegExp(`(^|[^\\w$])${s}(?!\\w)`));
-  if (name.length > 3) tests.push(new RegExp(`(^|[^\\w])${escape(name).replace(/[ -]/g, '[ -]')}(?!\\w)`, 'i'));
-  if (Object.hasOwn(aliases, symbol)) tests.push(new RegExp(`(^|[^\\w])${aliases[symbol]}(?!\\w)`));
-  return n => n.tags.includes(symbol) || tests.some(t => t.test(n.t));
+  const index = companyIndex([item]);
+  return n => index(n).has(item.symbol);
 }
 
-const plain = t => t.toLowerCase().replace(/[^a-z0-9]+/g, '');
-export function headlines(store, kind = 'all', only = null, {query = '', free = false} = {}) {
-  if (kind === 'saved') return store.state.saved.filter(n => n.t.toLowerCase().includes(query)).sort((a, b) => b.at - a.at);
-  const own = Object.values(store.news?.own ?? {}).flatMap(o => o.items), seen = new Set(), chosen = store.state.outlets, mine = only || kind === 'mine';
-  // News about someone's own stocks is harder to come by, so there every known outlet counts unless it was switched off.
-  const wanted = (store.news?.items ?? []).filter(n => { const id = outletOf(n.s); return mine && id !== 'other' && id !== 'stocktwits' ? chosen?.[id] !== false : outletOn(chosen, id); });
-  let list = [...own.filter(n => chosen?.[outletOf(n.s)] !== false), ...wanted].filter(n => { const k = plain(n.t); return !seen.has(k) && seen.add(k); });
+const plain = t => t.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '');
+const searchable = (n, query) => query.split(/\s+/).every(w =>
+  (n.t + ' ' + n.s + ' ' + (n.tags ?? []).join(' ') + ' ' + new Date(n.at).toISOString().slice(0, 10)).toLowerCase().includes(w));
+export function headlines(store, kind = 'all', only = null, {query = '', free = false, sources = false} = {}) {
+  if (kind === 'saved') return cleanNews(store.state.saved).filter(n => searchable(n, query)).sort((a, b) => b.at - a.at);
+  const own = store.state.key ? Object.entries(store.news?.own ?? {}).filter(([id]) =>
+    store.state.items.some(i => i.id === id)).flatMap(([, o]) => o.items) : [];
+  let list = [...own, ...(store.news?.items ?? [])].filter(n => outletOn(store.state.outlets, outletOf(n.s)));
   if (only) { const about = mentions(only); list = list.filter(about); }
-  else if (kind === 'mine') { const tests = store.state.items.map(i => mentions({...i, name: store.nameOf(i)})); list = list.filter(n => tests.some(t => t(n))); }
+  else if (kind === 'mine') {
+    const index = companyIndex(store.state.items.map(i => ({...i, name: store.nameOf(i)})));
+    list = list.filter(n => index(n).size);
+  }
   else if (kind === 'rumors') list = list.filter(n => phase(n.t) === 'rumor');
   else if (kind === 'updates') list = list.filter(n => !['news', 'rumor'].includes(phase(n.t)));
   else if (kind !== 'all') list = list.filter(n => n.k === kind);
   if (free) list = list.filter(n => !isPaid(n));
-  if (query) list = list.filter(n => query.split(/\s+/).every(w => `${n.t} ${n.s}`.toLowerCase().includes(w)));
-  return list.sort((a, b) => b.at - a.at);
+  if (query) list = list.filter(n => searchable(n, query));
+  const seen = new Set();
+  return list.sort((a, b) => b.at - a.at).filter(n => {
+    const k = (sources ? n.s.toLowerCase() + ':' : '') + plain(n.t);
+    return !seen.has(k) && seen.add(k);
+  });
 }
 
 // The same story from several outlets becomes one entry, led by one that is free to read, with the others under "more".

@@ -7,11 +7,11 @@ export const candle = (t, c, o, h, l) => validBar([t, c, o, h, l]) ? [t, c, o, h
 
 export function readBars(rows) {
   if (!Array.isArray(rows) || rows.length < 2) throw new Error('Missing bars');
-  let last = 0;
+  let last = -Infinity;
   return rows.map(row => {
     if (!Array.isArray(row) || !validBar(row)) throw new Error('Invalid range');
     const [end, c, o, h, l, start = end] = row;
-    if (![start, end].every(Number.isSafeInteger) || start > end || start <= last) throw new Error('Invalid dates');
+    if (![start, end].every(day => Number.isSafeInteger(day) && Math.abs(day) <= 100_000_000) || start > end || start <= last) throw new Error('Invalid dates');
     last = end;
     return [end * DAY, c, o, h, l, start * DAY];
   });
@@ -36,6 +36,7 @@ export function withHistory(points, bars) {
   const last = points.at(-1)[0], daily = bars.filter(p => p[0] <= last);
   const edge = daily.at(-1);
   if (!edge) return points;
+  const prefix = points.filter(p => p[0] < (daily[0][5] ?? daily[0][0]));
   const overlap = points.findLast(p => p[0] <= edge[0]);
   const match = overlap && daily.findLast(p => p[0] === overlap[0]);
   if (!match) return points;
@@ -45,7 +46,7 @@ export function withHistory(points, bars) {
     const prior = points.at(-2), earlier = daily.at(-2);
     if (edge[0] !== last || !prior || !earlier || prior[0] !== earlier[0] ||
         Math.abs(prior[1] / earlier[1] - 1) > .00001 || points.at(-1).length < 5) return points;
-    return [...daily.slice(0, -1), points.at(-1)];
+    return [...prefix, ...daily.slice(0, -1), points.at(-1)];
   }
-  return [...daily, ...points.filter(p => p[0] > edge[0])];
+  return [...prefix, ...daily, ...points.filter(p => p[0] > edge[0])];
 }

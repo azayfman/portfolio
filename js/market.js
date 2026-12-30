@@ -1,5 +1,5 @@
 // When US stock markets trade: 9:30 to 4 in New York, Monday to Friday, except holidays.
-// A few days a year close at 1. Those are not listed, which only means a few extra checks for prices.
+// US equities also have scheduled early closes at 1 PM Eastern.
 const parts = new Intl.DateTimeFormat('en-US', {timeZone: 'America/New_York', year: 'numeric', month: 'numeric', day: 'numeric', weekday: 'short', hour: 'numeric', minute: 'numeric', hourCycle: 'h23'});
 export function newYork(ms) {
   const p = Object.fromEntries(parts.formatToParts(new Date(ms)).map(x => [x.type, x.value]));
@@ -20,25 +20,74 @@ function holidays(y) {
   const moved = t => week(t) === 0 ? t + DAY : week(t) === 6 ? t - DAY : t, newYear = utc(y, 1, 1), lastMay = utc(y, 5, 31);
   const list = [week(newYear) === 6 ? 0 : moved(newYear), nth(y, 1, 1, 3), nth(y, 2, 1, 3), easter(y) - 2 * DAY, lastMay - (week(lastMay) + 6) % 7 * DAY,
     moved(utc(y, 6, 19)), moved(utc(y, 7, 4)), nth(y, 9, 1, 1), nth(y, 11, 4, 4), moved(utc(y, 12, 25))];
+  if (y === 2025) list.push(utc(2025, 1, 9)); // National Day of Mourning
   years.set(y, new Set(list));
   return years.get(y);
 }
 export const tradingDay = t => week(t) > 0 && week(t) < 6 && !holidays(new Date(t).getUTCFullYear()).has(t);
 
+export function marketDay(ms) {
+  const {y, m, d} = newYork(ms);
+  return utc(y, m, d);
+}
+
+function closingMinute(day) {
+  const y = new Date(day).getUTCFullYear();
+  // Only used for trading days. A July 3 or December 24 observed holiday is closed all day.
+  return day === nth(y, 11, 4, 4) + DAY || day === utc(y, 7, 3) || day === utc(y, 12, 24) ? 780 : 960;
+}
+
 export function isOpen(ms = Date.now()) {
   const n = newYork(ms);
-  return n.minutes >= 570 && n.minutes < 960 && tradingDay(utc(n.y, n.m, n.d));
+  const day = utc(n.y, n.m, n.d);
+  return n.minutes >= 570 && n.minutes < closingMinute(day) && tradingDay(day);
 }
 // The most recent day whose closing price exists, as midnight UTC of that day.
 export function lastClosed(ms = Date.now()) {
   const n = newYork(ms);
   let t = utc(n.y, n.m, n.d);
-  if (n.minutes < 960) t -= DAY;
+  if (n.minutes < closingMinute(t)) t -= DAY;
   while (!tradingDay(t)) t -= DAY;
   return t;
 }
-// 4 PM in New York on a given day.
+// Session close in New York, including daylight saving time.
 export function closeOf(day) {
   const guess = day + 20 * 3_600_000; // right in summer, an hour early in winter
-  return guess + (960 - newYork(guess).minutes) * 60_000;
+  return guess + (closingMinute(day) - newYork(guess).minutes) * 60_000;
+}
+
+// Rebase targets once for each confirmed split. Existing hit records retain the
+// price and threshold that were in effect when they were triggered.
+export function adjustTargets(item, splits = []) {
+  if (item.type !== 'stock' || !item.targetAt || !splits.length) return null;
+  const day = marketDay(item.targetAt);
+  const later = splits.filter(([d]) => d > day);
+  if (!later.length) return null;
+  const factor = later.reduce((ratio, [, n]) => ratio * n, 1);
+  if (!Number.isFinite(factor) || factor <= 0) return null;
+  return {
+    above: item.above ? item.above / factor : null,
+    below: item.below ? item.below / factor : null,
+    targetAt: closeOf(later.at(-1)[0]) - (closingMinute(later.at(-1)[0]) - 570) * 60_000,
+  };
+}
+
+// A daily high/low can only establish a crossing when its entire time window
+// follows creation of the target. Both sides may have crossed between checks.
+export function crossedTargets(item, quote) {
+  const since = item.targetAt ?? 0;
+  if (!quote?.at || quote.at < since && (quote.closing || quote.fetchedAt < since || since - quote.at > 120_000)) return [];
+  const stock = item.type === 'stock';
+  const day = stock ? marketDay(quote.at) : null;
+  const start = stock ? closeOf(day) - (closingMinute(day) - 570) * 60_000 : quote.at - DAY;
+  const range = since && start >= since;
+  const hits = [];
+  for (const side of ['above', 'below']) {
+    if (!item[side] || item.hit?.side === side || item.hit?.other?.side === side) continue;
+    const above = side === 'above', target = item[side];
+    const crossed = price => price > 0 && (above ? price >= target : price <= target);
+    const price = crossed(quote.price) ? quote.price : range && (above ? quote.high : quote.low);
+    if (crossed(price)) hits.push({side, target, price, at: quote.at});
+  }
+  return hits;
 }

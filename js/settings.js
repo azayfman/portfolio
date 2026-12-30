@@ -1,10 +1,13 @@
 // The Settings screen.
 import {$, el, app, backfill, chips, dayName, link, online, store, sync, wake} from './core.js';
+import {columns, importTrades} from './import.js';
+import {accounts, account, switchTo, addPortfolio} from './accounts.js';
+import {protect, unlock} from './vault.js';
 import {makeBackup, readBackup} from './store.js';
 import {OUTLETS, outletOn} from './news.js';
 
 function keyForm(id, label, value, save) {
-  const input = el('input', {id, type: 'text', autocomplete: 'off', autocapitalize: 'off', autocorrect: 'off', spellcheck: 'false', placeholder: 'Paste your key'});
+  const input = el('input', {id, type: 'password', autocomplete: 'new-password', autocapitalize: 'off', autocorrect: 'off', spellcheck: 'false', placeholder: 'Paste your key'});
   input.value = value;
   const said = el('p', {class: 'fine', role: 'status'});
   const form = el('form', {onsubmit: async event => {
@@ -16,7 +19,8 @@ function keyForm(id, label, value, save) {
     const state = form.closest('.setting').querySelector('summary small');
     state.textContent = !key ? 'Off' : /refused/.test(result) ? 'Key refused' : 'Key added';
   }}, el('label', {for: id}, label), input, el('button', {class: 'primary'}, 'Save key'));
-  return [form, said];
+  const reveal = el('input', {type: 'checkbox', onchange: e => { input.type = e.target.checked ? 'text' : 'password'; }});
+  return [form, el('label', {class: 'toggle'}, 'Reveal key', reveal), said];
 }
 
 async function saveQuoteKey(key) {
@@ -25,8 +29,10 @@ async function saveQuoteKey(key) {
   await wake();
   const stocks = store.state.items.filter(i => i.type === 'stock').map(i => sync.problems[i.id]);
   if (stocks.includes('key')) return 'Finnhub refused this key. Check that all of it was copied.';
+  if (stocks.includes('denied')) return 'Saved. This plan lacks access to one or more quotes.';
+  if (stocks.includes('limit')) return 'Saved. Rate limit reached, verification pending.';
   if (stocks.includes('network')) return "Saved, but Finnhub can't be reached right now.";
-  return stocks.length ? 'Saved. Stock prices are working.' : 'Saved.';
+  return !stocks.length || stocks.every(Boolean) ? 'Saved. No live quote verified yet.' : 'Saved. Stock prices are working.';
 }
 
 async function saveChartKey(chartKey) {
@@ -34,13 +40,23 @@ async function saveChartKey(chartKey) {
   backfill.reset();
   await backfill.run();
   if (backfill.problem === 'key') return 'Twelve Data refused this key. Check that all of it was copied.';
+  if (backfill.problem === 'limit') return 'Saved. Verification pending because the rate limit was reached.';
+  if (backfill.problem === 'denied') return 'Saved. This plan lacks chart access.';
   if (backfill.problem === 'network') return "Saved, but Twelve Data can't be reached right now.";
   return 'Saved. Charts load a few at a time.';
 }
 
-async function saveBackup(said) {
-  const name = `portfolio-${new Date().toLocaleDateString('en-CA')}.json`, file = new File([makeBackup(store.state)], name, {type: 'application/json'});
-  const kept = () => store.set({backedUp: {at: Date.now(), changed: store.state.changed}});
+async function saveBackup(said, password = '') {
+  const changed = store.state.changed, text = makeBackup(store.state);
+  let contents;
+  try { contents = password ? await protect(text, password) : text; }
+  catch { said.textContent = 'Could not encrypt this file. No unprotected copy was created.'; return; }
+  const name = 'portfolio-' + new Date().toISOString().replace(/[:.]/g, '-') + (password ? '.protected' : '') + '.json';
+  const file = new File([contents], name, {type: 'application/json'});
+  const kept = () => {
+    store.set({backedUp: {at: Date.now(), changed}});
+    said.textContent = 'Export requested. Check that the file was saved before removing the app.';
+  };
   try {
     // On a phone the share sheet offers "Save to Files".
     if (matchMedia('(pointer: coarse)').matches && navigator.canShare?.({files: [file]})) { await navigator.share({files: [file]}); return kept(); }
@@ -51,22 +67,64 @@ async function saveBackup(said) {
   el('a', {href: url, download: name}).click();
   setTimeout(() => URL.revokeObjectURL(url), 60_000);
   kept();
-  said.textContent = `Saved as ${name}.`;
 }
 
-async function loadBackup(input, said) {
-  const file = input.files[0];
-  if (!file) return;
-  const found = readBackup(await file.text()), items = found?.items;
-  input.value = '';
-  if (!found) { said.textContent = "That file isn't a backup from this app. Nothing was changed."; return; }
-  const list = n => `${n} ${n === 1 ? 'symbol' : 'symbols'}`;
-  if (!confirm(`Replace the ${list(store.state.items.length)} here with the ${list(items.length)} in this backup?`)) return;
-  store.replace(items);
-  store.set({...found.settings, backedUp: {at: Date.now(), changed: store.state.changed}});
+function restore(found, said) {
+  if (!found) { said.textContent = "That file isn't a backup from this app or contains invalid records. Nothing was changed."; return; }
+  const list = n => n + (n === 1 ? ' symbol' : ' symbols');
+  const trades = found.items.reduce((n, item) => n + item.trades.length, 0);
+  const prompt = found.count ? 'Append ' + found.count + ' transactions in file order? Cash stays separate. A recovery copy will be kept.' : 'Replace ' + list(store.state.items.length) + ' and settings with ' + list(found.items.length) +
+      (store.state.hidden ? '' : ' and ' + trades + ' activity entries') + '? A local recovery copy will be kept.';
+  if (!confirm(prompt)) return;
+  if (!store.restoreBackup(found)) { said.textContent = 'Restore stopped. Reload if another tab changed your data, or free device storage.'; return; }
   applyTheme();
-  said.textContent = `Restored ${list(items.length)}.`;
+  said.textContent = found.count ? 'Imported ' + found.count + ' transactions.' : 'Restored ' + list(found.items.length) + '. Reopen Settings to refresh its controls.';
   sync.wake();
+}
+
+function backupControls(said) {
+  const password = el('input', {type: 'password', autocomplete: 'new-password', placeholder: 'At least 12 characters', 'aria-label': 'Backup password'});
+  const again = el('input', {type: 'password', autocomplete: 'new-password', placeholder: 'Repeat to export', 'aria-label': 'Confirm backup password'});
+  const picker = el('input', {type: 'file', accept: '.json,application/json,.csv,text/csv', hidden: true, onchange: async () => {
+    const file = picker.files[0];
+    picker.value = '';
+    if (!file) return;
+    try {
+      const text = await file.text();
+      if (/\.csv$/i.test(file.name)) {
+        try { restore(importTrades(text, store.state, store.facts), said); }
+        catch (error) { said.textContent = error.message; }
+        return;
+      }
+      const raw = JSON.parse(text);
+      if (raw?.format === 'pf-encrypted-v1') {
+        const key = password.value;
+        password.value = again.value = '';
+        if (!key) { said.textContent = 'Enter your password under Protected backup, then select the file again.'; return; }
+        restore(readBackup(await unlock(raw, key)), said);
+      } else restore(readBackup(text), said);
+    } catch { said.textContent = 'Unreadable file or incorrect password. Nothing was changed.'; }
+  }});
+  const action = (text, onclick) => el('button', {type: 'button', class: 'secondary', onclick}, text);
+  return [el('div', {class: 'pair-buttons'}, action('Save a backup', () => saveBackup(said)), action('Restore a backup', () => picker.click())),
+    el('details', {}, el('summary', {}, 'Import trade CSV'), el('div', {class:'inside'},
+      el('p',{class:'fine'},'Use these seven columns in order. Enter transactions oldest first, with YYYY-MM-DD dates, stock or crypto, buy or sell, and USD prices. For dividend enter the amount as quantity and leave price and fee blank.'),
+      el('code',{class:'csv-example'},columns+'\n2025-03-10,AAPL,stock,buy,2,210,0'),
+      el('p',{class:'fine'},'Convert brokerage files to this format first. Activity exports use different columns. Duplicate rows stop the import.'),
+      action('Choose trade CSV',()=>picker.click()))),
+    el('details', {}, el('summary', {}, 'Protected backup'), el('div', {class: 'inside'},
+      el('p', {class: 'fine'}, 'Enter a password twice to encrypt a new file. To open a protected file, enter it once and tap Restore a backup. Lost passwords cannot be recovered.'),
+      password, again, action('Export encrypted file', () => {
+        if (password.value.length < 12 || password.value !== again.value) { said.textContent = 'Enter matching passwords of at least 12 characters.'; return; }
+        const key = password.value;
+        password.value = again.value = '';
+        saveBackup(said, key);
+      }))),
+    action('Recover previous portfolio', () => {
+      const copy = store.recovery;
+      if (copy?.app !== 'portfolio') { said.textContent = 'No earlier restore available on this device.'; return; }
+      restore(readBackup(JSON.stringify(copy)), said);
+    }), picker, said];
 }
 
 function themePicker() {
@@ -96,6 +154,7 @@ function outletPicker() {
 // auto follows the device.
 export function applyTheme() {
   const {theme} = store.state, root = document.documentElement;
+  root.classList.toggle('compact', !!store.state.compact);
   if (theme === 'auto') delete root.dataset.theme; else root.dataset.theme = theme;
   for (const m of document.querySelectorAll('meta[name=theme-color]')) m.content = (theme === 'auto' ? m.media.includes('dark') : theme === 'dark') ? '#080a09' : '#ffffff';
 }
@@ -121,8 +180,14 @@ function setting(id, title, state, ...content) {
 
 export function settingsView() {
   const said = el('p', {class: 'fine', role: 'status'});
-  const picker = el('input', {type: 'file', accept: '.json,application/json', hidden: true, onchange: () => loadBackup(picker, said)});
   const missing = store.missingStarters(), group = (title, ...settings) => el('section', {}, el('h2', {class: 'over'}, title), el('div', {class: 'list'}, settings));
+  const preference = (label, key) => el('label', {class: 'toggle'}, label,
+    el('input', {type: 'checkbox', checked: store.state[key], onchange: e => {
+      store.set({[key]: e.target.checked});
+      applyTheme();
+    }}));
+  const accountName = el('input', {'aria-label':'New portfolio name', maxlength:32, placeholder:'Portfolio name'});
+  const accountMessage = el('p',{class:'fine',role:'status'});
   const view = [
     group('Prices',
       setting('prices', 'Live stock prices', store.state.key ? 'Key added' : 'Off',
@@ -138,14 +203,26 @@ export function settingsView() {
         el('p', {}, 'The sources known for their own reporting start switched on. With a Finnhub key, news about your own stocks is added too.'), outletPicker()),
       setting('starters', 'Starter list', missing ? `${missing} not on your list` : 'All on your list', starterList())),
     group('Look',
-      el('div', {class: 'setting pad', id: 'set-look'}, themePicker())),
+      el('div', {class: 'setting pad', id: 'set-look'}, themePicker(), preference('Compact lists', 'compact'), preference('Hide figures on launch', 'autoHide'))),
     group('Your data',
+      setting('accounts','Portfolios', account?.name || 'Main',
+        el('p', {class:'fine'}, 'Each portfolio has its own holdings, settings, keys and backups on this device. Bookmark additional portfolios to open them directly.'),
+        [{id:'',name:'Main'}, ...accounts()].filter(a=>a.id !== (account?.id || '')).map(a=>
+          el('button',{type:'button',class:'secondary',onclick:()=>switchTo(a.id)},'Open '+a.name)),
+        accountName, el('button',{type:'button',class:'secondary',onclick:()=>{
+          try { if (!addPortfolio(accountName.value.trim())) accountMessage.textContent='Enter a new, unique portfolio name.'; }
+          catch { accountMessage.textContent='Could not create a portfolio. Check available storage.'; }
+        }},'Create empty portfolio'),accountMessage),
       setting('backup', 'Backup', store.state.backedUp ? `Last one ${dayName(store.state.backedUp.at)}` : 'Save or restore',
         el('p', {}, 'Removing the app from your Home Screen deletes everything, so keep a backup. It holds your list, amounts, notes and settings, not your keys. The app reminds you once a month if anything has changed.'),
-        el('div', {class: 'pair-buttons'},
-          el('button', {type: 'button', class: 'secondary', onclick: () => saveBackup(said)}, 'Save a backup'),
-          el('button', {type: 'button', class: 'secondary', onclick: () => picker.click()}, 'Restore a backup')),
-        picker, said)),
+        el('p', {class: 'fine'}, 'Standard files and local recovery copies are unencrypted. Restoring replaces this portfolio, including cash and activity.'),
+        preference('Daily local copies before edits', 'archive'),
+        el('p', {class:'fine'}, 'Keeps up to five previous days on this device. These copies also disappear if you clear app data.'),
+        ...store.archives().map(copy => {
+          try { return el('button', {type:'button', class:'secondary', onclick: () => restore(readBackup(copy), said)}, 'Restore snapshot · ' + JSON.parse(copy).saved.slice(0, 10)); }
+          catch { return null; }
+        }),
+        backupControls(said))),
     el('p', {class: 'fine'}, 'Your amounts and notes stay on this device. Price, search and news services receive symbols or search terms. Each key goes only to its own service.'),
     el('p', {class: 'fine'}, 'Daily prices and company facts: ', link('https://huggingface.co/datasets/defeatbeta/yahoo-finance-data', 'defeatbeta/yahoo-finance-data'), ', under ODC-By 1.0.')];
   openSetting = null;

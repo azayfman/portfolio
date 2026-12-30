@@ -114,7 +114,7 @@ def publish_scan(source, output, prices, companies):
     """One download for the whole scan. Align sessions to SPY, including around holidays."""
     sessions = duckdb.sql(f"""select report_date, close::double from {prices}
         where symbol='SPY' and close>0 and volume>0 order by report_date desc limit 200""").fetchall()[::-1]
-    assert len(sessions) == 200
+    assert len(sessions) == 200 and len(set(d for d, _ in sessions)) == 200
     days = [number(d) for d, _ in sessions]
     last = sessions[-1][0]
     financials = {}
@@ -192,9 +192,17 @@ def publish_bars(output, prices, starts, newest):
 
 def main(source, output, revision):
     source, output = pathlib.Path(source), pathlib.Path(output)
+    # A format change must also invalidate daily facts on existing devices.
+    revision = f'{revision}.2'
     q = lambda sql: duckdb.sql(sql).fetchall()
     prices = f"'{source}/stock_prices.parquet'"
     newest = q(f'select max(report_date) from {prices}')[0][0]
+    if newest > dt.datetime.now(dt.timezone.utc).date().isoformat():
+        raise ValueError('Closing prices are future dated')
+    if q(f"select count(distinct symbol) from {prices} where report_date='{newest}' and close>0 and volume>0")[0][0] < 1500:
+        raise ValueError('Latest market session is incomplete')
+    if not q(f"select 1 from {prices} where report_date='{newest}' and close>0 and volume>0 and symbol='SPY'"):
+        raise ValueError('Missing SPY for latest session')
     recent = (dt.date.fromisoformat(newest) - dt.timedelta(30)).isoformat()
     fresh = (dt.date.fromisoformat(newest) - dt.timedelta(10)).isoformat()
     symbols = {s for s, in q(f"""select symbol from {prices} where report_date > '{recent}' and close > 0 group by 1
@@ -207,7 +215,7 @@ def main(source, output, revision):
     profile = {r[0]: r[1:] for r in q(f"select symbol, sector, industry, country, long_business_summary from '{source}/stock_profile.parquet' semi join want using (symbol)")}
     group = lambda sql: {r[0]: r[1] for r in q(sql)}
     splits = group(f"select symbol, list([report_date, split_factor] order by report_date) from '{source}/stock_split_events.parquet' semi join want using (symbol) group by 1")
-    dividends = group(f"select symbol, list([report_date, amount::varchar] order by report_date) from '{source}/stock_dividend_events.parquet' semi join want using (symbol) where report_date > '{int(newest[:4]) - 6}' and amount > 0 group by 1")
+    dividends = group(f"select symbol, list([report_date, amount::varchar] order by report_date) from '{source}/stock_dividend_events.parquet' semi join want using (symbol) where amount > 0 group by 1")
     reports = group(f"select symbol, list(report_date order by report_date desc)[:6] from '{source}/stock_earning_calendar.parquet' semi join want using (symbol) group by 1")
     earned = {r[0]: r[1:] for r in q(f"select symbol, arg_max(tailing_eps, report_date)::double, max(report_date), arg_max(update_time, report_date) from '{source}/stock_tailing_eps.parquet' semi join want using (symbol) group by 1")}
     issued = {r[0]: r[1:] for r in q(f"select symbol, arg_max(shares_outstanding, report_date), max(report_date) from '{source}/stock_shares_outstanding.parquet' semi join want using (symbol) group by 1")}
@@ -225,18 +233,23 @@ def main(source, output, revision):
         starts[symbol] = dates[start]
         since = days[start] if start else 0
         d, p = thin(days[start:], closes[start:])
-        file = {'n': name, 'd': [d[0], *(b - a for a, b in zip(d, d[1:]))], 'p': [float(f'{x:.6g}') for x in p], 'q': day_range}
+        if not all(b > a for a, b in zip(d, d[1:])):
+            raise ValueError(f'Duplicate or out-of-order quotes for {symbol}')
+        file = {'revision': revision, 'n': name, 'd': [d[0], *(b - a for a, b in zip(d, d[1:]))], 'p': p}
+        opening, high, low = day_range
+        if None not in day_range and 0 < low <= min(opening, p[-1]) <= max(opening, p[-1]) <= high:
+            file['q'] = day_range
         for key, value in {'s': sector, 'i': industry, 'c': country, 'a': short(about)}.items():
             if value:
                 file[key] = value
         ratios = []
         for day, factor in splits.get(symbol, []):
             a, b = factor.split(':')
-            if float(b) > 0 and float(a) > 0 and a != b and number(day) >= since:
-                ratios.append([number(day), round(float(a) / float(b), 6)])
+            if float(b) > 0 and float(a) > 0 and float(a) != float(b) and since <= number(day) <= days[-1]:
+                ratios.append([number(day), float(a) / float(b)])
         if ratios:
-            file['x'] = ratios[-12:]
-        paid = [[number(day), float(amount)] for day, amount in dividends.get(symbol, []) if number(day) >= since]
+            file['x'] = ratios
+        paid = [[number(day), float(amount)] for day, amount in dividends.get(symbol, []) if since <= number(day) <= days[-1]]
         if paid:
             file['v'] = paid
         if symbol in reports:
@@ -244,7 +257,7 @@ def main(source, output, revision):
         # A split after the last report would leave these two on the old footing, so they wait for the next report.
         # Foreign companies report in other currencies and trade here as receipts for several shares.
         split = max((day for day, _ in ratios), default=0)
-        home = country == 'United States' and tickers.get(symbol, {}).get('financial_currency', 'USD') == 'USD'
+        home = country == 'United States' and tickers.get(symbol, {}).get('financial_currency') == 'USD'
         if sector and symbol not in FUNDS:
             companies[symbol] = (name, sector, home, split, since)
         old = number(newest) - 220
@@ -253,7 +266,7 @@ def main(source, output, revision):
         if home and symbol in earned and earned[symbol][0] and number(earned[symbol][1]) > max(split, old):
             file['r'] = round(earned[symbol][0], 4)
         shown = symbol.replace('-', '.')
-        (output / 's' / f'{shown}.json').write_text(json.dumps(file, separators=(',', ':'), ensure_ascii=False))
+        (output / 's' / f'{shown}.json').write_text(json.dumps(file, separators=(',', ':'), ensure_ascii=False, allow_nan=False))
         index.append([shown, name])
     for symbol in ('SPY', 'AAPL', 'MSFT', 'BRK.B'):
         assert (output / 's' / f'{symbol}.json').exists(), f'{symbol} is missing'
@@ -261,8 +274,8 @@ def main(source, output, revision):
     del rows
     publish_scan(source, output, prices, companies)
     publish_bars(output, prices, starts, newest)
-    (output / 'index.json').write_text(json.dumps({'day': number(newest), 'symbols': index}, separators=(',', ':'), ensure_ascii=False))
-    (output / 'latest.json').write_text(json.dumps({'revision': revision}))
+    (output / 'index.json').write_text(json.dumps({'revision': revision, 'day': number(newest), 'symbols': index}, separators=(',', ':'), ensure_ascii=False))
+    (output / 'latest.json').write_text(json.dumps({'revision': revision, 'day': number(newest)}))
     print(len(index), 'symbols up to', newest)
 
 

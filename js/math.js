@@ -1,15 +1,40 @@
 import {candle} from './bars.js';
-import {settle as settleTrades} from './trades.js';
+import {marketDay} from './market.js';
+import {tradeAmount, settle as settleTrades} from './trades.js';
 
 // Sums and wording for numbers. No page access, so it can be tested on its own.
 export const isHeld = i => i.shares > 0;
+
+// The stock session starts with the prior close. Count purchases from their
+// execution prices and include sales, even when a position was fully closed.
+// Crypto quotes are rolling 24-hour changes and trades only carry a date.
+function session(item, quote, value) {
+  const shares = item.shares || 0;
+  const missing = {day: null, dayBase: 0};
+  if (item.type !== 'stock' || !item.trades?.length || !Number.isFinite(quote.at)) {
+    return quote.prev ? {day: shares * (quote.price - quote.prev), dayBase: shares * quote.prev} : missing;
+  }
+  const date = marketDay(quote.at);
+  let opening = shares, bought = 0, sold = 0;
+  for (let i = item.trades.length - 1; i >= 0; i--) {
+    const t = item.trades[i];
+    if (t.d < date) break;
+    if (t.open || t.k === 'dividend') continue;
+    if (t.d > date || t.p == null || item.sum?.short) return missing;
+    if (t.k === 'buy') { opening -= t.n; bought += tradeAmount(t); }
+    else { opening += t.n; sold += tradeAmount(t); }
+  }
+  if (Math.abs(opening) < Math.max(1e-14, shares * 1e-11)) opening = 0;
+  if (opening < 0 || (opening && !quote.prev)) return missing;
+  const dayBase = (opening ? opening * quote.prev : 0) + bought;
+  return {day: value + sold - dayBase, dayBase};
+}
 
 export function position(item, quote) {
   if (!quote) return null;
   const value = item.shares * quote.price;
   return {
-    value,
-    day: quote.prev ? item.shares * (quote.price - quote.prev) : null,
+    value, ...session(item, quote, value),
     gain: item.cost === null ? null : value - item.shares * item.cost,
     paid: item.cost === null ? null : item.shares * item.cost,
   };
@@ -18,19 +43,24 @@ export function position(item, quote) {
 // Holdings without a price or a cost are left out of the sums they would distort, and counted so the page can say so.
 export function totals(items, quotes, cash = 0) {
   const t = {value: 0, day: 0, dayBase: 0, gain: 0, paid: 0, held: 0, sales: 0, missingSales: 0, noChange: 0, unpriced: 0, uncosted: 0, crypto: false, cash: cash || 0, realized: 0, dividends: 0};
-  for (const {sum} of items) {
+  const dated = items.filter(i => i.type === 'stock' && (isHeld(i) || i.sum?.sales) && Number.isFinite(quotes[i.id]?.at));
+  const latest = dated.length ? marketDay(Math.max(...dated.map(i => quotes[i.id].at))) : null;
+  for (const item of items) {
+    const {sum} = item;
     t.realized += sum?.realized ?? 0;
     t.sales += sum?.sales ?? 0;
     t.missingSales += sum?.missingSales ?? 0;
     t.dividends += sum?.dividends ?? 0;
-  }
-  for (const item of items.filter(isHeld)) {
-    t.held++;
+    const held = isHeld(item), quote = quotes[item.id];
+    if (!held && !(item.type === 'stock' && latest !== null && item.trades?.some(x => x.d >= latest && x.k === 'sell'))) continue;
+    if (held) t.held++;
     if (item.type === 'crypto') t.crypto = true;
-    const p = position(item, quotes[item.id]);
-    if (!p) { t.unpriced++; continue; }
+    const p = position(item, quote);
+    if (!p) { if (held) t.unpriced++; else t.noChange++; continue; }
+    const stale = item.type === 'stock' && latest !== null && (!Number.isFinite(quote.at) || marketDay(quote.at) !== latest);
+    if (!stale && p.day !== null) { t.day += p.day; t.dayBase += p.dayBase; } else t.noChange++;
+    if (!held) continue;
     t.value += p.value;
-    if (p.day !== null) { t.day += p.day; t.dayBase += p.value - p.day; } else t.noChange++;
     if (p.gain === null) t.uncosted++; else { t.gain += p.gain; t.paid += p.paid; }
   }
   t.totalGain = t.unpriced || t.uncosted || t.missingSales ? null : t.gain + t.realized + t.dividends;
@@ -68,13 +98,15 @@ export function when(ms, now = Date.now()) {
 
 // ---- series for charts ----
 const DAY = 86_400_000;
-const dayOf = (type, ms) => type === 'crypto' ? Math.floor(ms / DAY) * DAY : Date.parse(new Date(ms).toLocaleDateString('en-CA', {timeZone: 'America/New_York'}));
+export const dayOf = (type, ms) => type === 'crypto' ? Math.floor(ms / DAY) * DAY : marketDay(ms);
 
 // Saved daily closes with the latest price as the final point. Null when there is nothing worth drawing.
 export function series(item, history, quote) {
   let points = history?.points ?? [];
   if (points.length && quote) {
     const today = dayOf(item.type, quote.at);
+    if (today < points.at(-1)[0]) points = points.filter(p => p[0] <= today);
+    if (!points.length) return null;
     const last = points.at(-1);
     if (today >= last[0]) {
       // A rolling 24 h crypto quote is not a UTC candle.
@@ -112,11 +144,19 @@ export function holdingsSeries(items, history, quotes) {
 // Cumulative dollar gain, independent of deposits. Trade balances and closes both use
 // split-adjusted shares. Buys subtract cost, sales and dividends add cash received.
 export function gainSeries(items, history, quotes, facts) {
+  return tradeSeries(items, history, quotes, facts)?.gains ?? null;
+}
+
+// Build market value and profit in one pass. Missing costs prevent a
+// profit chart but don't prevent valuing dated share counts.
+export function tradeSeries(items, history, quotes, facts) {
+  let priced = true;
   const days = new Set(), positions = [];
   for (const item of items) {
     const {trades, id} = item;
     if (!trades.length) continue;
-    if (trades.some(t => t.open || (t.k !== 'dividend' && t.p === null))) return null;
+    if (trades.some(t => t.open)) return null;
+    if (trades.some(t => t.k !== 'dividend' && t.p == null)) priced = false;
     const events = [], sum = settleTrades(trades, facts[id], t => events.push(t));
     const q = quotes[id], latest = q && dayOf(item.type, q.at);
     if (sum.short || (sum.shares && (!q || latest < events.at(-1).d))) return null;
@@ -131,10 +171,10 @@ export function gainSeries(items, history, quotes, facts) {
     positions.push({events, points, trade: 0, point: 0, shares: 0, cash: 0});
   }
   const start = Math.min(...positions.map(p => p.events[0].d));
-  const result = [];
+  const gains = [], invested = [];
   for (const day of [...days].sort((a, b) => a - b)) {
     if (day < start) continue;
-    let gain = 0;
+    let gain = 0, value = 0;
     for (const pos of positions) {
       const {events, points} = pos;
       while (pos.trade < events.length && events[pos.trade].d <= day) {
@@ -144,13 +184,20 @@ export function gainSeries(items, history, quotes, facts) {
       }
       while (pos.point < points.length && points[pos.point][0] <= day) pos.point++;
       // Carry closes through weekends, but never backfill a missing price from the future.
-      if (pos.shares && !pos.point) gain = NaN;
-      else gain += pos.cash + (pos.shares ? pos.shares * points[pos.point - 1][1] : 0);
+      if (pos.shares && !pos.point) value = NaN;
+      else if (pos.shares) {
+        const [at, price] = points[pos.point - 1];
+        if (day - at > 5 * DAY && events[pos.trade - 1]?.d === day) value = NaN;
+        else value += pos.shares * price;
+      }
+      gain += pos.cash;
     }
-    if (Number.isFinite(gain)) result.push([day, gain]);
-    else result.length = 0; // don't draw across a gap
+    if (Number.isFinite(value)) {
+      invested.push([day, value]);
+      if (priced) gains.push([day, value + gain]);
+    } else invested.length = gains.length = 0; // don't draw across a gap
   }
-  return result.length >= 2 ? result : null;
+  return invested.length >= 2 ? {invested, gains: priced ? gains : null} : null;
 }
 
 // Today's change as a share of the price before. Null when it isn't known, which sorts last either way.
@@ -163,9 +210,12 @@ export function sorted(items, quotes, how) {
   if (how === 'name') return [...items].sort((a, b) => a.symbol.localeCompare(b.symbol));
   return items;
 }
+export function dayReturn(p) {
+  return p?.dayBase && p.day !== null ? p.day / p.dayBase : null;
+}
 export const sortHeld = (items, quotes, how) => by(items, i => {
   const p = position(i, quotes[i.id]);
-  return !p ? null : how === 'today' ? moved(quotes[i.id]) : how === 'gain' ? (p.paid ? p.gain / p.paid : null) : p.value;
+  return !p ? null : how === 'today' ? dayReturn(p) : how === 'gain' ? (p.paid ? p.gain / p.paid : null) : p.value;
 }, true);
 
 // Slices of what is owned: [{name, value, share}], largest first.
@@ -191,8 +241,8 @@ export function bumps(worth, market) {
 
 // Another line put on this one's scale: it starts at the same height, so the two show which did better.
 export function alongside(points, other) {
-  const start = points[0][0], from = other.filter(p => p[0] <= start).at(-1) ?? other[0];
-  if (!from || from[0] > start + 10 * DAY) return null; // it doesn't reach back that far
+  const start = points[0][0], from = other.findLast(p => p[0] <= start);
+  if (!from || start - from[0] > 5 * DAY) return null; // it doesn't reach back that far
   const run = [[start, from[1]], ...other.filter(p => p[0] > start && p[0] <= points.at(-1)[0])];
   return run.length > 1 ? run.map(([t, v]) => [t, v * points[0][1] / from[1]]) : null;
 }

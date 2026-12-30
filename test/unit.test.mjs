@@ -176,8 +176,8 @@ test('backups round trip without keys, and other files are refused', () => {
   const [old] = readBackup('{"app":"portfolio","v":3,"saved":"2026-05-06T12:00:00Z","items":[{"symbol":"x","shares":4,"cost":5}]}').items;
   assert.deepEqual([old.shares, old.cost, old.trades], [4, 5, [{k: 'buy', d: Date.UTC(2026, 4, 6), n: 4, p: 5, open: true}]]);
   for (const bad of ['nope', '{}', '[]', '{"app":"portfolio","v":99,"items":[]}', '{"app":"portfolio","v":1}']) assert.equal(readBackup(bad), null);
-  const odd = readBackup('{"app":"portfolio","v":1,"items":[{"symbol":"<b>"},{"symbol":"x","shares":"-1","name":{},"above":"y","trades":[{"k":"steal","n":1}]}]}').items;
-  assert.deepEqual(odd.map(i => [i.id, i.name, i.shares, i.cost, i.above, i.trades]), [['stock:X', null, null, null, null, []]]);
+  const odd = readBackup('{"app":"portfolio","v":1,"items":[{"symbol":"<b>"},{"symbol":"x","shares":"-1","name":{},"above":"y","trades":[{"k":"steal","n":1}]}]}');
+  assert.equal(odd, null, 'reject a damaged file instead of silently dropping invalid rows');
 });
 
 test('the latest price replaces today and extends the line', () => {
@@ -292,8 +292,8 @@ test('news address, cleaning and refresh', async t => {
   t.mock.method(globalThis, 'fetch', async u => {
     asked.push(String(u));
     if (down) throw new TypeError('offline');
-    return new Response(JSON.stringify(String(u).startsWith('news') ? {made: '2026-01-01T00:00:00Z', sources: ['a', 'b'], items: [{t: 'Hello', u: 'https://x/1', at: 5, k: 'news', s: 'BBC'}, {t: 'Gossip', u: 'https://x/9', at: 6, k: 'news', s: 'Some blog'}]}
-      : [{headline: 'Hello!', url: 'https://x/2', source: 'b', datetime: 9}, {headline: 'About SPY', url: 'https://x/3', source: 'b', datetime: 1}]));
+    return new Response(JSON.stringify(String(u).startsWith('news') ? {made: new Date(time).toISOString(), sources: ['a', 'b'], items: [{t: 'Hello', u: 'https://x/1', at: 5, k: 'news', s: 'BBC'}, {t: 'Gossip', u: 'https://x/9', at: 6, k: 'news', s: 'Some blog'}]}
+      : [{headline: 'Hello!', url: 'https://x/2', source: 'Reuters', datetime: 9}, {headline: 'About SPY', url: 'https://x/3', source: 'Reuters', datetime: 1}]));
   });
   const store = createStore(memory()), news = createNews({store, url: 'news.json', onChange() {}, now: () => time});
   store.set({key: 'k', items: [{id: 'stock:SPY', type: 'stock', symbol: 'SPY', name: null, shares: null, cost: null}]});

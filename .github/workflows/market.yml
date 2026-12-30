@@ -29,12 +29,23 @@ jobs:
         if: steps.check.outputs.new
         run: |
           python3 -m pip install -q duckdb==2.0.1
+          python3 -m unittest discover -s test
           mkdir "$RUNNER_TEMP/in"
           cd "$RUNNER_TEMP/in"
           for f in stock_prices.parquet stock_split_events.parquet stock_dividend_events.parquet stock_earning_calendar.parquet stock_tailing_eps.parquet stock_shares_outstanding.parquet stock_profile.parquet company_tickers.json; do
             curl -fsSL --retry 3 -o "$f" "https://huggingface.co/datasets/defeatbeta/yahoo-finance-data/resolve/${{ steps.check.outputs.revision }}/data/US/$f"
           done
           python3 "$GITHUB_WORKSPACE/tools/publish_market.py" . "$RUNNER_TEMP/out" ${{ steps.check.outputs.revision }}
+          if git -C "$GITHUB_WORKSPACE" cat-file -e FETCH_HEAD:index.json 2>/dev/null; then
+            git -C "$GITHUB_WORKSPACE" show FETCH_HEAD:index.json > previous.json
+            python3 - "$RUNNER_TEMP/out/index.json" <<'PY'
+          import json, sys
+          prior = json.load(open('previous.json'))
+          latest = json.load(open(sys.argv[1]))
+          if latest['day'] < prior['day'] or len(latest['symbols']) < .9 * len(prior['symbols']):
+              sys.exit('Market date regressed or coverage dropped by more than 10%')
+          PY
+          fi
       # The market-data branch is a single commit that is replaced each day, so the repository does not keep growing.
       - name: Publish to the market-data branch
         if: steps.check.outputs.new

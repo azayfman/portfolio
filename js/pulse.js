@@ -39,12 +39,13 @@ function movers() {
       () => app.openItem(item.id), 'mover')));
 }
 
-let lastFeed, lastOutlets, rumors;
+let lastFeed, lastOutlets, lastFree, rumors;
 export function pulse(tab) {
-  if (lastFeed !== store.news || lastOutlets !== store.state.outlets) {
+  if (lastFeed !== store.news || lastOutlets !== store.state.outlets || lastFree !== store.state.free) {
     lastFeed = store.news;
     lastOutlets = store.state.outlets;
-    rumors = headlines(store, 'rumors').slice(0, 2);
+    lastFree = store.state.free;
+    rumors = headlines(store, 'rumors', null, {free: lastFree}).slice(0, 2);
   }
   const spy = market('stock');
   const reports = tab !== 'news' && rumors?.length ? el('section', {class: 'news part'},

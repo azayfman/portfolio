@@ -1,0 +1,81 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import {companyIndex, coverage, phase, wording} from '../js/events.js';
+import {createNews, headlines} from '../js/news.js';
+import {matches, readScan, DAY} from '../js/signals.js';
+import {kindOf, noteEstimate, review} from '../js/outlook.js';
+import {merge, SOURCES} from '../tools/publish_news.mjs';
+
+const now = Date.UTC(2026, 11, 29);
+const article = (t, at = now - 5000, s = 'Reuters') => ({t, at, s, k: 'news', tags: [], u: 'https://example.com/' + at});
+
+test('headline uncertainty overrides apparent confirmation, ending and denial', () => {
+  assert.equal(phase('Report: Alpha signs merger deal'), 'rumor');
+  assert.equal(phase('Alpha may end talks'), 'rumor');
+  assert.equal(phase('Alpha reportedly denies takeover'), 'rumor');
+  assert.equal(phase('Alpha launches a new product'), 'announcement');
+  assert.equal(phase('Alpha to acquire Beta'), 'announcement');
+  assert.equal(phase('Investors consider buying Alpha shares'), 'news');
+  assert.equal(wording('Alpha gains while Beta drops'), 'Unclear');
+});
+
+test('unrelated company events and counterparties do not resolve each other', () => {
+  const index = companyIndex([{symbol: 'ABC', name: 'Alpha Inc.'}]);
+  const reports = [article('Alpha reportedly in talks with Beta'), article('Alpha reportedly in talks with Gamma', now - 3000),
+    article('Alpha announces dividend', now - 1000), article('Alpha denies talks with Beta', now - 2000)];
+  const threads = coverage(index, reports, now).get('ABC').threads;
+  assert.deepEqual(threads.map(t => [t.topic, t.updates.length]), [['Deal · Gamma', 0], ['Deal · Beta', 1]]);
+});
+
+test('ambiguous names require context or a ticker', () => {
+  const index = companyIndex(['MTCH:Match Group','V:Visa Inc.','TGT:Target Corp','FBNC:First Bancorp','FBP:First Bancorp']
+    .map(x => { const [symbol, name] = x.split(':'); return {symbol, name}; }));
+  assert.equal(index({t: 'The edge few companies can match'}).size, 0);
+  assert.equal(index({t: 'First Bancorp announces dividend'}).size, 0);
+  assert.deepEqual([...index({t: 'First Bancorp ($FBNC)'} )], ['FBNC']);
+  assert.deepEqual([...index({t: 'Visa announces partnership while Target shares fall'})], ['V','TGT']);
+});
+
+test('publisher preserves original timing and distinct outlets, honors settings before deduplication', () => {
+  const batches = SOURCES.map(() => []), earlier = article('Alpha reportedly considering sale', now - DAY);
+  batches[0] = [{...earlier, at: now}];
+  batches[1] = [{...earlier, s: 'BBC'}];
+  const items = merge(batches, [{...earlier, from: 0}], now);
+  assert.deepEqual(items.map(n => n.at), [earlier.at, earlier.at]);
+  const store = {state: {outlets: {reuters: false}, items: [{id:'stock:ABC'}], key:'x'}, news: {items, own: {'stock:ABC': {items: [article('Hidden', now, 'Stocktwits')]}}}};
+  assert.deepEqual(headlines(store).map(n => n.s), ['BBC']);
+});
+
+test('older editions are refused and one broken company feed cannot block another', async t => {
+  const store = {state: {items: ['ABC','DEF'].map(symbol => ({id:'stock:' + symbol, type:'stock', symbol})), key:'test'},
+    news: {made:now, items:[article('Current')]}, saveNews(next){this.news = next;}};
+  t.mock.method(globalThis, 'fetch', async url => {
+    if (url === 'news') return Response.json({made:new Date(now - DAY).toISOString(), items:[article('Older', now - DAY)]});
+    if (url.includes('symbol=ABC')) return new Response('', {status:404});
+    return Response.json([{headline:'DEF update', url:'https://example.com/test', datetime: now / 1000, source:'BBC'}]);
+  });
+  const feed = createNews({store, url:'news', now:()=>now, onChange(){}});
+  await feed.run();
+  assert.ok(feed.failed && feed.personalFailed);
+  assert.equal(store.news.items[0].t, 'Current');
+  assert.equal(store.news.own['stock:DEF'].items[0].t, 'DEF update');
+});
+
+test('screen filters combine, duplicate symbols fail and drawdown captures prior losses', () => {
+  const row = {name:'Alpha', symbol:'ABC', sector:'Tech', high:110, level:115, averages:[104,101,100],
+    closes:[100,80,...Array(20).fill(110)], volume:1, swing:2, turnover:5e6, rsi:51, lowRsi:37, eps:null};
+  const data = {version:1, days:Array.from({length:22}, (_, i)=>100 + i), spy:Array(22).fill(10), stocks:[row]};
+  const {stocks} = readScan(data);
+  assert.ok(Math.abs(stocks[0].drawdown + .2) < 1e-6);
+  assert.equal(matches(stocks,{risk:'moderate', liquidity:1e6, minScore:2, priceMax:110}).length,1);
+  assert.equal(matches(stocks,{priceMin:111}).length,0);
+  assert.throws(()=>readScan({...data, stocks:[row,row]}));
+});
+
+test('new one-month stock estimates use 21 sessions even across holidays', () => {
+  const start = Date.UTC(2026, 10, 25), due = Date.UTC(2026, 11, 28);
+  const record = noteEstimate({}, 'a', {asOf:start, horizons:[{days:21,up:.5,fall10:.2,low:-.2,high:.2}]});
+  const score = review(record, {a:{points:[[start,100],[start + DAY * 30,99],[due,101]]}});
+  assert.equal(score.rose,1);
+  assert.equal(kindOf({type:'stock',symbol:'VXUS'},Array(100).fill(50)), 'fund');
+});

@@ -5,7 +5,7 @@ export const labels = {
   rumor: 'Rumor', denial: 'Denial', ended: 'Talks or deal off', talks: 'Talks acknowledged',
   announcement: 'Announcement', comment: 'No comment', news: 'News',
 };
-const subject = /\b(talks?|takeover|buyout|merg(?:e|er)|acquir\w*|acquisition|sale|stake|buy|bid|offer|investment|deal|partnership|contract|agreement|ipo|rumou?rs?|speculation|reports?|plans?|launch|product|dividend|buyback|earnings|guidance|approval|layoffs?|outlook)\b/i;
+const subject = /\b(talks?|takeover|buyout|merg(?:e|er)|acquir\w*|acquisition|sale|stake|buy|bid|offer|investment|deal|partnership|contract|agreement|ipo|rumou?rs?|speculation|reports?|plans?|launch\w*|product|results|dividend|buyback|earnings|guidance|approval|layoffs?|outlook)\b/i;
 const denial = /\b(den(?:y|ies|ied)|refutes?|dismiss(?:es|ed)|debunks?|rules? out|ruled out|unfounded|baseless|no truth|no plans|no (?:such )?talks|not (?:currently )?(?:in talks|pursuing|considering|planning|for sale)|won['’]t (?:buy|bid|acquire|merge))\b/i;
 const stopped = /\b(talks? (?:have |are )?(?:off|end(?:s|ed)?|collaps\w*|break down|broke down|fall apart|fail\w*)|(?:ends?|ended|halts?|calls? off|called off|abandons?|terminated?|terminates?|scraps?|rejects?|withdraws?|drops?) (?:\w+ ){0,4}(?:offer|talks|deal|bid|merger|takeover|acquisition)|walks? away from|deal (?:falls through|collapses|called off))\b/i;
 const report = /\b(rumou?rs?|rumou?red|rumblings|reportedly|unconfirmed|said to|sources? (?:say|says|said|tell|told)|according to (?:people|sources)|people familiar|report says|reports? suggest|(?:deal|takeover|merger|buyout|market) (?:chatter|speculation|buzz)|(?:merger|buyout|takeover) talk|(?:potential|possible) (?:takeover|buyout|merger|bid)|(?:in|holds?|held|enters?|opens?|resumes?) (?:early |preliminary |advanced |exclusive |merger |sale )*talks|(?:weighs?|explores?|consider(?:s|ing)?|nears?|mulls?) (?:\w+ ){0,4}(?:sale|bid|deal|offer|investment|acquisition|takeover|buyout|merger|ipo|selling|buying)|(?:leaked|leak reveals) (?:plans?|images?|details?|design|specs?))\b|^report:|[,–—-]\s*(?:sources?|report)$/i;
@@ -14,24 +14,28 @@ const announcement = /\b(announces?|announced|confirms?|confirmed|unveils?|agree
 export function phase(title) {
   if (/\b(transfer rumou?rs?|nfl|nba|mlb|nhl|trade deadline|draft pick|free agency|peace talks|ceasefire|talks to (?:cnbc|bloomberg|reuters))\b/i.test(title)) return 'news';
   const relevant = subject.test(title);
-  if (stopped.test(title)) return 'ended';
+  // Qualifiers apply even when the headline also contains a definitive verb.
+  const tentative = /\b(could|might|may|expected to|would|set to|to announce|to confirm)\b|\?/i.test(title);
+  if (/\b(reportedly|unconfirmed|said to|sources? (say|says|said|tell|told)|according to (people|sources)|people familiar|report says)\b|^report:|[,–—-]\s*(sources?|report)$/i.test(title)) return 'rumor';
+  if (tentative) return report.test(title) || stopped.test(title) ? 'rumor' : 'news';
   if (relevant && /\b(no comment|declin(?:es?|ed) to comment|refuses? to comment|neither confirms? nor denies?|won['’]t comment)\b/i.test(title)) return 'comment';
-  if (relevant && denial.test(title)) return 'denial';
-  if (/\b(?:acknowledges?|confirms?|confirmed) (?:\w+ ){0,3}talks\b/i.test(title) && !/reportedly|sources? say/i.test(title)) return 'talks';
-  if (relevant && /\b(?:announces?|confirms?|signs?) (?:a |an |the )?(?:definitive |binding )?(?:agreement|merger|acquisition|deal|takeover)\b/i.test(title) &&
-      !/\b(?:reportedly|unconfirmed|said to|sources? say|could|might|may)\b|\?/i.test(title)) return 'announcement';
+  if (relevant && (denial.test(title) || /\brejects? (?:\w+ ){0,3}(?:rumou?rs?|reports?)\b/i.test(title))) return 'denial';
+  if (stopped.test(title)) return 'ended';
+  if (/\b(?:acknowledges?|confirms?|confirmed) (?:\w+ ){0,3}talks\b/i.test(title)) return 'talks';
+  if (relevant && /\b(?:announces?|confirms?|signs?) (?:a |an |the )?(?:definitive |binding )?(?:agreement|merger|acquisition|deal|takeover)\b/i.test(title)) return 'announcement';
+  if (/\b(?:analysts?|investors?|traders?) (?:consider|considers|weigh|weighs) buying\b/i.test(title)) return 'news';
   if (report.test(title)) return 'rumor';
-  if (relevant && announcement.test(title) && !/\b(could|might|may|expected to|would|set to|to announce|to confirm)\b|\?/i.test(title)) return 'announcement';
+  if (relevant && (announcement.test(title) || /\bto (?:acquire|merge with)\b/i.test(title))) return 'announcement';
   return 'news';
 }
 
 export const aliases = {GOOGL: 'Google', GOOG: 'Google', XOM: 'Exxon', NEE: 'NextEra', 'BRK.B': 'Berkshire', LLY: 'Lilly',
   ETH: 'Ether', TM: 'Toyota', HMC: 'Honda', JD: 'JD', TSM: 'TSMC', DIS: 'Disney', SMFG: 'SMFG', F: 'Ford',
   IBM: 'IBM', AMD: 'AMD', JPM: 'JPMorgan', APO: 'Apollo', BAC: 'Bank of America', GS: 'Goldman Sachs', PEP: 'Pepsi', UNH: 'UnitedHealth'};
-const words = s => s.toLowerCase().match(/[a-z0-9]+/g) ?? [];
+const words = s => (s ?? '').toLowerCase().match(/[a-z0-9]+/g) ?? [];
 const suffixes = /(?:\s+(?:incorporated|inc|corp(?:oration)?|company|co|limited|ltd|plc|class [a-c]|cl [a-c]|holdings?|group|platforms|com|nv|sa|ag|adr|se|common stock))+$/;
 const ambiguous = new Set(('target block gap snap arm united news international capital trade global first western china national service southern gold range core advance energy realty stocks digital toast rocket health champion popular shift wells state future spectrum right principal clean compass power bloom everest progressive best life crown ball summit square rally evergreen american public monday paramount ' +
-  'bill quantum nasdaq happen stride bullish trip bancorp strategy grab post liberty edge next choice standard car cases home stock earnings visa').split(' '));
+  'match founder quantum bill nasdaq happen stride bullish trip bancorp strategy grab post liberty edge next choice standard car cases home stock earnings visa').split(' '));
 const bare = new Set('AAPL GOOGL GOOG NVDA MSFT AMZN TSLA TSM AVGO META JPM UNH LLY WMT XOM ORCL NFLX PLTR INTC UBER DIS MSTR SBUX AMGN ADBE QCOM PYPL AMD IBM'.split(' '));
 
 // Index names once per scan. Avoid matching arbitrary uppercase words as
@@ -42,13 +46,18 @@ export function companyIndex(stocks) {
     symbols.add(symbol);
     const full = words(name).join(' ').replace(/^the /, ''), short = full.replace(suffixes, '');
     const alias = Object.hasOwn(aliases, symbol) ? aliases[symbol].toLowerCase() : null;
-    const names = [full, short, alias];
+    const names = [full, short, alias, short.replace(/ (?:etf|trust|technologies|technology)$/, '')];
     for (const key of new Set(names)) {
-      if (!key || (key.length < 4 && key !== alias) || ambiguous.has(key)) continue;
+      if (!key || (key.length < 4 && key !== alias) || (ambiguous.has(key) && !['visa', 'target'].includes(key))) continue;
       const start = key.split(' ')[0];
       if (!byName.has(start)) byName.set(start, []);
       byName.get(start).push({key, symbol, length: key.split(' ').length});
     }
+  }
+  // Require a ticker for duplicate legal names, except known share classes.
+  for (const [start, entries] of byName) {
+    byName.set(start, entries.filter(a => !entries.some(b => a.key === b.key && a.symbol !== b.symbol &&
+      !['GOOG', 'GOOGL'].includes(a.symbol))));
   }
   return n => {
     const hits = new Set((n.tags ?? []).filter(t => symbols.has(t)));
@@ -57,6 +66,7 @@ export function companyIndex(stocks) {
     const tokens = words(n.t);
     tokens.forEach((word, i) => {
       for (const {key, symbol, length} of byName.get(word) ?? []) {
+        if (ambiguous.has(key) && !new RegExp('\\b' + key + '\\s+(?:shares?|stock|announc\\w*|reports?|earnings|confirms?|denies|in talks|agrees?|weighs?|CEO|deal|reportedly|buyout|merger|launch\\w*)\\b','i').test(n.t)) continue;
         if (tokens.slice(i, i + length).join(' ') === key && (key.length > 3 || n.t.includes(symbol))) hits.add(symbol);
       }
     });
@@ -64,9 +74,27 @@ export function companyIndex(stocks) {
   };
 }
 
+// Separate events before measuring reaction or suggesting a follow-up.
+// Explicit counterparties take precedence over a shared topic.
+const topics = [
+  ['Earnings', /\b(earnings|results|guidance|outlook|eps)\b/i],
+  ['Dividend', /\bdividends?\b/i], ['Buyback', /\b(buybacks?|repurchase)\b/i],
+  ['Job cuts', /\b(layoffs?|job cuts?)\b/i], ['IPO', /\bipo\b/i],
+  ['Product', /\b(launch\w*|leak\w*|product\w*|unveils?)\b/i],
+  ['Partnership', /\b(partnership|contract|cooperation|licensing)\b/i],
+  ['Stake', /\b(stake|investment|invests?)\b/i],
+  ['Deal', /\b(talks?|takeover|buyout|merg\w*|acquir\w*|acquisition|sale|buy|bid|offer|deal|agreement)\b/i],
+];
+export function eventKey(title) {
+  const topic = topics.find(([, pattern]) => pattern.test(title))?.[0];
+  if (!topic) return null;
+  const party = /\b(?:buy|acquire|merge with|talks with|stake in|acquisition of|deal with|partnership with) ([A-Z][\w.-]+)/.exec(title)?.[1];
+  return party ? topic + ' · ' + party : topic;
+}
+
 export function coverage(index, list, now = Date.now()) {
   const map = new Map();
-  for (const n of list) {
+  for (const n of [...list].sort((a, b) => b.at - a.at)) {
     if (n.at <= now - WEEK || n.at > now) continue;
     const type = phase(n.t);
     for (const symbol of index(n)) {
@@ -77,5 +105,31 @@ export function coverage(index, list, now = Date.now()) {
       else if (type !== 'news') group.updates.push(n);
     }
   }
-  return map; // lists follow the feed's newest-first order
+  for (const group of map.values()) group.threads = threads(group.all);
+  return map;
+}
+
+// A headline can be a clue, never independent confirmation. Never join
+// unrelated, unclassified headlines merely because they name the same stock.
+export function threads(list) {
+  const groups = new Map();
+  for (const n of [...list].sort((a, b) => a.at - b.at)) {
+    const type = phase(n.t);
+    if (type === 'news') continue;
+    const key = eventKey(n.t) ?? n.u ?? n.t;
+    if (type === 'rumor' && !groups.has(key)) groups.set(key, {topic: eventKey(n.t), first: n, reports: [], updates: []});
+    const g = groups.get(key);
+    if (!g) continue;
+    if (type === 'rumor') g.reports.unshift(n);
+    else if (n.at > g.first.at) g.updates.unshift(n);
+  }
+  return [...groups.values()].sort((a, b) => b.reports[0].at - a.reports[0].at);
+}
+
+// Describes the language of the headline, not an expected return for every
+// ticker it mentions. A deal can be good for the target and costly to the buyer.
+export function wording(title) {
+  const up = /\b(surge\w*|rall(?:y|ies)|jumps?|gains?|soars?|upgrades?|beats?|raises? guidance|record profit)\b/i.test(title);
+  const down = /\b(plunge\w*|slumps?|tumbles?|falls?|drops?|downgrades?|misses|cuts? guidance|warns?|losses)\b/i.test(title);
+  return up === down ? 'Unclear' : up ? 'Bullish' : 'Bearish';
 }

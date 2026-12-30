@@ -1,18 +1,34 @@
-import {candle} from './bars.js';
+import {candle, validBar} from './bars.js';
 // Where prices come from. A provider turns a symbol into one quote:
 //   {price, prev, open, high, low, at}   at = when the market set the price, in ms
 // To add a source, write another function like these and list it in PROVIDERS.
 // A new host must also be added to connect-src in index.html.
 
-// kind: network (try again soon) | limit (slow down) | key (missing or refused) | unknown (no such symbol)
+// kind: network (try again soon) | limit (slow down) | key (missing or refused) | denied (plan restriction) | unknown (no such symbol)
 export class QuoteError extends Error {
   constructor(kind, message = kind) { super(message); this.kind = kind; }
 }
 
+// Share each API quota across charts, search, news, earnings and background refreshes.
+// Only retain the active key per service. Unauthenticated requests have separate limits.
+const usage = new Map();
+function reserve(url) {
+  if (!url.startsWith('https://finnhub.io/') && !url.startsWith('https://api.twelvedata.com/')) return;
+  const {hostname, searchParams} = new URL(url);
+  const key = searchParams.get('token') ?? searchParams.get('apikey');
+  if (!key) return;
+  const now = Date.now(), prior = usage.get(hostname);
+  const calls = prior?.key === key ? prior.calls.filter(t => now - t < 60_000) : [];
+  if (calls.length >= (hostname === 'finnhub.io' ? 60 : 8)) throw new QuoteError('limit');
+  calls.push(now);
+  usage.set(hostname, {key, calls});
+}
+
 // Gives up after 10 seconds, or as soon as the caller's signal says to.
 export async function getJSON(url, outer) {
+  if (outer?.aborted) throw new QuoteError('network');
+  reserve(url);
   const stop = new AbortController(), abort = () => stop.abort(), timer = setTimeout(abort, 10_000);
-  if (outer?.aborted) abort();
   outer?.addEventListener('abort', abort);
   try { return await request(url, stop.signal); }
   finally { clearTimeout(timer); outer?.removeEventListener('abort', abort); }
@@ -23,27 +39,36 @@ async function request(url, signal) {
   try { res = await fetch(url, {signal, cache: 'no-store', credentials: 'omit'}); }
   catch { throw new QuoteError('network'); }
   if (res.status === 401) throw new QuoteError('key');
-  if (res.status === 403 || res.status === 404) throw new QuoteError('unknown');
+  if (res.status === 403) throw new QuoteError('denied');
+  if (res.status === 404) throw new QuoteError('unknown');
   if (res.status === 429) throw new QuoteError('limit');
   if (!res.ok) throw new QuoteError('network');
   try { return await res.json(); } catch { throw new QuoteError('network'); }
 }
 
-const num = v => v === null || v === undefined || v === '' || !Number.isFinite(+v) ? null : +v;
+const num = v => !['string', 'number'].includes(typeof v) || !String(v).trim() || !Number.isFinite(+v) ? null : +v;
+
+const positive = value => num(value) > 0 ? +value : null;
+function quote(price, prev, open, high, low, at) {
+  const valid = validBar([at, price, open, high, low]);
+  return {price, prev, open: valid ? open : null, high: valid ? high : null, low: valid ? low : null, at};
+}
 
 // US stocks and ETFs. Free key, 60 requests a minute. Its CORS rules only allow the key in the address.
 async function finnhub(symbol, {key, signal}) {
   if (!key) throw new QuoteError('key');
   const q = await getJSON(`https://finnhub.io/api/v1/quote?symbol=${encodeURIComponent(symbol)}&token=${encodeURIComponent(key)}`, signal);
-  if (!num(q.c)) throw new QuoteError('unknown'); // Finnhub answers zeros for a symbol it does not have
-  return {price: num(q.c), prev: num(q.pc) || null, open: num(q.o), high: num(q.h), low: num(q.l), at: q.t ? q.t * 1000 : Date.now()};
+  if (!positive(q.c)) throw new QuoteError('unknown'); // Finnhub answers zeros for a symbol it does not have
+  const at = positive(q.t) * 1000;
+  if (!at || at > Date.now() + 60_000) throw new QuoteError('network');
+  return quote(+q.c, positive(q.pc), positive(q.o), positive(q.h), positive(q.l), at);
 }
 
 // Crypto in US dollars. No key. There is no closing bell, so "prev" is the price 24 hours ago.
 async function coinbase(symbol, {signal}) {
   const q = await getJSON(`https://api.exchange.coinbase.com/products/${encodeURIComponent(symbol)}-USD/stats`, signal);
-  if (!num(q.last)) throw new QuoteError('unknown');
-  return {price: num(q.last), prev: num(q.open) || null, open: num(q.open), high: num(q.high), low: num(q.low), at: Date.now()};
+  if (!positive(q.last)) throw new QuoteError('unknown');
+  return quote(+q.last, positive(q.open), positive(q.open), positive(q.high), positive(q.low), Date.now());
 }
 
 export const PROVIDERS = {stock: finnhub, crypto: coinbase};
@@ -67,12 +92,12 @@ async function coinbaseHistory(symbol, {signal}) {
 async function twelveHistory(symbol, {chartKey, signal, long}) {
   if (!chartKey) throw new QuoteError('key');
   const r = await getJSON(`https://api.twelvedata.com/time_series?symbol=${encodeURIComponent(symbol)}&interval=1day&outputsize=${long ? 5000 : 300}&apikey=${encodeURIComponent(chartKey)}`, signal);
-  if (r.status === 'error') throw new QuoteError({401: 'key', 429: 'limit'}[r.code] ?? (r.code >= 500 ? 'network' : 'unknown'));
+  if (r.status === 'error') throw new QuoteError({401: 'key', 403: 'denied', 429: 'limit'}[r.code] ?? (r.code >= 500 ? 'network' : 'unknown'));
   if (!r.values?.length) throw new QuoteError('unknown');
   return tidy(r.values.map(v => candle(Date.parse(v.datetime.slice(0, 10)), num(v.close), num(v.open), num(v.high), num(v.low))));
 }
 
-const tidy = points => [...new Map(points.filter(p => p[0] && p[1]).map(p => [p[0], p])).values()].sort((a, b) => a[0] - b[0]);
+const tidy = points => [...new Map(points.filter(p => Number.isFinite(p[0]) && p[0] > 0 && p[0] <= Date.now() + 60_000 && p[1] > 0).map(p => [p[0], p])).values()].sort((a, b) => a[0] - b[0]);
 export const getHistory = (item, options) => (item.type === 'crypto' ? coinbaseHistory : twelveHistory)(item.symbol, options);
 
 // Every year a coin has traded, a page of 300 days at a time. Asked for only when someone opens a long chart.
@@ -93,7 +118,7 @@ export async function getToday(item, {chartKey, signal} = {}) {
   }
   if (!chartKey) throw new QuoteError('key');
   const r = await getJSON(`https://api.twelvedata.com/time_series?symbol=${encodeURIComponent(item.symbol)}&interval=15min&outputsize=26&timezone=UTC&apikey=${encodeURIComponent(chartKey)}`, signal);
-  if (r.status === 'error') throw new QuoteError({401: 'key', 429: 'limit'}[r.code] ?? 'unknown');
+  if (r.status === 'error') throw new QuoteError({401: 'key', 403: 'denied', 429: 'limit'}[r.code] ?? 'unknown');
   const points = tidy((r.values ?? []).map(v => candle(Date.parse(v.datetime.replace(' ', 'T') + 'Z'), num(v.close), num(v.open), num(v.high), num(v.low))));
   return points.filter(p => p[0] > (points.at(-1)?.[0] ?? 0) - DAY / 2);
 }
