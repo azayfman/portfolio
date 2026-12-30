@@ -165,6 +165,11 @@ try {
   await sheet.getByText('Benchmark saved.').waitFor();
   await click('Clear benchmark');
   await sheet.getByText('Benchmark cleared.').waitFor();
+  await sheet.getByText('Capital gains tax estimate').click();
+  await sheet.getByText('Review sold lots (1)').click();
+  await sheet.getByText('Net proceeds',{exact:true}).waitFor();
+  await fits(sheet);
+  await sheet.getByText('Capital gains tax estimate').click();
   await sheet.getByText('Tax lots & sale preview').click();
   await sheet.getByLabel('Lot selection').selectOption({index:2});
   await sheet.getByText('Preview selling specific lots').click();

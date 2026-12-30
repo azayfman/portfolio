@@ -213,3 +213,16 @@ export function annualSales(items,facts,year) {
   if (missing.length) return {missing};
   return {rows:rows.sort((a,b)=>a.sold-b.sold),missing,short,long};
 }
+
+export function salesCSV(rows) {
+  const iso=d=>new Date(d).toISOString().slice(0,10);
+  const amount=n=>Number(n.toFixed(8));
+  const lines=['symbol,asset,acquired,sold,units_at_sale,net_proceeds_usd,basis_usd,gain_usd,term'];
+  for (const r of rows) {
+    if (!/^[A-Z0-9][A-Z0-9.-]{0,11}$/.test(r.symbol) || !['crypto','stock'].includes(r.type))
+      throw Error('Invalid sale');
+    lines.push([r.symbol,r.type,iso(r.bought),iso(r.sold),Number(r.saleUnits.toPrecision(15)),
+      amount(r.proceeds),amount(r.basis),amount(r.profit),r.long?'long':'short'].join(','));
+  }
+  return lines.join('\r\n')+'\r\n';
+}

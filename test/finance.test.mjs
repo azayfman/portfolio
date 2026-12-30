@@ -450,3 +450,11 @@ test('annual sale detail preserves historical share quantities across later spli
   assert.ok(Math.abs(r.short-18)<1e-9);
   assert.deepEqual(annualSales([{...item,trades:item.trades.slice(1)}],{},2025),{missing:['NEW']});
 });
+
+import {salesCSV} from '../js/reports.js';
+test('annual export includes only sale fields and rejects spreadsheet formulas',()=>{
+  const sale={symbol:'ABC',type:'stock',bought:day(1),sold:day(2),saleUnits:.25,
+    proceeds:35.33,basis:38,profit:35.33-38,long:false,note:'private'};
+  assert.equal(salesCSV([sale]).split('\r\n')[1],'ABC,stock,2025-01-01,2025-01-02,0.25,35.33,38,-2.67,short');
+  assert.throws(()=>salesCSV([{...sale,symbol:'=2+2'}]));
+});

@@ -5,7 +5,7 @@ import {app, button, dateName, el, own, store} from './core.js';
 import {openSheet} from './sheet.js';
 import {activity, today} from './trades.js';
 import {position, change, gainSeries, money, percent, totals} from './math.js';
-import {annualSales, blendPrices, gainTax, retirement, benchmarkRisk, longTerm, rebalance, reconcileCash, returns, risk, annualReturn, project, compareLots} from './reports.js';
+import {salesCSV, annualSales, blendPrices, gainTax, retirement, benchmarkRisk, longTerm, rebalance, reconcileCash, returns, risk, annualReturn, project, compareLots} from './reports.js';
 
 const day = 86400000;
 const note = text => el('p', {class:'fine'}, text);
@@ -169,7 +169,15 @@ function taxEstimate(items) {
     const {rows,missing,short,long}=annualSales(items,store.facts,+year.value);
     if (missing.length) return out.replaceChildren(note('Review dates, costs and lots for '+missing.join(', ')+'. No partial estimate shown.'));
     const tax=gainTax(short,long,shortRate.lastChild.valueAsNumber,longRate.lastChild.valueAsNumber);
-    const lots=el('details',{},el('summary',{},'Review sold lots ('+rows.length+')'));
+    const reportYear=year.value;
+    const lots=el('details',{},el('summary',{},'Review sold lots ('+rows.length+')'),
+      note('Sale-date units. Fees are included. The CSV contains readable private records.'),
+      button('Export sold lots CSV',()=>{
+        if (store.state.hidden || !confirm('Save an unencrypted CSV of '+reportYear+' sales, dates and costs?')) return;
+        const url=URL.createObjectURL(new Blob([salesCSV(rows)],{type:'text/csv;charset=utf-8'}));
+        el('a',{href:url,download:'portfolio-sales-'+reportYear+'.csv'}).click();
+        setTimeout(()=>URL.revokeObjectURL(url),60000);
+      },'quiet'));
     let at=0;
     const more=button('Show more lots',append,'quiet');
     function append() {
