@@ -307,6 +307,7 @@ test('Schwab activity verifies explicit fees and net amounts before appending an
   const drip='01/05/2025,Reinvest Shares,ABC,Example,0.1,$30,,-$3.00';
   const rows=parse([sell,buy,credit,drip].join('\n'));
   assert.ok(rows.schwab);
+  assert.deepEqual(rows.preview,{symbols:1,buy:303.5,sell:79.9,dividend:3,fees:.6});
   assert.equal(rows.reinvested,1);
   const trades=rows.items.find(i=>i.symbol==='ABC').trades;
   assert.equal(trades[0].fee,.5);

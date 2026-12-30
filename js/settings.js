@@ -1,3 +1,4 @@
+import {money} from './math.js';
 import {readSnapshot,writeSnapshot,snapshots} from './snapshots.js';
 import {rumorAlerts} from './background.js';
 import {lockSettings} from './lock.js';
@@ -103,7 +104,14 @@ function restore(found, said) {
   if (!found) { said.textContent = "That file isn't a backup from this app or contains invalid records. Nothing was changed."; return; }
   const list = n => n + (n === 1 ? ' symbol' : ' symbols');
   const trades = found.items.reduce((n, item) => n + item.trades.length, 0);
-  const prompt = found.count ? (found.ignored ? 'Skipped '+found.ignored+' estimates or market events. ' : '') +
+  const totals = found.preview;
+  const preview = totals && !store.state.hidden ? [
+    list(totals.symbols), 'Purchases including fees '+money(totals.buy),
+    'Net sales '+money(totals.sell), 'Dividends '+money(totals.dividend),
+    'Fees already included '+money(totals.fees),
+    'Net cash flow '+money(totals.sell + totals.dividend - totals.buy), '', ''
+  ].join('\n') : '';
+  const prompt = found.count ? preview + (found.ignored ? 'Skipped '+found.ignored+' estimates or market events. ' : '') +
       (found.schwab ? 'Schwab USD activity. Check same-day execution order. Fees checked against net amounts. ' : found.broker ? 'Robinhood USD activity. Check same-day execution order. Fees inferred from net amounts. ' : '') +
       (found.payments ? 'A recorded cash dividend uses the payment date and turns off dividend estimates for each affected symbol. ' : '') +
       (found.reinvested ? 'Includes completed reinvestments. ' : '') + 'Append ' + found.count + ' transactions in file order? ' + (store.state.cashLedger ? 'Automatic cash will update. ' : 'Cash stays separate. ') + 'A recovery copy will be kept.' : 'Replace ' + list(store.state.items.length) + ' and settings with ' + list(found.items.length) +

@@ -163,5 +163,10 @@ export function importTrades(text, state, facts) {
   const result = readBackup(JSON.stringify({...file,items:[...map.values()]}));
   if (!result || result.items.some(i => touched.has(i.id) && (settle(i.trades,actionFacts(i,facts[i.id])).short || settle(i.trades,actionFacts(i,facts[i.id])).lotProblem)))
     throw Error('Invalid amounts, cash balance or sale exceeds recorded shares. Check prices, lots and split coverage.');
-  return {...result, count:lines.length-ignored,ignored,broker,schwab,payments,reinvested};
+  const preview = {symbols:touched.size,buy:0,sell:0,dividend:0,fees:0};
+  for (const {entry} of entries) {
+    preview[entry.k] += tradeAmount(entry);
+    preview.fees += entry.fee || 0;
+  }
+  return {...result, preview, count:lines.length-ignored,ignored,broker,schwab,payments,reinvested};
 }
