@@ -4,7 +4,7 @@ A personal stock and crypto tracker for the Home Screen. It opens without a conn
 
 ## Using this release
 
-- **Portfolio → Performance, cash & goals** opens period returns, drawdown, dividend and sale reports, FIFO, LIFO and highest-cost lot comparisons, benchmark risk statistics, cash transfers, a rebalancing preview, a purchase simulator a savings goal calculator and inflation-adjusted retirement scenarios. Each report uses the current portfolio only. Complete trade dates and coverage are required for historical performance.
+- **Portfolio → Performance, cash & goals** opens period returns, drawdown, dividend and sale reports, FIFO, LIFO and highest-cost lot comparisons, benchmark risk statistics, cash transfers, a rebalancing preview, a purchase simulator, a savings goal calculator and inflation-adjusted retirement scenarios. Each report uses the current portfolio only. Complete trade dates and coverage are required for historical performance.
 - **Portfolio → Your position** shows holding, sector or asset type weights as bars or a treemap. Unpriced holdings are excluded. Sale previews leave the average-cost ledger unchanged.
 - **Settings → Dashboard** controls the launch screen and section visibility. On supported devices, optional chart vibrations pause when reduced motion is enabled.
 - **Portfolio → Hide amounts** cycles through full masking, percentages with quantities, and visible amounts. Quantities and public quotes can reveal financial values. A reveal inside a detail panel applies to that panel. Settings can start each session masked, hide quantities in percentage view and cover open screens when you switch away.
@@ -94,6 +94,10 @@ News starts with 15 outlets switched on: the ones known for their own reporting,
 ## Outlook
 
 The [walk-forward report](test/outlook-validation.json) records input fingerprints, model metrics and dependency versions for the December 28, 2026 stock snapshot. Run `python tools/train_outlook.py prices.parquet coins.json --audit report.json` to repeat evaluation without changing the app. Missing end prices are carried forward. This evaluation uses historical data and provides no independent forward validation.
+
+A [separate historical holdout](js/holdout.js) tests the method on excluded symbols with weights fitted only to earlier outcomes. Reproduce it with `python tools/validate_outlook.py prices.parquet coins.json report.json` using the same snapshots and dependencies. Stocks use a fixed symbol hash split, with IWM and VTV reserved for funds, from 2019. Coins use a separate split from 2022. Starts are one horizon apart. The primary test excludes unavailable final prices. A stress case assigns those a total loss. Entirely missing issuers and common market exposure still limit conclusions. The deployed weights have not undergone independent forward validation.
+
+For one-month stocks, probability error for a rise was 0.29% lower than the baseline over 95 start dates. This is a relative error reduction, not a gain or a trading edge. The one- and three-month fund risk estimates lost to their baselines in this small holdout.
 
 On-device history compares the model’s one-month probability of a rise against its saved baseline using mean squared error (Brier score). It needs ten non-overlapping windows, counted separately per symbol. Lower scores are better.
 

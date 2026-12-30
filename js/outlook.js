@@ -1,6 +1,7 @@
 // Estimates from price history alone. tools/train_outlook.py fits and tests the model, and explains the method.
 // What testing showed: the direction of a price is close to a coin toss with a known tilt, while the size of its moves
 // can be forecast fairly well. So the chance of a rise stays near the usual rate, and the useful part is the risk.
+import HOLDOUT from './holdout.js';
 import MODEL from './outlook-model.js';
 import {tradingDay} from './market.js';
 
@@ -130,6 +131,9 @@ export function verdict(o, h, share = 0) {
   return {title: {level: 'No clear signal either way', better: 'Slightly better odds than usual', worse: 'Slightly worse odds than usual'}[lean], text: lines.join(' ')};
 }
 
+export const holdoutFor = (kind, days) => HOLDOUT.prices === MODEL.provenance?.prices &&
+  HOLDOUT.coins === MODEL.provenance?.coins && HOLDOUT.results.find(r => r.kind === kind && r.days === days);
+
 export function trust(o, h) {
   const t = h.test, lines = [
     `Tested on ${t.tested.toLocaleString('en-US')} past cases from ${t.from} to ${t.to}, using overlapping samples. These are not independent observations.`,
@@ -139,6 +143,15 @@ export function trust(o, h) {
     "It only knows past prices. It can't see news, earnings, debt or whether the price is fair."];
   if (t.inRangeWorst < .5 || Math.abs(t.riskiestSaid - t.riskiestWas) > .08)
     lines.unshift('Poor calibration for this horizon. The model missed risk substantially in testing.');
+  const check = holdoutFor(o.kind, h.days);
+  if (check) {
+    const {observed, startDates, symbols, missing, missingAsTotalLoss} = check;
+    const skill = s => (Math.abs(s) * 100).toFixed(2) + '% ' + (s > 0 ? 'lower' : 'higher');
+    lines.push(`Separate historical test on ${symbols} excluded symbols and ${startDates} non-overlapping start dates from ${check.firstStart}. We froze an earlier fit before these dates. Its 80% range covered ${pct(observed.coverage)} of ${observed.n.toLocaleString('en-US')} known outcomes.`);
+    if (observed.rise.skill) lines.push('Probability error for a rise was ' + skill(observed.rise.skill) + ' than the historical average baseline.');
+    if (observed.down10.skill) lines.push('Probability error for a 10% fall was ' + skill(observed.down10.skill) + ' than the baseline. Error uses mean squared probability differences.');
+    if (missing) lines.push(`${missing} end prices were unavailable. Assuming total loss for each gives ${pct(missingAsTotalLoss.coverage)} range coverage. Entirely absent companies remain unmeasured.`);
+  }
   lines.push('Overlapping dates and missing or discontinued investments can bias results.');
   if (o.kind === 'stock') lines.push('Companies that failed are mostly missing from the test data, so real risk is somewhat higher.');
   if (o.kind === 'crypto') lines.push("Only one month is shown, because longer forecasts for coins failed testing.");

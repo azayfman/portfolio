@@ -717,3 +717,20 @@ test('allocation rectangles preserve weights without overlaps or gaps', async ()
     for (const u of tiles.slice(0,i)) assert.ok(t.x>=u.x+u.w || u.x>=t.x+t.w || t.y>=u.y+u.h || u.y>=t.y+t.h);
   }
 });
+
+import HOLDOUT from '../js/holdout.js';
+import {holdoutFor} from '../js/outlook.js';
+test('holdouts use disjoint dates, report missing prices and match the training snapshots', () => {
+  for (const result of HOLDOUT.results) {
+    assert.equal(holdoutFor(result.kind,result.days),result);
+    assert.ok(result.lastFitOutcome < result.firstStart && result.firstStart < result.lastStart);
+    assert.equal(result.observed.n + result.missing,result.missingAsTotalLoss.n);
+    assert.ok(result.observed.n <= result.startDates*result.symbols);
+    for (const section of [result.observed,result.missingAsTotalLoss]) {
+      for (const {skill,baselineBrier,brier} of [section.rise, section.down10]) {
+        assert.ok(Math.abs(skill - (1-brier/baselineBrier)) < 1e-10);
+      }
+    }
+  }
+  assert.ok(holdoutFor('fund',21).observed.down10.skill < 0);
+});

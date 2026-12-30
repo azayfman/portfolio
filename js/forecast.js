@@ -1,6 +1,6 @@
 // The Outlook screen, and the estimate on each stock's page.
 import {el, app, chips, listed, market, past, store, sync} from './core.js';
-import {horizonName, isBondFund, outlook, review, trust, verdict} from './outlook.js';
+import {holdoutFor, horizonName, isBondFund, outlook, review, trust, verdict} from './outlook.js';
 import {bumps, holdingsSeries, isHeld, percent, position, totals} from './math.js';
 
 import {lastClosed} from './market.js';
@@ -89,12 +89,12 @@ export function outlookView() {
   return [
     pickHorizon(app.render),
     horizon && rows.some(r => r.h?.days === 30) ? el('p', {class: 'fine'}, 'Crypto has one-month estimates only. Risk sorting groups it separately.') : null,
-    rows.some(r => r.h && unreliable(r.h)) ? el('p', {class: 'notice'}, 'Some estimates performed poorly in testing. Check the warning on each fund before relying on a range.') : null,
+    rows.some(r => r.h && unreliable(r.h, r.o.kind)) ? el('p', {class: 'notice'}, 'Some estimates performed poorly in testing. Open a flagged symbol to review the evidence.') : null,
     items.length > 2 ? chips('Order', [['added', 'My order'], ['calm', 'Calmest'], ['risky', 'Riskiest']], oddsSort, s => { store.set({oddsSort: s}); app.render(); }) : null,
     el('ul', {class: 'list odds'},
       el('li', {class: 'head', 'aria-hidden': 'true'}, el('span', {}, ''), el('span', {}, 'Rise'), el('span', {}, 'Falls 10%')),
       rows.map(({item, o, h}) => {
-        const note = !o ? noOutlook(item) : !h ? 'Withheld after poor test results' : o.horizons.length === 1 && horizon ? '1-month estimate' : unreliable(h) ? 'Weak calibration' : o.asOf < latest(item.type) ? 'Delayed prices' : RISKS[o.risk];
+        const note = !o ? noOutlook(item) : !h ? 'Withheld after poor test results' : o.horizons.length === 1 && horizon ? '1-month estimate' : unreliable(h, o.kind) ? 'Weak calibration' : o.asOf < latest(item.type) ? 'Delayed prices' : RISKS[o.risk];
         return el('li', {}, el('button', {type: 'button', class: 'row', onclick: () => app.openItem(item.id),
           'aria-label': h ? `${item.symbol}: ${whole(h.up)} chance of a rise, ${whole(h.fall10)} chance of falling 10% or more. ${note}` : `${item.symbol}: ${note}`},
         el('span', {class: 'who'}, el('b', {}, item.symbol), el('small', {}, note)),
@@ -116,7 +116,8 @@ function rangeBar(low, high) {
     el('div', {class: 'line'}, el('b', {}, short(low)), el('small', {}, 'Range from last aligned close'), el('b', {}, short(high))));
 }
 
-const unreliable = h => h.test.inRangeWorst < .5 || Math.abs(h.test.riskiestSaid - h.test.riskiestWas) > .08;
+const weakHoldout = (h, kind) => holdoutFor(kind, h.days)?.observed.down10.skill < 0;
+const unreliable = (h, kind) => weakHoldout(h, kind) || h.test.inRangeWorst < .5 || Math.abs(h.test.riskiestSaid - h.test.riskiestWas) > .08;
 export function refreshOutlook(view, item) {
   const opened = [...view.querySelectorAll('details')].map(d => d.open);
   const fresh = outlookSection(item);
@@ -144,7 +145,8 @@ export function outlookSection(item) {
       el('dl', {class: 'facts'},
         fact('Chance of ending higher', whole(h.up)), fact(`Usual for ${kinds}`, whole(h.usual)),
         fact('Chance of ending down 10% or more', whole(h.fall10)), fact('Chance of ending down 20% or more', whole(h.fall20))),
-      unreliable(h) ? el('p', {class: 'notice'}, 'Weak calibration. In the worst test year the 80% range held only ' + whole(h.test.inRangeWorst) + ' of outcomes.') : null,
+      weakHoldout(h, o.kind) ? el('p', {class:'notice'}, 'In a separate historical test on ' + holdoutFor(o.kind, h.days).symbols + ' symbols, the usual odds predicted a 10% fall more accurately than the model. Treat this risk estimate with caution.')
+        : unreliable(h, o.kind) ? el('p', {class: 'notice'}, 'Weak calibration. In the worst test year the 80% range held only ' + whole(h.test.inRangeWorst) + ' of outcomes.') : null,
       rangeBar(h.low, h.high),
       el('div', {class: 'answer'}, el('p', {class: 'label'}, 'Historical context'), el('h4', {}, v.title), el('p', {}, v.text)),
       el('details', {}, el('summary', {}, 'How far to trust this'), el('ul', {}, trust(o, h).map(line => el('li', {}, line)))),
