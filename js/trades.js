@@ -166,7 +166,7 @@ export function activityCSV(rows) {
   const dollars = n => n == null ? '' : n.toFixed(2);
   return [header, ...rows.map(t => [
     t.open ? '' : new Date(t.d).toISOString().slice(0, 10), t.symbol, t.type, t.k === 'split' ? splitLabel(t.ratio) + ' split' : t.open ? 'Opening balance' : KINDS[t.k],
-    t.k === 'dividend' ? '' : t.n, t.p, dollars(t.amount), dollars(t.profit), t.k === 'split' ? 'Market data' : t.automatic ? 'Estimated' : 'Entered', ...(fees ? [t.fee ?? ''] : []),
+    t.k === 'dividend' ? '' : t.n, t.p, t.k === 'dividend' && !t.automatic ? t.n : dollars(t.amount), dollars(t.profit), t.k === 'split' ? 'Market data' : t.automatic ? 'Estimated' : t.matchDate ? 'Entered (ex-date)' : 'Entered', ...(fees ? [t.fee ?? ''] : []),
   ].join(','))].join('\r\n') + '\r\n';
 }
 

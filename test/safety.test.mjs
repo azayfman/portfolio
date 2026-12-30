@@ -91,3 +91,28 @@ test('highest cost first attributes net gains to each purchase through the sale 
   assert.deepEqual(r.sales.map(s=>[s.long,s.profit]),[[false,4],[false,9],[true,14]]);
   assert.equal(r.realized,27);
 });
+
+import {activityCSV,activity} from '../js/trades.js';
+test('Robinhood quoted equity fills retain cents and reject unsupported rows and malformed money',()=>{
+  const s=createStore(memory());
+  const header='Activity Date,Process Date,Settle Date,Instrument,Description,Trans Code,Quantity,Price,Amount\r\n';
+  const buy='1/2/2025,,,AAPL,"Apple, Inc.\nCUSIP ""x""",Buy,5,$200.00,"($1,000.00)"';
+  const sell='1/3/2025,,,AAPL,Apple,Sell,2,$250.00,$499.97';
+  const result=importTrades(header+buy+'\r\n'+sell,s.state,s.facts);
+  assert.equal(result.items.find(i=>i.symbol==='AAPL').trades[1].fee,.03);
+  assert.throws(()=>importTrades(header+buy+'\n'+sell.replace('Sell','OASGN'),s.state,s.facts));
+  assert.throws(()=>importTrades(header+buy.replace('1,000','10,00'),s.state,s.facts));
+  assert.throws(()=>importTrades(header+buy.slice(0,-1),s.state,s.facts));
+});
+test('dated Activity CSV reimports fees and precise ex-date dividends without market estimates',()=>{
+  const s=createStore(memory());
+  const d=Date.UTC(2025,0,1);
+  const trades=[{d,k:'buy',n:2,p:10,fee:.5},{d:d+86400000,k:'dividend',n:.0345,matchDate:true}];
+  const rows=activity([{symbol:'ABC',id:'stock:ABC',type:'stock',trades}],{'stock:ABC':{dividends:[[d+172800000,1]]}});
+  const result=importTrades(activityCSV(rows),s.state,s.facts);
+  const actual=result.items.find(i=>i.symbol==='ABC').trades;
+  assert.equal(actual[0].fee,.5);
+  assert.equal(actual[1].n,.0345);
+  assert.equal(actual[1].matchDate,true);
+  assert.equal(result.ignored,1);
+});

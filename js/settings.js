@@ -73,7 +73,8 @@ function restore(found, said) {
   if (!found) { said.textContent = "That file isn't a backup from this app or contains invalid records. Nothing was changed."; return; }
   const list = n => n + (n === 1 ? ' symbol' : ' symbols');
   const trades = found.items.reduce((n, item) => n + item.trades.length, 0);
-  const prompt = found.count ? 'Append ' + found.count + ' transactions in file order? Cash stays separate. A recovery copy will be kept.' : 'Replace ' + list(store.state.items.length) + ' and settings with ' + list(found.items.length) +
+  const prompt = found.count ? (found.ignored ? 'Skipped '+found.ignored+' estimates or market events. ' : '') +
+      (found.broker ? 'Robinhood USD equity fills only. Check same-day execution order. Fees inferred from net amounts. ' : '') + 'Append ' + found.count + ' transactions in file order? Cash stays separate. A recovery copy will be kept.' : 'Replace ' + list(store.state.items.length) + ' and settings with ' + list(found.items.length) +
       (store.state.hidden ? '' : ' and ' + trades + ' activity entries') + '? A local recovery copy will be kept.';
   if (!confirm(prompt)) return;
   if (!store.restoreBackup(found)) { said.textContent = 'Restore stopped. Reload if another tab changed your data, or free device storage.'; return; }
@@ -110,7 +111,7 @@ function backupControls(said) {
     el('details', {}, el('summary', {}, 'Import trade CSV'), el('div', {class:'inside'},
       el('p',{class:'fine'},'Use these seven columns in order. Enter transactions oldest first, with YYYY-MM-DD dates, stock or crypto, buy or sell, and USD prices. For dividend enter the amount as quantity and leave price and fee blank.'),
       el('code',{class:'csv-example'},columns+'\n2025-03-10,AAPL,stock,buy,2,210,0'),
-      el('p',{class:'fine'},'Convert brokerage files to this format first. Activity exports use different columns. Duplicate rows stop the import.'),
+      el('p',{class:'fine'},'Also accepts dated Activity exports and Robinhood activity CSVs filtered to USD stock Buy and Sell records. Keep the original nine columns. Sort same-day fills in execution order. Estimates and splits in Activity exports are skipped. Duplicate or unsupported transactions stop the import.'),
       action('Choose trade CSV',()=>picker.click()))),
     el('details', {}, el('summary', {}, 'Protected backup'), el('div', {class: 'inside'},
       el('p', {class: 'fine'}, 'Enter a password twice to encrypt a new file. To open a protected file, enter it once and tap Restore a backup. Lost passwords cannot be recovered.'),
