@@ -2,7 +2,7 @@ import {app, button, dateName, el, own, store} from './core.js';
 import {openSheet} from './sheet.js';
 import {activity, today} from './trades.js';
 import {change, gainSeries, money, percent, totals} from './math.js';
-import {reconcileCash, returns, risk, annualReturn, project, compareLots} from './reports.js';
+import {rebalance, reconcileCash, returns, risk, annualReturn, project, compareLots} from './reports.js';
 
 const day = 86400000;
 const note = text => el('p', {class:'fine'}, text);
@@ -69,6 +69,44 @@ function lotReport(items) {
             el('summary', {}, index ? 'Remaining LIFO lots' : 'Remaining FIFO lots'),
             grid(method.lots.map(l => fact(dateName(l.date), l.quantity.toLocaleString('en-US', {maximumFractionDigits:8}) + ' × ' + money(l.price))))) : null)]);
     }));
+}
+
+function allocation(items, cash) {
+  const held = items.filter(i => i.shares > 0);
+  if (!held.length) return null;
+  const prices = held.map(i => store.quotes[i.id]?.price);
+  const title = el('summary', {}, 'Rebalance holdings');
+  if (prices.some(p => !(p > 0))) return el('details', {class:'part'}, title, note('Prices are needed for every holding.'));
+  const values = held.map((i,j) => i.shares * prices[j]);
+  const total = values.reduce((s,v) => s + v, cash || 0);
+  const deposit = field('Additional cash ($)', 0);
+  deposit.lastChild.step = '.01';
+  const targets = held.map((i,j) => {
+    const weight = 100 * values[j] / total;
+    const label = field(i.symbol + ' · now ' + weight.toFixed(2) + '% · target (%)', Math.floor(weight*100)/100, 0, 100);
+    label.lastChild.step = '.01';
+    return label;
+  });
+  const result = el('div', {'aria-live':'polite'});
+  function update() {
+    if ([deposit,...targets].some(l => !l.lastChild.validity.valid)) return result.replaceChildren(note('Enter positive amounts or zero with up to two decimals.'));
+    const positions = held.map((i,j) => ({price:prices[j], shares:i.shares, weight:Math.round(targets[j].lastChild.valueAsNumber * 100)}));
+    const rows = rebalance(positions, cash || 0, deposit.lastChild.valueAsNumber);
+    if (!rows) return result.replaceChildren(note('Check that your targets add up to 100% or less.'));
+    result.replaceChildren(grid(fact('Cash target', money(rows.at(-1).target)), fact('Cash change after deposit', change(rows.at(-1).delta))),
+      ...held.map((item,j) => {
+        const {target, delta} = rows[j];
+        const units = target === 0 ? item.shares : Math.abs(delta) / prices[j];
+        return grid(fact(item.symbol + ' target', money(target)), fact(delta ? delta > 0 ? 'Buy' : 'Sell' : 'Hold',
+          delta ? money(Math.abs(delta)) + ' · ≈ ' + units.toLocaleString('en-US',{maximumFractionDigits:8}) + ' units' : '—'));
+      }));
+  }
+  return el('details', {class:'part'}, title, el('div', {class:'stack', oninput:update},
+    note('Set targets for current holdings. Any remaining percentage stays in cash. Uses prices when opened, fractional units and no fees or taxes. This preview does not change holdings or place orders.'),
+    deposit, el('div', {class:'plan'}, targets), button('Equal weights', () => {
+      targets.forEach((t,i) => { t.lastChild.value = (Math.floor(10000/held.length) + Number(i < 10000 % held.length))/100; });
+      update();
+    }), button('Preview allocation', update), result));
 }
 
 function simulation(items) {
@@ -171,5 +209,5 @@ export function openInsights() {
   const {items, hidden, cash} = store.state, t = totals(items, store.quotes, cash), rows = activity(items, store.facts);
   openSheet('Performance & planning',el('div',{class:'stack'},
     hidden === 'all' ? note('Show percentages on Portfolio to view performance.') : [performance(rows),income(rows)],
-    hidden ? note('Show amounts on Portfolio to plan goals and record cash transfers.') : [lotReport(items),ledger(),reconciliation(),simulation(items),plan(t)]));
+    hidden ? note('Show amounts on Portfolio to plan goals and record cash transfers.') : [lotReport(items),ledger(),reconciliation(),allocation(items,cash),simulation(items),plan(t)]));
 }

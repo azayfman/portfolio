@@ -135,3 +135,15 @@ test('a reinvested dividend adds fractional units on the fill date without creat
   assert.equal(reinvestment(dividend, .037, day(0)), null);
   assert.equal(reinvestment(dividend, 0, day(3)), null);
 });
+
+import {rebalance} from '../js/reports.js';
+test('rebalance keeps remaining cash and conserves cents including new deposits', () => {
+  const a = {price:10, shares:5, weight:2500}, b = {price:25, shares:1, weight:6500};
+  assert.deepEqual(rebalance([a,b], 5, 20), [
+    {target:25, delta:-25}, {target:65, delta:40}, {target:10, delta:-15}
+  ]);
+  assert.equal(rebalance([b,b],0,0), null);
+  assert.equal(rebalance([{...b,price:null}],0,0), null);
+  const tiny = rebalance([{...a,price:.01,shares:1,weight:5000}],0,0);
+  assert.equal(tiny[0].target + tiny[1].target, .01);
+});

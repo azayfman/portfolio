@@ -4,7 +4,7 @@ A personal stock and crypto tracker for the Home Screen. It opens without a conn
 
 ## Using this release
 
-- **Portfolio → Performance, cash & goals** opens period returns, drawdown, dividend and sale reports, alternative lot comparisons, cash transfers, a purchase simulator and a savings goal calculator. Each report uses the current portfolio only. Complete trade dates and coverage are required for historical performance.
+- **Portfolio → Performance, cash & goals** opens period returns, drawdown, dividend and sale reports, alternative lot comparisons, cash transfers, a rebalancing preview, a purchase simulator and a savings goal calculator. Each report uses the current portfolio only. Complete trade dates and coverage are required for historical performance.
 - **Portfolio → Hide amounts** cycles through full masking, percentages with quantities, and visible amounts. Quantities and public quotes can reveal financial values. A reveal inside a detail panel applies to that panel. Settings can start each new session masked.
 - **Settings → Portfolios** creates separate local portfolios. Each has separate keys, transactions, saved screens, news and backups. Return to Main from the same menu. These profiles share a browser origin and are not an access-control boundary.
 - **Settings → Backup** exports an ordinary JSON file or a password-protected file. Protected files use Web Crypto with PBKDF2-SHA256 and AES-256-GCM. Keep the password elsewhere. Keys are excluded. A restore saves a local recovery copy first. Optional daily copies keep up to five days of edits. Device data and recovery copies are unencrypted. Save a separate backup before uninstalling.

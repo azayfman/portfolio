@@ -114,3 +114,27 @@ export function reconcileCash({items, flows}, start, opening, end) {
   const cents = Math.round(net * 100);
   return {...sums, missing, undated, balance: missing || !Number.isSafeInteger(cents) ? null : cents / 100};
 }
+
+// Whole cents, largest remainders first. Targets are integer basis points.
+// Unallocated weight stays in cash. No trades or account updates are made.
+export function rebalance(positions, cash, deposit) {
+  if (![cash, deposit].every(x => Number.isFinite(x) && x >= 0)) return null;
+  const cents = x => Math.round(x * 100);
+  const rows = positions.map(({price, shares, weight}) => ({price, current:cents(price * shares), weight}));
+  if (rows.some(r => !(r.price > 0) || !Number.isSafeInteger(r.current) || r.current < 0 ||
+      !Number.isInteger(r.weight) || r.weight < 0 || r.weight > 10000)) return null;
+  const weight = 10000 - rows.reduce((s, r) => s + r.weight, 0);
+  if (weight < 0) return null;
+  rows.push({weight, current:cents(cash) + cents(deposit)});
+  const total = rows.reduce((s, r) => s + r.current, 0);
+  if (!Number.isSafeInteger(total) || !total) return null;
+  let left = total;
+  for (const r of rows) {
+    const scaled = BigInt(total) * BigInt(r.weight);
+    r.target = Number(scaled / 10000n);
+    r.remainder = Number(scaled % 10000n);
+    left -= r.target;
+  }
+  for (const r of [...rows].sort((a,b) => b.remainder - a.remainder).slice(0,left)) r.target++;
+  return rows.map(r => ({target:r.target / 100, delta:(r.target - r.current) / 100}));
+}
