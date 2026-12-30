@@ -1,4 +1,4 @@
-import {journal} from './outcomes.js';
+import {journal,historicalReplay} from './outcomes.js';
 // One daily file for the entire market. The cache is separate from portfolios
 // and the versioned app shell, so upgrading the app keeps the last good scan.
 import {app, button, chips, dateName, el, news, online, searchBox, soon, store, toast, wake} from './core.js';
@@ -405,7 +405,7 @@ export function screenerView() {
   if (!scan) return [el('section', {class: 'empty'},
     el('h2', {}, loading ? 'Loading the daily scan…' : online() ? 'Scan unavailable' : 'No saved scan yet'),
     el('p', {}, loading ? 'Checking the latest market close.' : online() ? 'The daily market file could not be loaded.' : 'Open Screener online once to save the results for offline use.'),
-    online() && !loading ? button('Try again', () => refreshScan(true)) : null)];
+    online() && !loading ? button('Try again', () => refreshScan(true)) : null), ...(mode==='rumors' ? [journal(),historicalReplay()] : [])];
   // Keep filters, keyboard focus and results stable as unrelated watchlist quotes arrive.
   if (scan !== lastData) {
     const before = group.value;
@@ -450,7 +450,7 @@ export function screenerView() {
   view = [chips('Screen', [['stocks', 'All stocks'], ['rumors', `Rumors ${rumors.length}`], ['all', `News ${covered.length}`]], mode, value => { chooseMode(value); resetPage(); }),
     mode === 'stocks' ? summary(scan, options.signal ? matches(universe, {...options, signal: ''}) : list) : el('p', {class: 'fine feed-status'}, feedStatus()),
     failed ? el('p', {class: 'notice'}, 'Refresh failed. Showing the last saved scan.') : null,
-    mode === 'rumors' ? journal() : null,
+    ...(mode === 'rumors' ? [journal(),historicalReplay()] : []),
     query, filtersBox, advanced,
     options.priceMin > options.priceMax ? el('p', {class: 'notice'}, 'Minimum price is above maximum price.') : null,
     list.length > 1 ? button('Compare top ' + Math.min(8, list.length), () => compareResults(list)) : null,

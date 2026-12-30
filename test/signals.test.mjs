@@ -260,3 +260,16 @@ test('paper trading costs apply on entry and exit and summaries exclude pending 
   assert.equal(netMove(-1,10),-1);
   assert.equal(outcomes([{}]),null);
 });
+
+import replay from '../js/rumor-replay.js';
+import {createHash} from 'node:crypto';
+test('historical rumor summaries account for every date-labeled example and use the current headline rules',()=>{
+  assert.equal(replay.early.n+replay.late.n,replay.all.n);
+  assert.equal(replay.classifierHash,createHash('sha256').update(readFileSync(new URL('../js/events.js',import.meta.url))).digest('hex'));
+  for(const r of [replay.early,replay.late,replay.all]){
+    assert.equal(r.candidates,Object.values(r.skips).reduce((s,x)=>s+x,0)+r.n);
+    assert.equal(r.n,Object.values(r.reasons).reduce((s,x)=>s+x,0));
+    assert.ok(r.matched<=r.n-r.reasons.timeout);
+    assert.ok(r.worst<=r.mean && r.mean<=r.best && r.better<=r.matched && r.dates<=r.n);
+  }
+});

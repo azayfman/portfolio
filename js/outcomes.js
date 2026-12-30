@@ -1,3 +1,4 @@
+import replay from './rumor-replay.js';
 import {button,dateName,el,link,store} from './core.js';
 import {netMove,observations,outcomes} from './journal.js';
 import {outletOn,outletOf} from './news.js';
@@ -82,4 +83,38 @@ export function journal() {
       el('details',{},el('summary',{},'How the simulation works'),
         note('New entries require a company name or ticker in the headline. Use the first close more than 15 minutes after detection. Exit at the first eligible close after a possible announcement, denial or cancellation seen within a week, or after five sessions. Skip if answered by entry. Repeat topics have a seven-day cooldown. Earlier observations used the next close without the delay.'),
         note('Simulated price returns exclude dividends and taxes. Matches may be unrelated. A price change cannot establish that a rumor was true. The results do not measure publisher accuracy.'))));
+}
+
+let retrospective=false, subset='all', friction=10;
+export function historicalReplay() {
+  const period=el('select',{'aria-label':'Historical rumor period',onchange:()=>{subset=period.value;draw();}},
+    [['all','Entire test'],['early','Before '+replay.split],['late','From '+replay.split]].map(([value,label])=>
+      el('option',{value,selected:value===subset},label)));
+  const cost=el('select',{'aria-label':'Historical cost per side',onchange:()=>{friction=Number(cost.value);draw();}},
+    [0,5,10,25,50,100].map(v=>el('option',{value:v,selected:v===friction},v ? (v/100).toFixed(2)+'% each way':'No trading costs')));
+  const body=el('div',{class:'stack','aria-live':'polite'});
+  function draw() {
+    const r=replay[subset];
+    const after=move=>gain(netMove(move,friction));
+    body.replaceChildren(el('div',{class:'reaction'},
+      el('b',{},r.n.toLocaleString()+' observations · '+r.issuers+' companies'),
+      el('p',{},'Mean ',after(r.mean),' after costs vs SPY ',gain(r.spy),' gross'),
+      el('p',{},'Median ',after(r.median),' · Worst ',after(r.worst)),
+      note('Before costs, the average was ',gain(r.mean),'. ',r.hits,' of ',r.n,' beat SPY. Equal weighting by entry day gave a ',gain(r.dayExcess),' difference from SPY across ',r.dates,' dates.')),
+      el('div',{class:'reaction'},el('b',{},r.matched+' possible news exits · '+r.reasons.timeout+' timeouts'),
+        el('p',{},'On matched reports, selling at the next close averaged ',after(r.response),'. Holding five sessions averaged ',after(r.fixed),'.'),
+        note('The news exit did better in '+r.better+' of '+r.matched+' matched cases. This subset only becomes known afterward. A few large moves can dominate the average.')),
+      el('details',{},el('summary',{},'Excluded observations'),
+        note('Of '+r.candidates+' candidates, '+(r.skips.repeat||0)+' were repeats, '+(r.skips.sameDay||0)+' had an update on the same date, '+(r.skips.thin||0)+' were below price or liquidity thresholds, '+(r.skips.noHistory||0)+' lacked prior history, '+(r.skips.missing||0)+' lacked a required close and '+(r.skips.pending||0)+' needed more sessions.')));
+  }
+  draw();
+  return el('details',{id:'historical-rumors',class:'card',open:retrospective,ontoggle:e=>{retrospective=e.target.open;}},
+    el('summary',{},'Historical rumor test'),el('div',{class:'inside stack'},
+      note(replay.start+' to '+replay.through+' · US stocks · Historical sample separate from the live journal.'),
+      period,cost,body,
+      el('details',{},el('summary',{},'Rules and limits'),
+        note('Enter at the first close after the headline date. Exit at the first close after a possible announcement, denial or cancellation reported within seven days, or after five sessions. Costs apply to the entry and exit. Taxes and dividends are excluded.'),
+        note('Require an issuer name or ticker in the headline and a matching provider tag. The prior close must be at least $5 with at least $1 million in median daily turnover over the previous 20 sessions. Allow one entry per symbol per session with a seven-day cooldown on the same topic.'),
+        note('Headlines have dates, without reliable publication times. Coverage, current company names, surviving tickers and overlapping events can bias the result. Matches are approximate. This test cannot establish a trading advantage.'),
+        note('Source · ',link('https://huggingface.co/datasets/defeatbeta/yahoo-finance-data','DefeatBeta Yahoo Finance data'),' (ODC-By). ',link('https://github.com/azayfman/portfolio/blob/main/tools/replay_rumors.py','Reproduction method')))));
 }
