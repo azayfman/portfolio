@@ -58,7 +58,12 @@ test('closing notices skip old prices, stop for splits and notify once without s
   body={p:[99],d:[day]};
   await run();
   assert.equal(notices.length,0);
-  body.p=[100];
+  body={p:[100],d:[day],x:[[day,'unknown']]};
+  await run();
+  body.x=[[day+1,2]];
+  await run();
+  assert.equal(notices.length,0);
+  body={p:[10,100],d:[-100,day+100]};
   await run();
   await run();
   assert.equal(notices.length,1);

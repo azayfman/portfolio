@@ -1,7 +1,7 @@
 // Keeps the app itself on the device so it opens with no connection. Prices are not handled here: see js/store.js.
 // VERSION is a fingerprint of the files below. Run "node tools/stamp.mjs" after changing any of them,
 // or installed copies will stay on the old version.
-const VERSION = 'fee9624ea1ea';
+const VERSION = '3fec52e3c917';
 const FILES = [
   'index.html', 'manifest.webmanifest', 'css/app.css', 'fonts/dm-sans.woff2', 'js/pulse.js',
   'js/import.js', 'js/statement.js', 'js/accounts.js', 'js/reports.js', 'js/cash.js', 'js/insights.js', 'js/vault.js', 'js/snapshots.js', 'js/encrypted.js', 'js/lock.js', 'js/background.js', 'js/logos.js', 'js/app.js', 'js/theme.js', 'js/store.js', 'js/providers.js', 'js/sync.js', 'js/math.js',
@@ -92,10 +92,13 @@ async function checkClose(tag) {
   if (!response.ok) return;
   const {p,d,x=[]}=await response.json();
   if (!Array.isArray(p) || !Array.isArray(d) || !Array.isArray(x) || !d.length ||
-      d.length!==p.length || !d.every(v=>Number.isSafeInteger(v) && v>0)) return;
+      d.length!==p.length || !d.every((v,i)=>Number.isSafeInteger(v) && (i?v>0:v>=-100000))) return;
   const day=d.reduce((a,b)=>a+b,0)*86400000, close=p.at(-1);
-  if (day<=since || day>Date.now() || day<Date.now()-7*86400000 || !Number.isFinite(close) || close<=0) return;
-  const split=x.some(row=>Number.isSafeInteger(row?.[0]) && row[0]*86400000>since);
+  // Allow for a full trading day even at the winter US closing time.
+  if (day<=since || day+21*3600000>Date.now() || day<Date.now()-7*86400000 || !Number.isFinite(close) || close<=0) return;
+  if (!x.every((row,i)=>Array.isArray(row) && Number.isSafeInteger(row[0]) &&
+      row[0]*86400000<=day && (!i || x[i-1][0]<row[0]) && Number.isFinite(row[1]) && row[1]>0)) return;
+  const split=x.some(row=>row[0]*86400000>since);
   if (!split && (side==='above'?close<price:close>price)) return;
   if (await (await cache.match(url))?.text()!==text || !(await self.registration.periodicSync.getTags()).includes(tag)) return;
   await self.registration.showNotification('Portfolio',{tag,body:split?
