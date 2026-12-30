@@ -445,3 +445,11 @@ test('unclassified reports and secondhand nonresponses stay readable outside ope
     assert.equal(researchList(stocks,byStock,now,now,index).get('AAA')[0].open,false);
   }
 });
+
+test('Coinbase keeps the direct regulatory report without implicating tagged exchanges',()=>{
+  const index=companyIndex([{symbol:'COIN',name:'Coinbase Global, Inc.'},
+    {symbol:'CBOE',name:'Cboe Global Markets, Inc.'},{symbol:'CME',name:'CME Group Inc.'}]);
+  const n={...article('Court blocks trading on Coinbase, Kalshi - report'),tags:['COIN','CBOE','CME']};
+  assert.deepEqual([...coverage(index,[n],now).keys()],['COIN']);
+  assert.deepEqual([...index({t:'Cboe reportedly in talks'})],['CBOE']);
+});

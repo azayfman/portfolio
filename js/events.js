@@ -58,7 +58,7 @@ export function rumorLead(title) {
     !/\b(?:no comment|declin(?:es?|ed) to comment|refuses? to comment|won['’]t comment|neither confirms? nor denies?|rejects? (?:\w+ ){0,3}(?:rumou?rs?|reports?)|cools? (?:takeover|merger) talk|denials?|debunked|false rumou?rs?)\b/i.test(title);
 }
 
-export const aliases = {GOOGL: 'Google', GOOG: 'Google', XOM: 'Exxon', NEE: 'NextEra', 'BRK.B': 'Berkshire', LLY: 'Lilly',
+export const aliases = {COIN: 'Coinbase', CBOE: 'Cboe', GOOGL: 'Google', GOOG: 'Google', XOM: 'Exxon', NEE: 'NextEra', 'BRK.B': 'Berkshire', LLY: 'Lilly',
   ETH: 'Ether', TM: 'Toyota', HMC: 'Honda', JD: 'JD', TSM: 'TSMC', DIS: 'Disney', SMFG: 'SMFG', F: 'Ford',
   IBM: 'IBM', AMD: 'AMD', JPM: 'JPMorgan', APO: 'Apollo', BAC: 'Bank of America', GS: 'Goldman Sachs', PEP: 'Pepsi', UNH: 'UnitedHealth'};
 const words = s => (s ?? '').toLowerCase().match(/[a-z0-9]+/g) ?? [];
