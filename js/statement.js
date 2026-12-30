@@ -33,11 +33,22 @@ export function readStatement(text) {
 
 export function statementComparison({date,positions}, state, facts) {
   const matching=[], differences=[];
-  const items = new Map(state.items.filter(i=>i.trades.length).map(i=>[i.type+':'+symbolOn(i,date),i]));
+  const items=new Map(), ambiguous=new Set();
+  for (const item of state.items) {
+    // A ticker can be reused after a merger. A later purchase must not
+    // overwrite the former issuer when checking an older statement.
+    if (!item.trades.some(t=>t.open || t.d<=date)) continue;
+    const id=item.type+':'+symbolOn(item,date);
+    if (items.has(id)) ambiguous.add(id);
+    items.set(id,item);
+  }
   for (const id of new Set([...positions.keys(),...items.keys()])) {
-    const item=items.get(id), reported=positions.get(id), {type,symbol}=reported ?? item;
+    const item=items.get(id), reported=positions.get(id), [type,symbol]=id.split(':');
     let n=0, cost=0, issue;
-    if (type==='cash') {
+    if (ambiguous.has(id)) {
+      issue='Multiple records use this ticker on the statement date';
+      n=null;
+    } else if (type==='cash') {
       const base=state.cashLedger;
       n=date===today() ? state.cash ?? 0 : base && base.start<=date
         ? reconcileCash(state,base.start,base.opening,date).balance : null;

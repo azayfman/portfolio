@@ -458,3 +458,13 @@ test('annual export includes only sale fields and rejects spreadsheet formulas',
   assert.equal(salesCSV([sale]).split('\r\n')[1],'ABC,stock,2025-01-01,2025-01-02,0.25,35.33,38,-2.67,short');
   assert.throws(()=>salesCSV([{...sale,symbol:'=2+2'}]));
 });
+
+test('reused tickers cannot erase earlier statement positions or silently overwrite duplicate histories',()=>{
+  const former={...stock(buy(1,2,50)),conversions:[{from:'OLD',d:day(3),ratio:1,priorSplits:[]}]};
+  const later={...stock(buy(4,1,20)),symbol:'OLD',id:'stock:OLD'};
+  const check=(ticker,items)=>statementComparison(readStatement(statementHeader+'\n2025-01-02,'+ticker+',stock,2,100'),{items},{});
+  assert.equal(check('OLD',[former,later]).matching.length,1);
+  assert.equal(check('OTHER',[former,later]).differences[1].symbol,'OLD');
+  const duplicate={...later,trades:[buy(1,2,50)]};
+  assert.match(check('OLD',[former,duplicate]).differences[0].issue,/Multiple records/);
+});
