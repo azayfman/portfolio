@@ -236,6 +236,15 @@ async function checkScreener() {
   await click('Rumors 1');
   assert.equal(await results.count(), 1);
   assert.match(await results.first().innerText(), /Alpha denies/);
+  const filters = p.locator('#scan-more > summary');
+  await filters.click();
+  const coverage = p.getByLabel('Event coverage');
+  await coverage.selectOption('denial');
+  assert.match(await results.first().innerText(), /Alpha denies/);
+  await coverage.selectOption('sixHours');
+  assert.equal(await results.count(), 0);
+  await coverage.selectOption('');
+  await filters.click();
   await click('All stocks');
   await p.locator('.shortcut').first().click();
   assert.equal(await results.count(), 1);
@@ -260,6 +269,7 @@ async function checkScreener() {
   assert.equal(await sheet.locator('.beside').count(), 0);
   assert.equal(await sheet.locator('.timeline .story').count(), 2);
   assert.match(await sheet.locator('.timeline').innerText(), /Earliest rumor/);
+  assert.equal(await sheet.locator('.timeline .reaction a[href="https://example.com/b"]').count(), 1);
   await click('Bollinger Bands (20, 2)');
   await click('Logarithmic price scale');
   assert.equal(await sheet.locator('.band-edge').count(), 2);

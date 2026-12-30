@@ -3,7 +3,7 @@ import {filteredThreads, sourceCount, readingOrder, researchList} from './attent
 import {journal,historicalReplay} from './outcomes.js';
 // One daily file for the entire market. The cache is separate from portfolios
 // and the versioned app shell, so upgrading the app keeps the last good scan.
-import {app, button, chips, dateName, el, news, online, searchBox, soon, store, toast, wake} from './core.js';
+import {app, button, chips, dateName, el, link, news, online, searchBox, soon, store, toast, wake} from './core.js';
 import {dailyURL} from './daily.js';
 import {closeOf, lastClosed} from './market.js';
 import {getJSON} from './providers.js';
@@ -111,7 +111,9 @@ function check(passed, name, detail) {
 function reports(data, r) {
   const group = byStock.get(r.symbol);
   if (!group) return null;
-  const context = group.threads.map(thread => {
+  const focus = cardContext(r.symbol)?.thread;
+  const ordered = focus ? [focus, ...group.threads.filter(t => t !== focus)] : group.threads;
+  const context = ordered.map(thread => {
     const {first, updates, reports, topic} = thread;
     const i = data.days.findLastIndex(day => closeOf(day) < first.at);
     const tagged = first.tags?.includes(r.symbol) || first.t.includes('$' + r.symbol);
@@ -128,7 +130,8 @@ function reports(data, r) {
         '. First session ', gain(r.closes[i + 1] / r.closes[i] - 1), '. Other events can affect price.'];
     return el('div', {class: 'reaction'},
       el('b', {}, topic ?? 'Unclassified report', ' · ', when(first.at)),
-      el('p', {}, last ? [eventBadge(phase(last.t)), ' Possible follow-up · ', when(last.at)] : updates.length ? 'Newer rumor after an earlier update. No later response here.' : 'No matching follow-up here.'),
+      el('p', {}, link(first.u, first.t)),
+      el('p', {}, last ? [eventBadge(phase(last.t)), ' Possible follow-up · ', when(last.at), ' · ', link(last.u, last.t)] : updates.length ? 'Newer rumor after an earlier update. No later response here.' : 'No matching follow-up here.'),
       el('p', {class: 'fine'}, tagged ? 'Ticker match' : 'Name or text match', ' · ', wording(first.t), ' wording · ', officialSource(first) ? 'Agency release' : first.k === 'community' ? 'Community post' : 'Media coverage'),
       el('p', {class: 'fine'}, outletCount, outletCount === 1 ? ' outlet' : ' outlets', ' · ', all, '. ', outletCount > groups.length ? 'Similar or attributed coverage may be syndicated. ' : '', 'Independent verification unknown.'),
       context ? el('p',{class:'fine'},groups.length+' reporting '+(groups.length===1?'group':'groups')+' after checking wording, links and named sources. ',
@@ -314,10 +317,11 @@ function chooseMode(value) {
   if (prior !== 'score' && [...order.options].some(o => o.value === prior)) order.value = prior;
 }
 const inMode = group => mode === 'rumors' ? group.rumors : group.all;
+const cardContext = symbol => selectedThreads || (!selectedStories && mode==='rumors' && order.value==='attention') ? leading(symbol) : null;
 function about(r) {
   const group = byStock.get(r.symbol);
   if (!group || (!selectedStories && mode === 'stocks' && !group.rumors.length)) return null;
-  const context=selectedThreads || (!selectedStories && mode==='rumors' && order.value==='attention') ? leading(r.symbol) : null;
+  const context=cardContext(r.symbol);
   const list = selectedStories?.get(r.symbol) ?? context?.thread.reports ?? (mode === 'stocks' ? group.rumors : inMode(group)), n = list[0], count = sourceCount(list);
   const update = group.threads.find(t => t.reports.includes(n))?.followUp;
   const later = (mode !== 'all' || context) && update?.at > n.at;
