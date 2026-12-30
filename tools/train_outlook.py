@@ -1,10 +1,10 @@
 """Trains and tests the Outlook estimates, and writes js/outlook-model.js.
 
-Not needed to run the app. The shipped model predates the changes below to
-universe selection and validation. Compare results before replacing it.
+Run the audit on fixed input files and compare results before replacing the model.
 To retrain:
   pip install numpy duckdb scikit-learn
-  python tools/train_outlook.py prices.parquet coins.json
+  python tools/train_outlook.py prices.parquet coins.json --audit report.json
+Omit --audit and the report path to write a passing model.
 prices.parquet: data/US/stock_prices.parquet from huggingface.co/datasets/defeatbeta/yahoo-finance-data (ODC-By)
 coins.json: {"BTC": [[unix_seconds, close], ...], ...} from Coinbase daily candles
 
@@ -26,7 +26,7 @@ SAME = 'VOO SPLG SPYM QQQM VTI ITOT SCHB'.split()
 LEVELS = np.linspace(0, 1, 101)
 
 def table(prices):
-    c = duckdb.connect()
+    c = duckdb.connect(config={'threads': 2, 'memory_limit': '2GB'})
     c.sql(f"create view p as select symbol, cast(report_date as date) d, close::float c, (close*volume)::double dv from '{prices}' where close > 0")
     c.sql("create table cal as select d, row_number() over(order by d)-1 i from (select distinct d from p where symbol in ('AAPL','GE'))")
     # No full-sample liquidity or survival filter. A symbol with fewer
@@ -112,8 +112,6 @@ def build(name, C, V, market, dates, horizons, year, first, lean, **how):
         scale = (h / year) ** .5; ok = ~np.isnan(r)
         model['horizons'].append({'days': h, 'scale': scale, **fit(X[ok], r[ok], scale, lean), 'test': walk(X, D, r, years, h, scale, lean, first, rng)})
         t = model['horizons'][-1]; print(name, h, 'usual', round(t['usual'], 3), {k: round(v, 4) for k, v in t['test'].items()})
-        if t['test']['fallSkill'] <= 0:
-            raise ValueError(f'{name} {h}: failed predeclared evaluation, declining to replace model')
     return model
 
 def fingerprint(filename):
@@ -124,7 +122,7 @@ def fingerprint(filename):
     return digest.hexdigest()
 
 
-def main(prices, coins):
+def main(prices, coins, audit=None):
     C, V, dates, names = table(prices); spy = C[:, names.index('SPY')]; H = [21, 63, 252]
     funds = [names.index(f) for f in FUNDS if f in names]; print('funds', len(funds))
     rest = [j for j in range(len(names)) if j not in funds]
@@ -140,6 +138,15 @@ def main(prices, coins):
         for t, c in v: K[(t - t0) // 86400, j] = c
     days = np.datetime64(t0, 's').astype('datetime64[D]') + np.arange(n)
     out['crypto'] = build('crypto', K, np.ones_like(K), K[:, list(raw).index('BTC')], days, [30], 365, 2019, False, top=99, step=5, floor=0, limit=2.5)
+    results = [dict(kind=k, days=h['days'], **h['test']) for k in ('stock', 'fund', 'crypto') for h in out[k]['horizons']]
+    failed = [f"{t['kind']} {t['days']}" for t in results if not np.isfinite(t['fallSkill']) or t['fallSkill'] <= 0]
+    if audit:
+        report = dict(trainedTo=out['trainedTo'], provenance=out['provenance'], coins=sorted(raw), failed=failed, results=results)
+        Path(audit).write_text(json.dumps(report, indent=2, allow_nan=False)+'\n')
+    if failed:
+        raise ValueError(f'{failed}: failed predeclared evaluation, declining to replace model')
+    if audit:
+        return
     short = lambda v: [short(x) for x in v] if isinstance(v, list) else {k: short(x) for k, x in v.items()} if isinstance(v, dict) else round(v, 4) if isinstance(v, float) else v
     (ROOT / 'js/outlook-model.js').write_text('// Written by tools/train_outlook.py. Do not edit by hand.\nexport default ' + json.dumps(short(out), separators=(',', ':')) + ';\n')
     # Worked examples, so the tests can prove the app's arithmetic matches this script's.
@@ -150,4 +157,9 @@ def main(prices, coins):
     (ROOT / 'test/outlook-examples.json').write_text(json.dumps(ex, separators=(',', ':')))
 
 if __name__ == '__main__':
-    main(*sys.argv[1:])
+    import argparse
+    parser = argparse.ArgumentParser()
+    parser.add_argument('prices')
+    parser.add_argument('coins')
+    parser.add_argument('--audit', help='Save validation results without replacing the deployed model')
+    main(**vars(parser.parse_args()))

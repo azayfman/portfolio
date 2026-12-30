@@ -126,3 +126,17 @@ test('paper journal enters only after detection, exits after observed response, 
   assert.equal(trials(trials(open,[{...news,at:start+100}],scan,start+200),[],scan,closeOf(days[1])+1)[0].done,'skipped');
   assert.equal(trials(result,[],scan,start+91*DAY).length,0);
 });
+
+import model from '../js/outlook-model.js';
+import {readFileSync} from 'node:fs';
+test('deployed model and audit have matching fingerprints and out-of-sample results',()=>{
+  const audit = JSON.parse(readFileSync(new URL('outlook-validation.json',import.meta.url)));
+  assert.deepEqual(audit.failed,[]);
+  assert.equal(model.trainedTo,audit.trainedTo);
+  assert.deepEqual(model.provenance,audit.provenance);
+  for (const {kind,days,...metrics} of audit.results) {
+    const h=model[kind].horizons.find(x=>x.days===days);
+    for (const [key,value] of Object.entries(metrics)) assert.ok(Math.abs(h.test[key]-value)<=.000051,key);
+    assert.ok(h.test.fallSkill>0);
+  }
+});

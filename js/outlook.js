@@ -139,7 +139,7 @@ export function trust(o, h) {
     "It only knows past prices. It can't see news, earnings, debt or whether the price is fair."];
   if (t.inRangeWorst < .5 || Math.abs(t.riskiestSaid - t.riskiestWas) > .08)
     lines.unshift('Poor calibration for this horizon. The model missed risk substantially in testing.');
-  lines.push('The historical universe used full-history filters. Missing and discontinued investments can bias results.');
+  lines.push('Overlapping dates and missing or discontinued investments can bias results.');
   if (o.kind === 'stock') lines.push('Companies that failed are mostly missing from the test data, so real risk is somewhat higher.');
   if (o.kind === 'crypto') lines.push("Only one month is shown, because longer forecasts for coins failed testing.");
   return lines;

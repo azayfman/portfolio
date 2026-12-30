@@ -88,12 +88,16 @@ News starts with 15 outlets switched on: the ones known for their own reporting,
 
 ## Outlook
 
+The [walk-forward report](test/outlook-validation.json) records input fingerprints, model metrics and dependency versions for the December 28, 2026 stock snapshot. Run `python tools/train_outlook.py prices.parquet coins.json --audit report.json` to repeat evaluation without changing the app. Missing end prices are carried forward. This evaluation uses historical data and provides no independent forward validation.
+
+On-device history compares the model’s one-month probability of a rise against its saved baseline using mean squared error (Brier score). It needs ten non-overlapping windows, counted separately per symbol. Lower scores are better.
+
 With sufficient recent aligned price history, eligible symbols get an estimated chance of ending higher, chances of a 10% or 20% fall, and a likely range. It is worked out on the device, so it works offline.
 
-It comes from a statistical model trained on daily prices back to 1997. It was tested year by year from 2006 to 2026, on 1,051,000 one-month cases for stocks, using a walk-forward test. The original symbol selection used full-history information, and overlapping samples are correlated. The historical test can overstate predictive accuracy.
+It comes from a statistical model trained on daily prices back to 1997. It was tested year by year from 2006 to 2026, on 1,052,000 one-month cases for stocks, using a walk-forward test. Stock selection uses trailing liquidity at each observation. Overlapping samples are correlated, the fund sample contains eight funds, and the 20-coin sample has selection bias. The historical test can overstate predictive accuracy.
 
 - **Direction is barely predictable.** Simple and more complex models were tried, and none clearly beat quoting the average. The chance of a rise therefore stays near the usual rate.
-- **Risk estimates vary in reliability.** Among the riskiest tenth of stocks, it expected 30% to be down 10% or more after three months, and 31% were.
+- **Risk estimates vary in reliability.** Among the riskiest tenth of stocks, it expected 31% to be down 10% or more after three months, and 33% were. The annual fund estimate is withheld because its 80% range covered only 34% in its weakest year.
 - **Crypto gets one month only.** Longer forecasts failed testing and are left out.
 - Companies that failed are mostly missing from the source data, so real risk is somewhat higher.
 
