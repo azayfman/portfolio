@@ -80,6 +80,11 @@ def paper_trades(records, days, prices):
         if response == date:
             row['skip'] = 'sameDay'
             continue
+        # A Friday lead can be answered over the weekend. For a response
+        # dated on entry day, we cannot know whether it preceded the close.
+        if response and response <= days[start]:
+            row['skip'] = 'beforeEntry'
+            continue
         used.add((symbol,start))
         # A time-based cooldown never depends on a later price being available.
         last[key] = day + datetime.timedelta(days=7)

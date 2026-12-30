@@ -105,7 +105,7 @@ export function historicalReplay() {
         el('p',{},'On matched reports, selling at the next close averaged ',after(r.response),'. Holding five sessions averaged ',after(r.fixed),'.'),
         note('The news exit did better in '+r.better+' of '+r.matched+' matched cases. This subset only becomes known afterward. A few large moves can dominate the average.')),
       el('details',{},el('summary',{},'Excluded observations'),
-        note('Of '+r.candidates+' candidates, '+(r.skips.repeat||0)+' were repeats, '+(r.skips.sameDay||0)+' had an update on the same date, '+(r.skips.thin||0)+' were below price or liquidity thresholds, '+(r.skips.noHistory||0)+' lacked prior history, '+(r.skips.missing||0)+' lacked a required close and '+(r.skips.pending||0)+' needed more sessions.')));
+        note('Of '+r.candidates+' candidates, '+(r.skips.repeat||0)+' were repeats, '+(r.skips.sameDay||0)+' had a same-day update, '+(r.skips.beforeEntry||0)+' had a later update by the entry date, '+(r.skips.thin||0)+' were below price or liquidity thresholds, '+(r.skips.noHistory||0)+' lacked prior history, '+(r.skips.missing||0)+' lacked a required close and '+(r.skips.pending||0)+' needed more sessions.')));
   }
   draw();
   return el('details',{id:'historical-rumors',class:'card',open:retrospective,ontoggle:e=>{retrospective=e.target.open;}},
@@ -113,7 +113,7 @@ export function historicalReplay() {
       note(replay.start+' to '+replay.through+' · US stocks · Historical sample separate from the live journal.'),
       period,cost,body,
       el('details',{},el('summary',{},'Rules and limits'),
-        note('Enter at the first close after the headline date. Exit at the first close after a possible announcement, denial or cancellation reported within seven days, or after five sessions. Costs apply to the entry and exit. Taxes and dividends are excluded.'),
+        note('Enter at the first close after the headline date. Skip reports with a response dated on or before that entry date. Exit at the first close after a possible announcement, denial or cancellation reported within seven days, or after five sessions. Costs apply to the entry and exit. Taxes and dividends are excluded.'),
         note('Require an issuer name or ticker in the headline and a matching provider tag. The prior close must be at least $5 with at least $1 million in median daily turnover over the previous 20 sessions. Allow one entry per symbol per session with a seven-day cooldown on the same topic.'),
         note('Headlines have dates, without reliable publication times. Coverage, current company names, surviving tickers and overlapping events can bias the result. Matches are approximate. This test cannot establish a trading advantage.'),
         note('Source · ',link('https://huggingface.co/datasets/defeatbeta/yahoo-finance-data','DefeatBeta Yahoo Finance data'),' (ODC-By). ',link('https://github.com/azayfman/portfolio/blob/main/tools/replay_rumors.py','Reproduction method')))));

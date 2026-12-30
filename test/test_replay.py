@@ -40,3 +40,16 @@ class ReplayTests(unittest.TestCase):
         self.assertEqual(row['reason'],'timeout')
         self.prices['ABC'][self.days[24]]=(1,1)
         self.assertEqual(paper_trades([self.first],self.days,self.prices)[0]['skip'],'thin')
+
+    def test_weekend_or_entry_date_response_prevents_entry(self):
+        friday = next(d for d in self.days[25:] if datetime.date.fromisoformat(d).weekday()==4)
+        lead = (friday, *self.first[1:])
+        for delay in [1, 2, 3, 4]:
+            date = (datetime.date.fromisoformat(friday)+datetime.timedelta(days=delay)).isoformat()
+            response = (date, 'ABC', 'Deal · Alpha', 'denial')
+            row = paper_trades([lead,response],self.days,self.prices)[0]
+            if delay <= 3:
+                self.assertEqual(row['skip'],'beforeEntry')
+            else:
+                self.assertEqual(row['reason'],'denial')
+                self.assertGreater(row['exit'],row['entry'])
