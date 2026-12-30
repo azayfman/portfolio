@@ -110,6 +110,10 @@ function alerts() {
   return el('details', {id: 'news-alerts', class: 'card'},
     el('summary', {}, list.length + ' unread possible follow-ups'),
     el('p', {class: 'fine'}, 'Followed for seven days while the app is open. Same ticker and topic can still mean a different event. Saved originals remain bookmarked.'),
+    list.length && list.length <= 400 ? button('Mark follow-ups read', () => {
+      if (!store.markSeen(...list.map(n => n.u))) return toast('Could not save read status.');
+      app.render();
+    }, 'secondary') : null,
     el('ul', {}, list.map(n => story(n))));
 }
 
@@ -147,7 +151,9 @@ export const eventBadge = type => el('span', {class: 'event-badge ' + type}, lab
 const byline = (n, exact) => [n.s, n.k === 'video' ? ' video' : '', ' · ', el('time', {datetime: new Date(n.at).toISOString(), title: when(n.at)}, exact ? when(n.at) : ago(n.at)), isPaid(n) ? el('i', {class: 'paid'}, 'Subscription') : null];
 function open(n, exact = false) {
   const type = phase(n.t), cited = citedPublisher(n.t);
-  return el('a', {class: `story${store.seen.includes(n.u) ? ' seen' : ''}`, href: n.u, target: '_blank', rel: 'noopener', onclick: e => { store.markSeen(n.u); e.currentTarget.classList.add('seen'); }},
+  return el('a', {class: `story${store.seen.includes(n.u) ? ' seen' : ''}`, href: n.u, target: '_blank', rel: 'noopener', onclick: e => { if (!store.markSeen(n.u)) return toast('Could not save read status.');
+    e.currentTarget.classList.add('seen');
+    if (document.getElementById('news-alerts')) setTimeout(() => app.render(), 0); }},
     el('small', {}, type !== 'news' ? [eventBadge(type), ' ', eventKey(n.t) ?? '', ' · ', wording(n.t), ' wording · '] : null, byline(n, exact), officialSource(n) ? ' · Agency source' : cited && cited.toLowerCase() !== n.s.toLowerCase() ? ' · Cites ' + cited : null), el('b', {}, n.t));
 }
 

@@ -472,7 +472,14 @@ export function createStore(storage) {
     saveIndex(symbols, fetchedAt) { if (Array.isArray(symbols) && symbols.length) { store.index = {symbols, fetchedAt}; write(INDEX, store.index); } },
     nameOf: item => item.name && item.name !== item.name.toUpperCase() ? item.name : store.facts[item.id]?.name ?? store.index?.symbols.find(([s]) => item.type === 'stock' && s === item.symbol)?.[1] ?? item.name,
     saveLog(log) { store.log = log; write(LOG, log); },
-    markSeen(url) { if (!store.seen.includes(url)) { store.seen = [...store.seen, url].slice(-400); write(SEEN, store.seen); } },
+    markSeen(...urls) {
+      const fresh = [...new Set(urls)].filter(url => !store.seen.includes(url));
+      if (!fresh.length) return true;
+      const next = [...store.seen, ...fresh].slice(-400);
+      if (!write(SEEN, next)) return false;
+      store.seen = next;
+      return true;
+    },
     // A target was reached. Not a change of the person's own, so it doesn't count toward a backup.
     mark(id, hit) { return store.set({items: store.state.items.map(i => i.id === id ? {...i, hit} : i)}); },
     saveNews(news) { store.news = news; write(NEWS, news); },

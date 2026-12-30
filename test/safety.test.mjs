@@ -327,3 +327,14 @@ test('imports reject ambiguous predecessor fills and malformed negative sale pro
   assert.throws(()=>importTrades(schwabHeader+'\n01/06/2025,Sell,NEWSYM,Example,2,$40,,($80.000',s.state,{}),/Schwab/);
   assert.equal(importTrades(columns+'\n2025-01-06,NEWSYM,stock,buy,1,20,',s.state,{}).count,1);
 });
+
+test('batch read status persists once, stays bounded and survives a failed write', () => {
+  const disk = memory(), s = createStore(disk);
+  assert.ok(s.markSeen('original'));
+  assert.ok(s.markSeen(...Array.from({length:400}, (_,i)=>'report'+i), 'report399'));
+  assert.equal(s.seen.length,400);
+  assert.equal(s.seen[0],'report0');
+  disk.setItem = () => {throw Error('full')};
+  assert.equal(s.markSeen('another'), false);
+  assert.deepEqual(s.seen, createStore(disk).seen);
+});
