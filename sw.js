@@ -1,7 +1,7 @@
 // Keeps the app itself on the device so it opens with no connection. Prices are not handled here: see js/store.js.
 // VERSION is a fingerprint of the files below. Run "node tools/stamp.mjs" after changing any of them,
 // or installed copies will stay on the old version.
-const VERSION = '3237952feccf';
+const VERSION = '5c521bddcc57';
 const FILES = [
   'index.html', 'manifest.webmanifest', 'css/app.css', 'fonts/dm-sans.woff2', 'js/pulse.js',
   'js/import.js', 'js/statement.js', 'js/accounts.js', 'js/reports.js', 'js/cash.js', 'js/insights.js', 'js/vault.js', 'js/snapshots.js', 'js/encrypted.js', 'js/lock.js', 'js/background.js', 'js/logos.js', 'js/app.js', 'js/theme.js', 'js/store.js', 'js/providers.js', 'js/sync.js', 'js/math.js',
@@ -70,15 +70,28 @@ async function checkJournal() {
   const {journal,made}=await response.json(), through=Date.parse(made);
   if (!Array.isArray(journal) || !(through>since) || through>Date.now()+60000 || through<Date.now()-86400000) return;
   const recent=t=>Number.isFinite(t) && t>since && t<=through;
-  const reports=journal.some(r=>typeof r?.symbol==='string' && (recent(r.seen) || recent(r.update)));
+  let leads=0, updates=0;
+  for (const r of journal) {
+    if (typeof r?.symbol!=='string' || !/^[A-Z]{1,5}(?:\.[A-Z])?$/.test(r.symbol) ||
+        !Number.isFinite(r.seen) || r.seen<=0 || r.seen>through) continue;
+    if (recent(r.update) && r.update>=r.seen) updates++;
+    else if (recent(r.seen) && !r.done && r.update==null) leads++;
+  }
   if (Number(await (await cache.match(url))?.text())!==since ||
       !(await self.registration.periodicSync.getTags()).includes(JOURNAL)) return;
-  if (reports) await self.registration.showNotification('Portfolio',{
-    tag:JOURNAL,body:'The public rumor journal has a new report or follow-up. Check the source before relying on it.'});
-  await cache.put(url,new Response(String(through)));
+  if (leads || updates) await self.registration.showNotification('Portfolio',{
+    tag:JOURNAL,body:leads+' open rumor '+(leads===1?'entry':'entries')+' · '+updates+' possible follow-up'+(updates===1?'':'s')+' since the last check. '+
+      (through<Date.now()-90*60000?'Feed delayed. ':'')+'Verify sources before acting.'});
+  if (Number(await (await cache.match(url))?.text())===since)
+    await cache.put(url,new Response(String(through)));
+}
+const checking=new Map();
+function checkOnce(tag,run) {
+  if (!checking.has(tag)) checking.set(tag,run().finally(()=>checking.delete(tag)));
+  return checking.get(tag);
 }
 self.addEventListener('periodicsync',event=>{
-  if (event.tag===JOURNAL) event.waitUntil(checkJournal());
+  if (event.tag===JOURNAL) event.waitUntil(checkOnce(JOURNAL,checkJournal));
 });
 self.addEventListener('notificationclick',event=>{
   if (event.notification.tag!==JOURNAL) return;
@@ -132,7 +145,7 @@ async function checkClose(tag) {
     await cache.put(url,new Response(JSON.stringify({...entry,finished:true,day,close,split})));
 }
 self.addEventListener('periodicsync',event=>{
-  if (CLOSE.test(event.tag)) event.waitUntil(checkClose(event.tag));
+  if (CLOSE.test(event.tag)) event.waitUntil(checkOnce(event.tag,()=>checkClose(event.tag)));
 });
 self.addEventListener('notificationclick',event=>{
   const tag=event.notification.tag;

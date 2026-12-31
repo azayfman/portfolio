@@ -108,3 +108,15 @@ test('a sleeping browser catches a close that crossed then reversed, with split 
   await run();
   assert.equal(JSON.parse(disk.get(key)).split,true);
 });
+
+test('overlapping periodic events send one summary and separate responses from open rumors',async()=>{
+  const {context,notices,disk,run}=worker('pf-public-journal');
+  const now=Date.now(), key='https://azayfman.github.io/portfolio/journal-notice';
+  disk.set(key,String(now-10000));
+  context.fetch=async()=>Response.json({made:new Date(now-50).toISOString(),journal:[
+    {symbol:'AAA',seen:now-300},{symbol:'BBB',seen:now-300,update:now-100},
+    {symbol:'CCC',seen:now-500,done:'timeout'},{symbol:'???',seen:now-80}]});
+  await Promise.all([run(),run()]);
+  assert.equal(notices.length,1);
+  assert.match(notices[0].body,/1 open rumor entry · 1 possible follow-up since/);
+});
