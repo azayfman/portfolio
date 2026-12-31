@@ -511,3 +511,12 @@ test('fund overlap compares common weights regardless of position size',()=>{
   const r=fundExposure(text,[{symbol:'X',value:5000},{symbol:'Y',value:100}]);
   assert.deepEqual(r.pairs,[{left:'X',right:'Y',weight:25,shared:2}]);
 });
+
+import {goalScenarios} from '../js/reports.js';
+test('goal scenarios solve for full monthly deposits, rounded up and bounded at zero',()=>{
+  const [low,base,high]=goalScenarios(1000,100,0,12,2201);
+  assert.equal(base.needed,100.09);
+  assert.equal(base.value,2200);
+  assert.ok(low.needed>base.needed && high.needed<base.needed);
+  assert.equal(goalScenarios(2000,0,5,12,1500)[0].needed,0);
+});

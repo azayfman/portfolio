@@ -5,7 +5,7 @@ import {app, button, dateName, el, own, store} from './core.js';
 import {openSheet} from './sheet.js';
 import {activity, today} from './trades.js';
 import {accountSeries, position, change, gainSeries, money, percent, totals} from './math.js';
-import {accountReturns, salesCSV, annualSales, blendPrices, gainTax, retirement, benchmarkRisk, longTerm, rebalance, reconcileCash, returns, risk, annualReturn, project, compareLots} from './reports.js';
+import {goalScenarios, accountReturns, salesCSV, annualSales, blendPrices, gainTax, retirement, benchmarkRisk, longTerm, rebalance, reconcileCash, returns, risk, annualReturn, project, compareLots} from './reports.js';
 
 const day = 86400000;
 const note = text => el('p', {class:'fine'}, text);
@@ -342,7 +342,12 @@ function plan(t) {
     const [a,b,c,d,g] = inputs.map(i => Number(i.value));
     const projected = project(a,b,c,d*12);
     result.replaceChildren(grid(fact('Projected value',money(projected)),fact('Growth',change(projected-a-b*d*12)),
-      g ? fact('Projected goal coverage', (100*projected/g).toFixed(1)+'%') : null));
+      g ? fact('Projected goal coverage', (100*projected/g).toFixed(1)+'%') : null),
+      el('details',{},el('summary',{},'Compare return scenarios'),
+        note('Changes the annual assumption by up to five percentage points. Required deposits are the total monthly contribution for your goal.'),
+        goalScenarios(a,b,c,d*12,g).map(r=>el('div',{class:'part'},
+          el('b',{},Number(r.assumption.toFixed(3))+'% per year · '+money(r.value)),
+          g ? note('Required monthly deposit · '+money(r.needed)) : null))));
   };
   update();
   return section('Plan a goal', note('Hypothetical monthly compounding with deposits at month end. Excludes taxes, fees and inflation.'),

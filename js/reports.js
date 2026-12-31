@@ -70,6 +70,15 @@ export function project(start, monthly, rate, months) {
   return balance;
 }
 
+export function goalScenarios(start,monthly,rate,months,target) {
+  return [...new Set([Math.max(-99,rate-5),rate,Math.min(100,rate+5)])].map(assumption=>{
+    const value=project(start,monthly,assumption,months);
+    const gap=target-project(start,0,assumption,months);
+    const needed=Math.max(0,gap/project(0,1,assumption,months));
+    return {assumption,value,needed:Math.ceil(needed*100)/100};
+  });
+}
+
 // Whole cents, largest remainders first. Targets are integer basis points.
 // Unallocated weight stays in cash. No trades or account updates are made.
 export function rebalance(positions, cash, deposit) {
