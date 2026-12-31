@@ -252,6 +252,7 @@ async function stockHistory(symbol,chartKey,signal,start,end,extended) {
   const canonical=s=>/^(BRK|BF)-[AB]$/.test(s)?s.replace('-','.'):s;
   const params=new URLSearchParams({symbol:canonical(symbol),country:'United States',interval:'1min',
     start_date:utc(start),end_date:utc(end-MIN),outputsize:(end-start)/MIN,timezone:'UTC',apikey:chartKey});
+  if(extended) params.set('prepost','true');
   const r=await getJSON('https://api.twelvedata.com/time_series?'+params,signal);
   if (r?.status==='error') throw problem(({401:'key',403:'denied',429:'limit'})[r.code]??'unknown');
   const m=r?.meta;
@@ -263,17 +264,17 @@ async function stockHistory(symbol,chartKey,signal,start,end,extended) {
 
 // Only finished bars. An explicit date requires an uninterrupted session.
 // Undated live charts may contain gaps. Never fabricate missing minutes.
-export async function minuteBars(id,{chartKey,signal,date,extended=false}={}) {
+export async function minuteBars(id,{chartKey,signal,date,extended=false,window}={}) {
   const parsed=ticker.exec(id);
   if (!parsed) throw problem('unknown','Invalid symbol.');
   const stock=parsed[1]==='stock', symbol=parsed[2], now=Date.now();
-  const [start,end]=date?bounds(stock,date):[null,Math.floor(now/MIN)*MIN];
-  if (end>now) throw problem('unknown','Choose a completed session.');
+  const [start,end]=window??(date?bounds(stock,date):[null,Math.floor(now/MIN)*MIN]);
+  if (!window&&end>now) throw problem('unknown','Choose a completed session.');
   try {
     let points;
     if (stock) points=await stockHistory(symbol,chartKey,signal,start,end,extended);
     else {
-      const range=date?'&start='+iso(start)+'&end='+iso(end):'';
+      const range=start!=null?'&start='+iso(start)+'&end='+iso(end):'';
       const rows=await getJSON(coinURL+symbol+'-USD/candles?granularity=60'+range,signal);
       if (!Array.isArray(rows)) throw problem('unknown');
       points=rows.filter(Array.isArray).map(([t,l,h,o,c,v])=>bar(+t*1000,c,o,h,l,v));
@@ -284,7 +285,7 @@ export async function minuteBars(id,{chartKey,signal,date,extended=false}={}) {
     if (date && (result.length!==(end-start)/MIN || result.some(([t],i)=>t!==start+i*MIN))) {
       throw problem('unknown','Session incomplete. Choose a different date or a more liquid symbol.');
     }
-    if (!result.length) throw problem('unknown');
+    if (!result.length&&!window) throw problem('unknown');
     return date?result:result.filter(([t],i)=>t!==result[i+1]?.[0]);
   } catch (err) {
     if (err instanceof QuoteError && err.message!==err.kind) throw err;

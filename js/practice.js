@@ -7,6 +7,7 @@ import {actions,fresh} from './practice-engine.js';
 import {accountsOf,accountName,eligible,extendedHours,isExtended,activeIds,liveBar,liveTick,openPractice,rollover,tradable,sessionEnd} from './practice-account.js';
 import {readyDepth} from './practice-depth.js';
 import {connectPractice,minuteBars} from './practice-feed.js';
+import {missedBars,recover,screenLock} from './practice-resume.js';
 import {advance,replayQuote} from './practice-replay.js';
 
 let service;
@@ -38,6 +39,10 @@ function start(){
   const liveBooks=()=>accountsOf(state()).map(a=>a.live.book);
   const monitored=b=>[...activeIds(b),...(b.alerts||[]).map(a=>a.id)];
   const exposed=()=>liveBooks().some(b=>monitored(b).length);
+  const lock=screenLock(navigator.wakeLock);
+  const wake=()=>lock(!document.hidden&&liveBooks().some(b=>Object.keys(b.positions).length>0));
+  const recovering='Checking missed minutes…';
+  let recovery;
   function enableSounds(){
     try{
       sound??=new (window.AudioContext||window.webkitAudioContext)();
@@ -59,6 +64,7 @@ function start(){
   }
   function block(id){
     if(failure) return failure;
+    if(recovery) return recovering;
     if(replay()) return done()?'Session complete':'';
     if(!navigator.onLine||document.hidden) return 'Live trading paused';
     const now=Date.now();
@@ -94,7 +100,7 @@ function start(){
     }));
   }
   function commit(write){
-    if(failure) throw Error(failure);
+    if(failure||recovery) throw Error(failure||recovering);
     const result=write();
     dirty=false;
     committed();
@@ -104,6 +110,7 @@ function start(){
   // before another click can target the old row, even with motion disabled.
   // Defer until the caller has finished closing the ticket or changing books.
   function committed(){
+    wake();
     if(!view||queued) return;
     queued=true;
     queueMicrotask(()=>{if(queued) paint();});
@@ -154,7 +161,7 @@ function start(){
     if(view&&!replay()&&run().id===id) paintSoon();
   }
   function onQuote(q){
-    if(failure||document.hidden||!navigator.onLine) return;
+    if(failure||recovery||document.hidden||!navigator.onLine) return;
     const now=Date.now(),id=q.id,prior=quotes[id];
     if((!prior?.indicative&&q.at<prior?.at)||!fresh(q,now)||!tradable(id,q.at,feedExtended)||!tradable(id,now,feedExtended)) return;
     const desk=view&&!replay()?run():null;
@@ -187,7 +194,7 @@ function start(){
       const events=liveTick(b,q,now,id=>quotes[id]);
       dirty=true;
       if(events.length||triggered.length){
-        persist();
+        persist();wake();
         if(failure) return;
         if(triggered.length){
           if(b.sounds) ping();
@@ -202,7 +209,7 @@ function start(){
     if(refresh) paintSoon();
   }
   function subscribe(){
-    if(failure||document.hidden||!navigator.onLine) return;
+    if(failure||recovery||document.hidden||!navigator.onLine) return;
     const books=liveBooks(),live=view&&!replay();
     const ids=[...new Set([...books.flatMap(monitored),...(live?[run().id,...scanIds]:[]),
       ...(books.some(b=>b.challenge==='Beat SPY'&&(monitored(b).length||live&&b===run().book))?[spy]:[])])].sort();
@@ -218,7 +225,8 @@ function start(){
     else feed=connectPractice({ids,key,extended,onQuote,onDepth,onStatus:(id,text)=>{status[id]=text;paintSoon();}});
   }
   function clock(force=false){
-    if(failure||document.hidden||(!view&&!feed&&!exposed())) return;
+    if(failure||recovery||document.hidden||state().lastActiveTime||(!view&&!feed&&!exposed())) return;
+    wake();
     if(account.conflict()) return halt(Error('Trading account changed in another tab. Reload to continue.'));
     for(const b of liveBooks()){
       if(!monitored(b).length&&!(view&&!replay()&&b===run().book)) continue;
@@ -243,7 +251,7 @@ function start(){
   }
   function restart(){
     pause();controller?.abort();ohlcError='';benchmarkBars=null;prints=[];scanIds=[];
-    if(failure){paint();return;}
+    if(failure||recovery||state().lastActiveTime){paint();return;}
     if(view&&replay()){
       const {date,source}=run().tape;
       if(source==='Marilux') import('./practice-library.js').then(({bundled})=>{
@@ -259,13 +267,58 @@ function start(){
     scan:ids=>{scanIds=ids;subscribe();},series:id=>history[id]||[],status:id=>status[id],
     prints:()=>prints,playing:()=>!!player,watch:fn=>{watcher=fn;},error:()=>failure,historyError:()=>ohlcError};
   function suspend(){
-    if(exposed()) gap='Monitoring paused while hidden or offline. Missed triggers cannot be recovered.';
-    persist();stop();paintSoon();
+    recovery?.abort();recovery=null;
+    stop();lock(false);
+    if(!failure&&state().lastActiveTime==null){
+      // Same atomic profile record as all live accounts. Never write an
+      // unencrypted second copy of positions or timestamps.
+      state().lastActiveTime=Date.now();dirty=true;persist();
+    }
+    if(exposed()) gap='Monitoring paused. Open positions will be checked on return.';
+    paintSoon();
   }
-  function visibility(){if(document.hidden) suspend();else restart();}
+  async function resume(){
+    if(recovery||failure||document.hidden||!navigator.onLine) return;
+    wake();
+    const from=state().lastActiveTime,until=Date.now();
+    if(!from){restart();return;}
+    const task=recovery=new AbortController();
+    const timer=setTimeout(()=>task.abort(),20000);
+    if(exposed()) gap=recovering;
+    paintSoon();
+    try{
+      const {rows,missing}=await missedBars(state(),until,task.signal,store.state.chartKey);
+      if(recovery!==task||document.hidden) return;
+      let count=0;
+      const exposedBefore=exposed();
+      account.edit(d=>{
+        for(const {live:{book}} of accountsOf(d)){
+          const fills=recover(book,rows,from,until);
+          count+=fills.filter(f=>f.price).length;
+        }
+        delete d.lastActiveTime;
+      });
+      dirty=false;
+      const notes=[];
+      if(rows.length) notes.push('1m catch-up · '+count+' estimated fill'+(count===1?'':'s')+'. Boundary minutes can include earlier trades. Stops take priority in ties.');
+      if(task.signal.aborted||missing.length) notes.push('History incomplete'+(missing.length?' for '+missing.map(id=>id.split(':')[1]).join(', '):'')+'. Some exits may have been missed.');
+      if(exposedBefore&&!rows.length&&!notes.length) notes.push('Monitoring resumed. Missed entries and alerts are not replayed.');
+      gap=notes.join(' ');
+      if(count) toast(count+' catch-up fill'+(count===1?'':'s')+' · See Trade → Results');
+    }catch(e){
+      if(recovery===task) halt(e);
+    }finally{
+      clearTimeout(timer);
+      if(recovery===task){
+        recovery=null;
+        wake();restart();
+      }
+    }
+  }
+  function visibility(){if(document.hidden) suspend();else resume();}
   document.addEventListener('visibilitychange',visibility);
-  addEventListener('pagehide',suspend);addEventListener('pageshow',e=>{if(e.persisted) restart();});
-  addEventListener('online',restart);addEventListener('offline',suspend);
+  addEventListener('pagehide',suspend);addEventListener('pageshow',e=>{if(e.persisted) resume();});
+  addEventListener('online',resume);addEventListener('offline',suspend);
   document.addEventListener('pointerdown',()=>{if(liveBooks().some(b=>b.sounds)||run().book.sounds) enableSounds();});
   setInterval(clock,1000);
   function detach(){
@@ -276,7 +329,8 @@ function start(){
     if(view) detach();
     view=workspace(ctx);restart();return view.node;
   }
-  if(exposed()){
+  if(state().lastActiveTime) resume();
+  else if(exposed()){
     gap='Monitoring resumed. Orders could miss prices while the app was closed.';
     clock();
   }

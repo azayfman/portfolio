@@ -6,6 +6,16 @@ import {mobileFixture} from './mobile-fixture.mjs';
 
 function exchange() {
   const listeners=new Set();
+  window.locks=0;
+  Object.defineProperty(navigator,'wakeLock',{configurable:true,value:{
+    async request(kind){
+      if(kind!=='screen') throw Error('Unexpected wake lock');
+      window.locks++;
+      const entry=new EventTarget();
+      entry.release=async()=>{window.locks--;entry.dispatchEvent(new Event('release'));};
+      return entry;
+    }
+  }});
   let sequence=0;
   window.WebSocket=class {
     constructor(url) {
@@ -476,6 +486,44 @@ try {
   await click('Close');await close();
   assert.equal((await book()).fills.length,count+2);
   assert.deepEqual(await ledger(),saved);
+  // Hide with an open OCO, cross both prices while hidden and resume twice.
+  await click('OCO',view);
+  await sheet.getByLabel('Stop-loss ($)').fill('9900');
+  await sheet.getByLabel('Take-profit ($)').fill('10300');
+  await click('Save OCO exits');await close();
+  assert.equal(await page.evaluate(()=>window.locks),1);
+  const hide=hidden=>page.evaluate(hidden=>{
+    Object.defineProperty(document,'hidden',{configurable:true,value:hidden});
+    document.dispatchEvent(new Event('visibilitychange'));
+  },hidden);
+  const lastActive=()=>page.evaluate(()=>JSON.parse(localStorage['pf:practice']).lastActiveTime);
+  const hiddenAt=await page.evaluate(()=>Date.now());
+  await hide(true);await connections(0);
+  assert.equal(await lastActive(),hiddenAt);
+  assert.equal(await page.evaluate(()=>window.locks),0);
+  const checkpoint=Math.floor(hiddenAt/60000)*60;
+  let requests=0;
+  await page.route('**/products/BTC-USD/candles?granularity=60&start=**',route=>{
+    requests++;
+    return route.fulfill({json:[[checkpoint+60,9700,10500,10100,10000,2],
+      [checkpoint,10000,10200,10100,10100,3]]});
+  });
+  await page.clock.setFixedTime(new Date(hiddenAt+120000));
+  await hide(true);
+  assert.equal(await lastActive(),hiddenAt);
+  await hide(false);await connections(1);
+  assert.equal(await lastActive(),undefined);
+  const recovered=await book();
+  assert.equal(recovered.fills.length,count+3);
+  assert.equal(recovered.fills.at(-1).reason,'Stop-loss');
+  assert.equal(recovered.fills.at(-1).catchUp,true);
+  assert.deepEqual(recovered.positions,{});
+  assert.equal(await page.evaluate(()=>window.locks),0);
+  await view.getByText(/1m catch-up/).waitFor();
+  await hide(false);
+  assert.equal(requests,1);
+  assert.deepEqual(await ledger(),saved);
+  assert.equal(requested.has('ticker'),false);
   assert.deepEqual(errors,[]);
   console.log('Practice mobile passed on '+engine);
 } finally {

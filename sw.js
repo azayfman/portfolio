@@ -1,13 +1,13 @@
 // Keeps the app itself on the device so it opens with no connection. Prices are not handled here: see js/store.js.
 // VERSION is a fingerprint of the files below. Run "node tools/stamp.mjs" after changing any of them,
 // or installed copies will stay on the old version.
-const VERSION = '7d8c81e4d4cd';
+const VERSION = '14f4cd75dfc0';
 const FILES = [
   'index.html', 'manifest.webmanifest', 'css/app.css', 'fonts/dm-sans.woff2', 'fonts/manrope.woff2', 'js/pulse.js',
   'js/import.js', 'js/statement.js', 'js/accounts.js', 'js/reports.js', 'js/cash.js', 'js/insights.js', 'js/vault.js', 'js/snapshots.js', 'js/encrypted.js', 'js/lock.js', 'js/background.js', 'js/logos.js', 'js/app.js', 'js/theme.js', 'js/store.js', 'js/providers.js', 'js/sync.js', 'js/math.js',
   'js/chart-tools.js', 'js/chart.js', 'js/bars.js', 'js/history.js', 'js/backfill.js', 'js/outlook.js', 'js/outlook-model.js', 'js/holdout.js', 'js/news.js', 'js/attention.js', 'js/archive.js', 'js/events.js', 'js/journal.js', 'js/outcomes.js', 'js/rumor-replay.js', 'js/motion.js', 'js/updates.js', 'js/market.js', 'js/daily.js', 'js/core.js', 'js/dom.js', 'js/sheet.js', 'js/stock.js', 'js/research.js', 'js/research-panel.js', 'js/trades.js', 'js/lots.js', 'js/corporate.js', 'js/action-form.js', 'js/currency.js', 'js/lot-picker.js',
   'js/strategies.js','js/leaderboard.js','js/factors.js','js/factor-view.js','js/strategy-signal.js','js/strategy-view.js','js/signals.js','js/screen-results.js', 'js/screener.js', 'js/activity.js', 'js/portfolio.js', 'js/watchlist.js', 'js/forecast.js', 'js/stories.js', 'js/settings.js',
-  'js/practice-market.js', 'js/practice-performance.js', 'js/practice-account.js', 'js/practice-chart.js', 'js/practice-depth.js', 'js/practice-engine.js', 'js/practice-feed.js', 'js/practice-replay.js', 'js/practice-library.js', 'js/practice-samples.js', 'js/practice-setup.js', 'js/practice-stats.js', 'js/practice-ticket.js', 'js/practice-view.js', 'js/practice.js',
+  'js/practice-market.js', 'js/practice-performance.js', 'js/practice-account.js', 'js/practice-chart.js', 'js/practice-depth.js', 'js/practice-engine.js', 'js/practice-feed.js', 'js/practice-resume.js', 'js/practice-replay.js', 'js/practice-library.js', 'js/practice-samples.js', 'js/practice-setup.js', 'js/practice-stats.js', 'js/practice-ticket.js', 'js/practice-view.js', 'js/practice.js',
   'css/practice-market.css', 'css/practice.css', 'css/practice-chart.css', 'css/practice-stats.css',
   'icons/icon-192.png', 'icons/icon-512.png', 'icons/apple-touch-icon.png',
 ];
@@ -91,16 +91,17 @@ const DIGESTS = {
   "js/practice-account.js": "2+++jKaXmb3nh0ppysKSpjiBq0YkgEUo5nOZETVqoak=",
   "js/practice-chart.js": "ut79l9bPd/bJ714Ovb37sRznAZ4zadRuw/qfTXDd3LQ=",
   "js/practice-depth.js": "0F04mu66tUCeIWYg+hAqWkwqRyua6dGLg/+apgHZb+Y=",
-  "js/practice-engine.js": "gpylEl30+NwnjaBdy5HtOeuJ/de4JIDmFcDP3cBCv0c=",
-  "js/practice-feed.js": "CC9iPR8fB61zXW0s++5omF7bEP90/6KSmz75Z+o6OoM=",
-  "js/practice-replay.js": "0e3+W1O2RWonC4kcz5B2jO6Ex3/7umglyKci1ucyMl8=",
+  "js/practice-engine.js": "RiQxVlg7/xnml2Ts+vT/l8ienwPduhsUVhasZLyEaQM=",
+  "js/practice-feed.js": "CFW3WtFAqs8bVueKOHWgCyrO24NRGcXIjJBc+ZUxAVs=",
+  "js/practice-resume.js": "btVelQpCY/NTrPaRWvo+pVVG470qhZNjVKImDgdxK/Q=",
+  "js/practice-replay.js": "6vWIauvw145BdPgIQW21qzlctQ8Loyk5cLdt3RcZecc=",
   "js/practice-library.js": "SdX2uvbxknMcY86nUK/2L6S/CtCmIjQZ2Vo9X1k2Bns=",
   "js/practice-samples.js": "DqqVdPiCIozCU6cQkp/PtMX6WXvMuyPNgH+dq4OEKR8=",
   "js/practice-setup.js": "IzlsyayHp2/NDneutyuUvtGfs4vE6jC/l0TolXalUns=",
   "js/practice-stats.js": "Z5EgzF3useEeheM0Y+wSgd1brWTXEaVL7vzzyLerriM=",
   "js/practice-ticket.js": "6ZQ/gC98FgAF0zS+KfFW+dnoJR0IGT6UjPtEU3uau7M=",
-  "js/practice-view.js": "MVBj4wrHQ9+MwbpcUr8uLGU/69H5mPErePYwEIgz2lo=",
-  "js/practice.js": "OaH6/2zeS4EMaXWOYvM8Qynsfhl0LOZ5rhKwQPYP58s=",
+  "js/practice-view.js": "3B3m8c5/stnIEV/mBFX+kD9mU6SO2VfYUoamEQQg+ho=",
+  "js/practice.js": "+uHxIBa78uHYt3/WVcHa3om/s7XiXj5BCZi2bAdJ7Bk=",
   "css/practice-market.css": "9Zg1fon4UKiXXiv8hjRESGDzFKe0a30/eCV27rX3bVQ=",
   "css/practice.css": "qX9/+kCu8fyaiBPHiBnf3kCbuIpIOMvX5WXs3Cgn7Cw=",
   "css/practice-chart.css": "6M6I6DiirrpeZMJ6iJrfabZIH9UU0KGNMNEjXFeCvwI=",

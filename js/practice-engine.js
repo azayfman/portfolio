@@ -261,7 +261,7 @@ function triggered(b,o,q){
 // Replay quotes use a common volume key through the whole candle.
 const volumeKey=q=>q.volumeKey??q.tradeId??q.at;
 function availableQty(b,o,q){
-  if(!q||!(b.participation>0)) return o.qty;
+  if(!q||q.historical||!(b.participation>0)) return o.qty;
   const pool=b.liquidity?.[q.id],used=pool?.key===volumeKey(q)?pool.qty:0;
   const size=Number.isFinite(q.volume)?q.volume:0;
   const spare=Math.max(0,size*b.participation/100-used);
@@ -288,7 +288,7 @@ function execute(b,o,q,now){
     const profit=p?(p.realized??0)+(q.price-p.avg)*p.qty:0;
     check(!(b.maxTradeLoss>0&&round(profit-cost)<=-b.maxTradeLoss),'Trade loss limit would be reached on entry.');
   }
-  if(b.participation>0){
+  if(b.participation>0&&!q.historical){
     if(o.kind==='Stop') o.activated=true;
     if(!qty){
       o.expected=px;o.reference=q.price;
@@ -401,7 +401,7 @@ function guardExit(b,q,p,now){
   const trail=trailing(p),side=d>0?'sell':'cover',qty=Math.abs(p.qty);
   const stop=g.stop&&(q.price-g.stop)*d<=0?'Stop-loss':trail&&(q.price-trail)*d<=0?'Trailing stop':null;
   if(stop) return forceExit(b,q,p,stop,now);
-  if(!g.take) return;
+  if(!g.take||q.deferTake) return;
   const hit=q.historical?(q.price-g.take)*d>=0:q.marketTrade?(q.price-g.take)*d>0:
     !q.depth&&(priceFor(b,side,q.price,q,qty)-g.take)*d>=0;
   if(hit) return fill(b,{id:q.id,side,qty,kind:'Limit',target:g.take},q,now,'Take-profit');
@@ -447,7 +447,7 @@ export function tick(b,q,now=q.at){
   // replacement the original entries are known to be pending.
   const pending=b.orders;
   for(const o of pending){
-    if(q.historical&&(opening(o.side)||o.kind==='Market')) continue;
+    if(q.historical&&(opening(o.side)||o.kind==='Market'||q.deferTake&&o.kind==='Limit')) continue;
     if(o.id!==id||at<=o.placed||(b.orders!==pending&&!b.orders.includes(o))) continue;
     if(q.extended&&(!o.extended||o.kind!=='Limit')) continue;
     if(o.readyAt&&(now<o.readyAt||at<o.readyAt)) continue;

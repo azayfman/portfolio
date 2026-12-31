@@ -14,8 +14,8 @@ export function replayQuote(tape,index){
 }
 
 // Recompute the next crossing after every fill. A limit may add a stop
-// inside the same leg, or a partial liquidation may change the next one.
-function segment(b,q,from,to){
+// inside the same leg, or a partial exit may change the next margin threshold.
+export function segment(b,q,from,to){
   const {id}=q,events=[],direction=Math.sign(to-from);
   let current=from;
   while(current!==to){

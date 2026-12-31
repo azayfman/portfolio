@@ -405,7 +405,7 @@ export function workspace(ctx){
     lastChart=chartState;
     updateLists(b,v);
     if(replay()) text(blurb,'One-minute replay · '+(b.replayPath==='favorable'?'Higher':'Lower')+' equity path when uncertain. '+(b.ambiguousBars||0)+' ambiguous bars. All positions close on the final bar.');
-    else text(blurb,'Monitoring continues across app screens. Hiding or closing the app pauses orders and alerts. Price limit '+(b.maxAge??5)+'s · US '+(extendedHours(b)?'extended limits':'regular hours')+' · Crypto 24/7.');
+    else text(blurb,'Monitoring continues across app screens. On return, available 1m candles estimate missed exits. Entries and alerts need live prices. Price limit '+(b.maxAge??5)+'s · US '+(extendedHours(b)?'extended limits':'regular hours')+' · Crypto 24/7.');
   }
   $('bar').append(bar);
   document.addEventListener('keydown',shortcut);
