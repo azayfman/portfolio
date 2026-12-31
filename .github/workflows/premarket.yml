@@ -1,0 +1,56 @@
+name: Premarket report
+on:
+  # GitHub can queue scheduled runs for hours. The first runner to arrive
+  # waits for 08:56 New York time. Later starts are idempotent fallbacks.
+  schedule:
+    - cron: '27 10,11,12,13 * * 1-5'
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: [.github/workflows/premarket.yml, tools/premarket.mjs, tools/publish_premarket.mjs, js/premarket.js]
+permissions:
+  contents: write
+concurrency:
+  group: premarket
+  cancel-in-progress: false
+jobs:
+  report:
+    if: ${{ !github.event.repository.fork && github.ref == 'refs/heads/main' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 240
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+      - name: Validate the screen
+        run: node --test test/premarket.test.mjs
+      - name: Prepare the morning report
+        run: |
+          mkdir "$RUNNER_TEMP/morning"
+          if git ls-remote --exit-code origin refs/heads/premarket-data; then
+            git fetch --depth=1 origin premarket-data
+            for f in latest history; do
+              git show "FETCH_HEAD:$f.json" > "$RUNNER_TEMP/morning/$f.json"
+            done
+          else
+            code=$?
+            [[ $code == 2 ]] || exit "$code"
+          fi
+          mode=$GITHUB_EVENT_NAME
+          if [[ $mode == push ]]; then mode=check; fi
+          node tools/publish_premarket.mjs "$RUNNER_TEMP/morning" "$mode"
+      - name: Replace the rolling public data snapshot
+        run: |
+          cd "$RUNNER_TEMP/morning"
+          [[ -s latest.json ]] || exit 0
+          cd "$GITHUB_WORKSPACE"
+          if git cat-file -e FETCH_HEAD:latest.json 2>/dev/null && git show FETCH_HEAD:latest.json | cmp -s - "$RUNNER_TEMP/morning/latest.json"; then
+            echo 'No change'
+            exit 0
+          fi
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git switch --orphan morning-output
+          cp "$RUNNER_TEMP/morning/"*.json .
+          echo 'Premarket screen from TradingView US stocks. Cumulative share counts observed at 08:56 ET. Data may be delayed.' > README.md
+          git add README.md history.json latest.json
+          git commit -qm 'Update the 9 AM Eastern stock screen'
+          git push --force origin HEAD:refs/heads/premarket-data
