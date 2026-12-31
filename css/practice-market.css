@@ -1,0 +1,12 @@
+.pm-news { display:grid; gap:10px; margin:6px 0 10px; background:var(--sunk); border-radius:14px; padding:12px }
+.pm-news a { font-size:.86rem; font-weight:600; color:var(--ink); display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:2; overflow:hidden }
+.pm-controls { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1.3fr); gap:8px }
+.pm-controls select { min-width:0; padding-inline:8px; appearance:auto; font-size:.84rem; min-height:44px }
+.pm-columns { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1.32fr) minmax(0,.96fr) minmax(0,.88fr); gap:4px; align-items:center; text-align:left; margin-top:8px }
+.pm-columns span { text-align:right }
+.pm-list { max-height:330px; overflow:auto; margin-bottom:8px }
+.pm-list button { width:100%; margin:0; font-size:clamp(.74rem,3.35vw,.9rem); padding:8px 0; border-top:1px solid var(--line); font-weight:580 }
+.pm-list button:hover { background:var(--sunk) }
+.pm-columns small { display:block; font-size:.68rem; font-weight:450; color:var(--soft) }
+.pm-state { grid-column:1/-1 }
+.pm-muted span { color:var(--soft) }
