@@ -106,7 +106,7 @@
 .pt-curve summary { cursor:pointer; font-size:.79rem; color:var(--soft); font-weight:600; padding:6px 0 }
 .pt-action .pt-link { width:auto; text-align:center; color:var(--down); min-height:38px }
 .pt-action .pt-pair { display:flex }
-.pt-action .pt-pair>button { flex:1 }
+.pt-action .pt-pair>button { flex:1; padding-inline:6px; font-size:.91rem; line-height:1.15; overflow-wrap:anywhere }
 .pt-orders .pt-row>b { margin-right:auto }
 .pt-action .pt-row { flex-wrap:wrap; gap:0 8px; justify-content:space-between }
 .pt-active { text-align:left; font-size:.76rem }
@@ -121,3 +121,10 @@
   .pt-player { padding-bottom:6px }
   .pt-risk { padding:8px 11px; margin-bottom:6px }
 }
+.pt-action .pt-pair>.pt-preset { flex:0 0 56px; padding:0; display:grid; align-content:center; justify-items:center; gap:2px; border-radius:16px; background:var(--sunk); font-size:.72rem; font-weight:650; color:var(--soft) }
+.pt-preset .icon { width:18px; height:18px }
+.pt-action .pt-preset[data-active=true] { background:var(--mint); color:var(--up) }
+.pt-preset[data-active=true] .icon { fill:currentColor }
+.pt-reviewed { display:flex; align-items:center; gap:12px }
+.pt-reviewed .pt-hint { margin:0 auto 0 0 }
+.pt-action .pt-reviewed .pt-link { color:var(--accent); min-height:36px; padding:0; font-size:.78rem }

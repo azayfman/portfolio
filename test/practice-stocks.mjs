@@ -33,6 +33,9 @@ try{
   await sheet.getByText('Account rules',{exact:true}).click();
   await sheet.getByLabel('Extended hours').check();
   await sheet.getByLabel('Whole US shares').check();
+  await sheet.getByText('One-tap trading',{exact:true}).click();
+  await sheet.getByLabel('Enable one-tap trading').check();
+  await sheet.getByLabel('Buy amount ($)').fill('250');
   await sheet.getByText('Ticket & shortcuts',{exact:true}).click();
   await sheet.getByLabel('Compact market ticket').check();
   await fits(sheet);
@@ -57,7 +60,10 @@ try{
   await page.clock.setFixedTime(new Date('2026-12-01T14:30:01Z'));
   await quote(97);
   assert.equal((await book()).fills.at(-1).reason,'Stop-loss');
-  await click('Buy',view);
+  // Extended hours still used the limit ticket. During regular trading a
+  // fresh click buys whole shares directly, with a full ticket alongside.
+  await view.getByRole('button',{name:'Buy $250',exact:true}).waitFor();
+  await click('Buy ticket',view);
   await sheet.getByText('Market order · Shares').waitFor();
   await sheet.getByLabel('Amount',{exact:true}).fill('1');
   await page.evaluate(()=>{
@@ -68,6 +74,19 @@ try{
   assert.equal((await book()).fills.length,2);
   await click('Place buy order');await close();
   assert.equal((await book()).fills.at(-1).reference,102);
+  await view.getByRole('button',{name:'Sell 100%'}).click();
+  assert.deepEqual((await book()).positions,{});
+  assert.equal(await sheet.isVisible(),false);
+  const direct=view.getByRole('button',{name:'Buy $250',exact:true});
+  await direct.evaluate(btn=>{printSpy(105);btn.click();});
+  await page.locator('#note').filter({hasText:'Price moved'}).waitFor();
+  assert.equal((await book()).fills.length,4);
+  await view.locator('.pt-price').filter({hasText:'105'}).waitFor();
+  await direct.evaluate(btn=>{btn.click();btn.click();});
+  const filled=await book();
+  assert.equal(filled.fills.length,5);
+  assert.equal(filled.positions['stock:SPY'].qty,2);
+  assert.equal(await sheet.isVisible(),false);
   await fits(view);
   assert.deepEqual(errors,[]);
   console.log('US Trade session passed on '+engine);

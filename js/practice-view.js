@@ -2,13 +2,13 @@ import {$,el,button,icon,store,toast,link,app} from './core.js';
 import {price,money,percent,tone,change} from './math.js';
 import {openSheet,closeSheet} from './sheet.js';
 import {actions,totals,trailing,flatten,liquidation,riskLock,protect} from './practice-engine.js';
-import {exercise,challenge,isExtended,extendedHours,accountName} from './practice-account.js';
+import {exercise,challenge,isExtended,extendedHours,accountName,oneTapActive,oneTapOrder} from './practice-account.js';
 import {practiceChart} from './practice-chart.js';
 import {marketTools} from './practice-market.js';
 import {stockSession} from './market.js';
 import {practiceStats,equityWidget} from './practice-stats.js';
 import {ticket,protection,row,pair,options,hint,pnl,number,field,errorBox,quoteInfo} from './practice-ticket.js';
-import {choose,replaySetup,setup} from './practice-setup.js';
+import {choose,replaySetup,setup,oneTapSetup} from './practice-setup.js';
 import {states,rules} from './strategies.js';
 import {headlines,ago} from './news.js';
 import {labels,phase} from './events.js';
@@ -126,10 +126,41 @@ export function workspace(ctx){
   history.ontoggle=()=>{if(history.open) curve.update(run().book);};
   accountLine.append(el('div',{},owner,small('Equity',()=>account(ctx)),equity,gain),
     el('div',{},hint('Buying power'),power,hint('Session P&L'),today));
-  const sides=Object.fromEntries(Object.keys(actions).map(s=>[s,button(actions[s],()=>ticket(ctx,s,run().id),s==='buy'||s==='cover'?'primary':'secondary pt-sell')]));
+  const presetKey=p=>p?.enabled?[p.mode,p.amount,p.sell,p.id].join('/') : '';
+  let shown,pressed,lastTap;
+  function sideClick(side,event){
+    const {id,book}=run(),snapshot=event.detail&&pressed?.side===side?pressed.shown:shown;
+    pressed=null;
+    if(!snapshot||snapshot.id!==id) return;
+    const tick=performance.now();
+    // Suppress a second tap on the same action, without delaying the first.
+    if(lastTap?.id===id&&tick-lastTap.at<350&&(lastTap.side===side||lastTap.side==='sell'&&side==='short')) return;
+    if(!snapshot.direct||!['buy','sell'].includes(side)) return ticket(ctx,side,id);
+    try{
+      const reason=block(id);
+      if(reason) throw Error(reason);
+      if(!oneTapActive(book,id)||snapshot.key!==presetKey(book.oneTap)) throw Error('Order settings changed. Check the buttons and tap again.');
+      const q=quote(id),live=!replay(),now=live?Date.now():q.at;
+      const result=ctx.transact(r=>oneTapOrder(r.book,side,id,q,now,live,snapshot));
+      lastTap={side,id,at:tick};
+      ctx.notify([result]);
+    }catch(e){toast(e.message);}
+  }
+  const sides=Object.fromEntries(Object.keys(actions).map(side=>{
+    const btn=button(actions[side],e=>sideClick(side,e),side==='buy'||side==='cover'?'primary':'secondary pt-sell');
+    btn.onpointerdown=()=>{pressed={side,shown};};
+    btn.onpointercancel=()=>{pressed=null;};
+    btn.onkeydown=e=>{if(e.repeat&&(e.key==='Enter'||e.key===' ')) e.preventDefault();};
+    return [side,btn];
+  }));
+  const preset=button([icon('M13 2 4 14h7l-1 8 10-12h-8z'),el('span',{},'One-tap')],()=>oneTapSetup(ctx),'pt-preset',
+    {'aria-label':'One-tap trading','aria-haspopup':'dialog'});
+  const buyTicket=small('Buy ticket',()=>ticket(ctx,'buy',run().id));
+  const sellTicket=small('Sell ticket',()=>ticket(ctx,'sell',run().id));
+  const reviewed=el('div',{class:'pt-reviewed'},hint('Market'),buyTicket,sellTicket);
   const active=div('active');
   const exit=button('Close position',quickExit,'pt-link');
-  const action=el('div',{class:'pt-action'},pair(...Object.values(sides)),row(active,exit));
+  const action=el('div',{class:'pt-action'},pair(...Object.values(sides),preset),reviewed,row(active,exit));
   chart.setActions(action);
   const alarms=small('Alerts',()=>alerts(ctx));
   const headlinesBtn=small('News & rumors',()=>news(ctx)),studies=small('Minute signals',()=>signals(ctx));
@@ -176,7 +207,9 @@ export function workspace(ctx){
       e.target.closest?.('input,textarea,select,[contenteditable]')||document.querySelector('dialog[open]')) return;
     const control={b:sides.buy,s:e.shiftKey?sides.short:sides.sell,c:sides.cover,x:exit}[e.key.toLowerCase()];
     if(!control||control.disabled||control.hidden) return;
-    e.preventDefault();control.click();
+    e.preventDefault();
+    if(control===exit) control.click();
+    else ticket(ctx,Object.keys(sides).find(side=>sides[side]===control),run().id);
   }
   function exitAll(){
     if(!confirm('Cancel all orders and close all positions at market?')) return;
@@ -195,7 +228,7 @@ export function workspace(ctx){
   const error=el('p',{class:'error',role:'alert'});
   const node=el('div',{class:'practice'},error,gap,accountLine,history,risk,el('div',{class:'pt-desk'},market,sidebar));
   let listKey='',orderKey='',fillKey='',marks=[],lastChart=[];
-  function reset(){tools.reset();chart.collapse();lastChart=[];listKey=orderKey=fillKey='';lastPrint=null;prints.replaceChildren();}
+  function reset(){pressed=lastTap=shown=null;tools.reset();chart.collapse();lastChart=[];listKey=orderKey=fillKey='';lastPrint=null;prints.replaceChildren();}
   function focus(id){
     try{edit((d,r)=>{r.id=id;});ctx.restart();scrollTo(0,0);}catch(e){toast(e.message);}
   }
@@ -302,6 +335,16 @@ export function workspace(ctx){
     const noHistory=!replay()&&!store.state.chartKey&&id.startsWith('stock:');
     const note=ctx.done()?'All positions closed. Open Results to review.':ctx.historyError()|| (noHistory?'Chart builds from live trades. Add Twelve Data in Settings for earlier bars.':'');
     text(notice,note);set(notice,'hidden',!note||note===src);
+    const enabled=oneTapActive(b,id),direct=enabled&&!(p?.qty<0)&&(replay()||!isExtended(id,Date.now()));
+    shown={id,quote:q,held:p?.qty??0,key:presetKey(b.oneTap),direct};
+    const config=b.oneTap;
+    const size=direct?(config.mode==='dollars'?'$'+config.amount:config.mode==='power'?config.amount+'%':config.amount):'';
+    text(sides.buy,direct?'Buy '+size:'Buy');
+    text(sides.sell,direct?'Sell '+config.sell+'%':'Sell');
+    set(reviewed,'hidden',!direct);
+    set(sellTicket,'hidden',!p);
+    attr(preset,'data-active',String(direct));
+    attr(preset,'title',direct?'One-tap market orders on':enabled?'One-tap unavailable for this order':'Set up one-tap trading');
     for(const [s,btn] of Object.entries(sides)){
       const excluded=!p?s==='sell'||s==='cover':p.qty>0?s==='short'||s==='cover':s==='buy'||s==='sell';
       set(btn,'hidden',excluded||s==='short'&&!!(b.noShort||b.cashOnly));

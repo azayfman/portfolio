@@ -73,9 +73,11 @@ function start(){
     const f=events.at(-1);
     const background=owner&&(owner!==state()||replay());
     if((owner?.live??run()).book.sounds) ping(!!f.failed||/margin|stop|loss/i.test(f.reason));
-    toast((background?accountName(owner)+' · Live · ':'')+(f.failed?'Order #'+f.num+' canceled · '+f.failed:
+    const message=(background?accountName(owner)+' · Live · ':'')+(f.failed?'Order #'+f.num+' canceled · '+f.failed:
       f.price?(events.length>1?events.length+' fills · ':'')+f.reason+(f.partial?' · partial':'')+' · '+actions[f.side]+' '+f.qty+' '+(owner?f.id.split(':')[1]:label(f.id))+' at '+price(f.price):
-      f.kind+' order #'+f.num+' placed'));
+      f.kind+' order #'+f.num+' placed');
+    if(!background&&!f.failed&&view) toast(message,'',null,3200);
+    else toast(message);
   }
   function edit(change){
     return commit(()=>account.edit((d,r)=>{

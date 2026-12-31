@@ -3,7 +3,7 @@ import {openSheet,closeSheet} from './sheet.js';
 import {store} from './core.js';
 import {money} from './math.js';
 import {newBook,settings,totals} from './practice-engine.js';
-import {exercise,archive,switchAccount,accountName} from './practice-account.js';
+import {exercise,archive,switchAccount,accountName,validateOneTap} from './practice-account.js';
 import {validateTape} from './practice-replay.js';
 import {minuteBars} from './practice-feed.js';
 import {row,pair,field,options,number,hint,errorBox,pnl} from './practice-ticket.js';
@@ -56,7 +56,61 @@ function accounts(ctx){
       button('Switch',()=>change(i),'pt-link',{'aria-label':'Switch to '+accountName(a)}))),
     pair(field('New account',name),field('Capital ($)',initial)),error,button('Create account',()=>change(-1)));
 }
+// Live and replay books keep separate opt-ins. A fixed coin or share count
+// never carries across symbols, even if the account switches markets.
+function oneTapFields(ctx){
+  const {book:b,id}=ctx.run(),p=b.oneTap,other=p?.mode==='units'&&p.id!==id;
+  const enabled=el('input',{type:'checkbox',checked:p?.enabled===true});
+  const modes={dollars:'Dollars',power:'% of buying power',units:ctx.label(id)+(id.startsWith('stock:')?' shares':' coins')};
+  if(other) modes.saved=p.id.split(':')[1]+' only';
+  const mode=options(modes,other?'saved':p?.mode??'dollars');
+  const buy=number(p?.amount??(b.defaultDollars||''),'Enter amount'),sell=number(p?.sell??100);
+  const title=el('span'),detail=hint(''),chips=el('div',{class:'pt-wrap'});
+  const controls=el('div',{class:'pt-stack'},
+    pair(field('Buy by',mode),field(title,buy)),chips,detail,
+    field('Sell (% of position)',sell),
+    el('div',{class:'pt-wrap'},[25,50,75,100].map(n=>button(n+'%',()=>{sell.value=n;},'pt-chip'))),
+    hint('100% sells your entire position. Partial sales round down to the allowed quantity.'));
+  function refresh(){
+    controls.hidden=!enabled.checked;
+    const units=mode.value==='units'||mode.value==='saved';
+    title.textContent=units?'Buy quantity':mode.value==='power'?'Buy amount (%)':'Buy amount ($)';
+    const sizes=units?[]:mode.value==='power'?[25,50,75,100]:b.quickDollars??[];
+    chips.replaceChildren(...sizes.map(n=>button(mode.value==='power'?n+'%':'$'+n,()=>{buy.value=n;},'pt-chip')));
+    chips.hidden=!sizes.length;
+    detail.textContent=units?'One-tap applies only to '+(mode.value==='saved'?modes.saved.split(' ')[0]:ctx.label(id))+'. Other symbols use the order ticket.':
+      mode.value==='power'?'Uses available buying power, including leverage, after the '+(b.buffer??5)+'% Max buffer and estimated costs.':
+      'Applies to every symbol in this account. Order value excludes fees.';
+  }
+  mode.onchange=()=>{
+    buy.value=mode.value===(other?'saved':p?.mode)?p.amount:mode.value==='dollars'?b.defaultDollars||'':'';
+    refresh();
+  };
+  enabled.onchange=refresh;refresh();
+  function read(wholeShares){
+    if(!enabled.checked) return p?{...p,enabled:false}:undefined;
+    const preset={enabled:true,mode:mode.value==='saved'?'units':mode.value,amount:buy.valueAsNumber,sell:sell.valueAsNumber};
+    if(preset.mode==='units') preset.id=mode.value==='saved'?p.id:id;
+    return validateOneTap(preset,wholeShares);
+  }
+  return {read,nodes:[el('label',{class:'pt-check'},enabled,'Enable one-tap trading'),
+    hint('Buy and Sell submit market orders immediately, without confirmation. Short, Cover and extended-hours orders still open a ticket.'),controls]};
+}
+export function oneTapSetup(ctx){
+  const fields=oneTapFields(ctx),error=errorBox();
+  function apply(){
+    try{
+      const preset=fields.read(ctx.run().book.wholeShares);
+      ctx.transact(r=>{r.book.oneTap=preset;});
+      closeSheet();
+    }catch(e){error.textContent=e.message;}
+  }
+  openSheet('One-tap trading',el('div',{class:'pt-form'},
+    hint(accountName(ctx.state())+' · '+(ctx.replay()?'Replay':'Live')),fields.nodes,
+    error,button('Save settings',apply,'primary')));
+}
 export function setup(ctx){
+  const tap=oneTapFields(ctx);
   const {book:b}=ctx.run(),error=errorBox(),initial=number(b.initial),goal=options(Object.keys(exercise),b.challenge),
     values={...newBook(),...extra,...b},info=hint(exercise[b.challenge]),
     controls=Object.fromEntries(Object.keys(fields).map(k=>[k,number(values[k])])),
@@ -85,6 +139,7 @@ export function setup(ctx){
       for(const k of ['defaultDollars','goal','maxDrift']){
         if(!(opts[k]>=0&&opts[k]<=1e10)) throw Error('Check '+fields[k]+'.');
       }
+      const preset=tap.read(opts.wholeShares);
       const sizes=quick.value.trim()?quick.value.trim().split(/[, ]+/).map(Number):[];
       if(sizes.length>5||sizes.some(n=>!(n>=.01&&n<=1e10))) throw Error('Enter up to five positive amounts, separated by commas.');
       ctx.edit((data,r)=>{
@@ -100,6 +155,7 @@ export function setup(ctx){
         if(!opts.extended&&r.book.orders.some(o=>o.extended)) throw Error('Cancel extended-hours orders first.');
         r.book.challenge=goal.value;
         settings(r.book,opts);
+        r.book.oneTap=preset;
         for(const key of Object.keys(extra)) r.book[key]=key==='quickDollars'?[...new Set(sizes)]:opts[key];
       });
       if(opts.sounds){ctx.enableSounds();ctx.ping();}
@@ -117,6 +173,7 @@ export function setup(ctx){
       ctx.replay()&&[field('Ambiguous bars',path),hint('Compare high-first and low-first price paths for each bar. Results flag affected fills.')]),
     group('Account rules',toggle('cashOnly'),toggle('noShort'),toggle('wholeShares'),
       !ctx.replay()&&[toggle('extended'),hint('US stock limits only outside regular hours, from 4 a.m. to four hours after close ET. Requires fresh provider data. Linked exits wait for the regular session. Day trading uses regular hours only.')]),
+    group('One-tap trading',tap.nodes),
     group('Ticket & shortcuts',inputs('buffer','defaultDollars','maxDrift'),field('Quick amounts ($)',quick),
       hint('Use commas for up to five presets. Max leaves a percentage unused. Market orders ask for a second review if the estimated fill moves beyond your threshold since the last displayed estimate. Zero disables each setting.'),
       toggle('compactTicket'),toggle('confirmClose'),toggle('sounds'),toggle('shortcuts'),
@@ -147,6 +204,8 @@ export function replaySetup(ctx){
     try{
       const b=newBook(balance.valueAsNumber);
       settings(b,last);
+      const preset=ctx.state().replay?.book.oneTap;
+      if(preset&&preset.mode!=='units') b.oneTap={...preset};
       for(const [k,defaultValue] of Object.entries(extra)) b[k]=last[k]??defaultValue;
       let tape;
       if(method.selectedIndex!==2){

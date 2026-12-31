@@ -78,13 +78,13 @@ export function createNote(node, stay = 10_000) {
     if (move) move.onfinish = () => { node.hidden = !act; }; else node.hidden = true;
   };
   button.addEventListener('click', () => { const run = act; hide(); run?.(); });
-  return (text, label, action) => {
+  return (text, label, action, duration = stay) => {
     clearTimeout(timer);
     act = action;
     words.textContent = text;
     button.textContent = label;
     node.hidden = false;
     play(node, [{opacity: 0, transform: 'translateY(16px)'}, {opacity: 1, transform: 'none'}], 380);
-    timer = setTimeout(hide, stay);
+    timer = setTimeout(hide, duration);
   };
 }

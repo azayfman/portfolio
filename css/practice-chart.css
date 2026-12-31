@@ -61,7 +61,8 @@
 .practice-chart .pc-stage { position:relative; min-width:0 }
 .practice-chart .pc-actions,.practice-chart .pc-heading { display:none }
 html:has(.pc-expanded) { overflow:hidden }
-html:has(.pc-expanded) #note { z-index:31 }
+/* Keep fill notifications clear of the expanded chart’s order buttons. */
+html:has(.pc-expanded) #note { z-index:31; bottom:auto; top:32dvh; max-width:calc(100vw - 20px) }
 .practice-chart.pc-expanded {
   position:fixed; inset:0; z-index:30; height:100vh; height:100dvh;
   display:flex; flex-direction:column; overflow:auto; overscroll-behavior:contain;

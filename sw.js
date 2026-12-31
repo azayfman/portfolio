@@ -1,7 +1,7 @@
 // Keeps the app itself on the device so it opens with no connection. Prices are not handled here: see js/store.js.
 // VERSION is a fingerprint of the files below. Run "node tools/stamp.mjs" after changing any of them,
 // or installed copies will stay on the old version.
-const VERSION = '340d1f783441';
+const VERSION = '43fbfb7c835d';
 const FILES = [
   'index.html', 'manifest.webmanifest', 'css/app.css', 'fonts/dm-sans.woff2', 'fonts/manrope.woff2', 'js/pulse.js',
   'js/import.js', 'js/statement.js', 'js/accounts.js', 'js/reports.js', 'js/cash.js', 'js/insights.js', 'js/vault.js', 'js/snapshots.js', 'js/encrypted.js', 'js/lock.js', 'js/background.js', 'js/logos.js', 'js/app.js', 'js/theme.js', 'js/store.js', 'js/providers.js', 'js/sync.js', 'js/math.js',
@@ -56,7 +56,7 @@ const DIGESTS = {
   "js/outcomes.js": "Cve3Eq3etMrPbp6MZURjZgNfB6mPUUv0yFcSI2dthmQ=",
   "js/rumor-replay.js": "luxVnfQMBQeqgUYpdfDvp2YyzyCZRshthOT0XoB61Q8=",
   "js/motion.js": "RqRfuzvNCddfoA5oKbXfhW5lB2WyFz3x3kYWbJPITO0=",
-  "js/updates.js": "v9QFn4nZF3MKlIk+3vewFypaNe1EbvEntxVTVknfnSY=",
+  "js/updates.js": "jiaIvht2QX279oFj/t9GK0hAn8Zk50iOhPQdmlB5Tf8=",
   "js/market.js": "mxg9b+R9o4MMtDX4XsvkPmvdI6cZTY42e14WB3YGIr4=",
   "js/daily.js": "kZw+etGicPOBQkf+J45tTrBICqb7zJNTF5QQHMCntBM=",
   "js/core.js": "FmrrI41pBtxkZOOOAe2zHVwoCxNM8QycH97VGPodMyI=",
@@ -95,14 +95,14 @@ const DIGESTS = {
   "js/practice-replay.js": "yuZg4toPvAc6aa6j0dy2tAwiz6N0NxKcJfO7G8wfiOQ=",
   "js/practice-library.js": "SdX2uvbxknMcY86nUK/2L6S/CtCmIjQZ2Vo9X1k2Bns=",
   "js/practice-samples.js": "DqqVdPiCIozCU6cQkp/PtMX6WXvMuyPNgH+dq4OEKR8=",
-  "js/practice-setup.js": "8LGZFhEhOCPoMneKM1zqrBwsD5Wb4EGzrbgbiuOqgrM=",
+  "js/practice-setup.js": "DBbB7pyBwa3qokGvSt4h1HJx3onCyNVWxKJx5jJ2CCo=",
   "js/practice-stats.js": "1jZN6Y8EvdUfPJC48JS4BAhav49eyp8dgnln1ij65G8=",
   "js/practice-ticket.js": "tq5UvRPIr09ijc86AFCFxu13sU0CkRzynINskXZyCdU=",
-  "js/practice-view.js": "PjlL/JRv+bgprxBqDNxsRpLXXWzhKHe3Uhf9en1AHdE=",
-  "js/practice.js": "vnWNmTvoECg+sY3EzI3BQp52MLauI4mBvAF+emZoxzs=",
+  "js/practice-view.js": "OB7ywgzkV/HuXowiAwoPXj6FTHR8OdtRNHMJjkXIL1w=",
+  "js/practice.js": "0umvIyq0HQSd86RlhNN7V7+7sTIcHIMGTovgzgzAHLo=",
   "css/practice-market.css": "9Zg1fon4UKiXXiv8hjRESGDzFKe0a30/eCV27rX3bVQ=",
-  "css/practice.css": "Vr8bnDtcjo6yhN3u0SCBClTLeRX9tiUryolfoPqvxFQ=",
-  "css/practice-chart.css": "sKfhlp9NhKRvVHVuQK6a9szc7RXJa2JUQ0WwKPYTZj0=",
+  "css/practice.css": "aQOd1oOTW9TEpkKjUmlzShjmbRJJGpTRJhcexQPnzmI=",
+  "css/practice-chart.css": "6M6I6DiirrpeZMJ6iJrfabZIH9UU0KGNMNEjXFeCvwI=",
   "css/practice-stats.css": "o5B9FsI6ny0Av7Yj+M37wW0YMLa7f4ZkD9spjMDx3IM=",
   "icons/icon-192.png": "oV2sD0Qq+GPlWhWhb7cLGDgyllYU1Mg5dO9ubqVG+XI=",
   "icons/icon-512.png": "ZDUKNSn/Auaeu53cimypJ/P3jnTLCRESzsZEvoaEgqE=",
