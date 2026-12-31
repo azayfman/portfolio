@@ -17,9 +17,9 @@ const method=()=>el('details',{},el('summary',{},'How to read the rates'),
   el('div',{class:'inside'},fine('Each pattern uses completed daily bars for this symbol only. Starting with the latest known outcome, we count earlier matches in the same direction and skip overlapping outcome windows. Stocks use trading sessions and crypto uses UTC days.'),
     fine('Rise and fall compare closing prices. The remainder is flat. The baseline uses all non-overlapping windows. The combined rating averages active patterns with at least '+minimum+' matches each. Related signals can count the same events.'),
     fine('Historical frequencies are not forecast probabilities. Small samples, comparing thousands of symbols, missing sessions and market changes can produce misleading extremes. No fees or dividends are included.')));
-const explanation=k=>fine(k?rules[k-1][1]:'Equal weight for each qualifying pattern. Compare the average with the usual rise rate below.');
+const explanation=k=>fine(k?rules[k-1][1]:'Equal weight for each qualifying pattern. Select a symbol to compare its average with its usual rise rate.');
 const status=r=>r[0]===null?'Missing history':r[0]===0?'Inactive':(r[0]>0?'Bullish':'Bearish')+' setup';
-const stale=row=>row.s && latest(row.type)-row.s.at>3*DAY;
+const stale=row=>row.s && (row.expired ?? (latest(row.type)-row.s.at>3*DAY));
 const note=(row,k,h)=>{
   if(!row.s) return 'Waiting for daily bars';
   if(stale(row)) return 'Outdated history';
@@ -83,7 +83,7 @@ function detail(row,back,k=0,h=5){
   rule.value=k; horizon.value=h;
   function refresh(){
     const index=+rule.value;
-    result.replaceChildren(explanation(index),breakdown(row,index,+horizon.value,i=>{
+    result.replaceChildren(index?explanation(index):fine('Equal weight for each qualifying pattern.'),breakdown(row,index,+horizon.value,i=>{
       rule.value=i; refresh(); rule.focus(); rule.scrollIntoView({block:'center'});
     }));
   }
@@ -98,7 +98,7 @@ export function strategyButton(item,back){
     source.disabled=true; source.textContent='Loading daily patterns…';
     const rows=withWatchlist(await download());
     source.disabled=false; source.textContent='Strategy ratings';
-    if(source.isConnected) detail(rows.get(item.type+':'+item.symbol)??item,back);
+    if(source.isConnected && store.state.hidden!=='all') detail(rows.get(item.type+':'+item.symbol)??item,back);
   },'secondary wide');
 }
 
@@ -128,14 +128,14 @@ export function strategyBoard(scope='all'){
       return button([
         el('span',{class:'line'},el('b',{},row.symbol),el('span',{class:'fine'},row.type==='crypto'?'Crypto':'Stock / ETF')),
         v?el('span',{class:'line pattern-pair'},el('span',{class:'up'},'Rise '+pct(v.up)),el('span',{class:'down'},'Fall '+pct(v.down))):null,
-        el('span',{class:'fine'},v?(k?status(sample)+' · '+sample[3]+' matches':v.count+' patterns') : note(row,k,h)),
+        el('span',{class:'fine'},v?(k?status(sample)+' · '+sample[3]+' matches':v.count+' patterns · Usual rise '+pct(sample[1]/sample[3])) : note(row,k,h)),
         row.s?el('span',{class:'fine'},dateName(row.s.at)+(row.local?' · Device':'')):null
       ],e=>{
         const source=e.currentTarget;
         detail(row,()=>{show();source.focus();source.scrollIntoView({block:'center'});},k,h);
       },'pattern-row');
     });
-    body.replaceChildren(explanation(k),...items,list.length?el('span'):fine('No matching symbols in this group.'),
+    body.replaceChildren(explanation(k),...items,...(list.length?[]:[fine('No matching symbols in this group.')]),
       ...(list.length>limit?[button('Show more ratings',()=>{limit+=30;render();})]:[]));
   }
   function reset(){limit=30;render();}
@@ -148,7 +148,8 @@ export function strategyBoard(scope='all'){
     caption.replaceChildren(fine('Checking the daily market file…'));
     const data=await download();
     if(!region.isConnected) return;
-    rows=[...withWatchlist(data).values()];
+    const cutoff={stock:latest('stock')-3*DAY,crypto:latest('crypto')-3*DAY};
+    rows=[...withWatchlist(data).values()].map(row=>({...row,expired:row.s?.at<cutoff[row.type]}));
     if(!data.size) warning.replaceChildren(fine('Market file unavailable. Showing saved watchlist history.'),button('Retry market file',load));
     else if(![...data.values()].some(r=>r.type==='crypto')) warning.replaceChildren(fine('Crypto feed unavailable. Only watched coins with saved history can be rated.'));
     else warning.replaceChildren();

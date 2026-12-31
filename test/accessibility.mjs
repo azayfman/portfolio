@@ -17,6 +17,9 @@ try {
   await audit('portfolio')
   await view.locator('.position').click()
   await audit('stock')
+  await click('Strategy ratings')
+  await sheet.locator('.pattern-card').waitFor()
+  await audit('symbol strategies')
   await click('Close')
   await click('Performance, cash & goals',view)
   await sheet.evaluate(n=>n.querySelectorAll('details').forEach(d=>d.open=true))
@@ -26,6 +29,12 @@ try {
     await page.locator('[data-tab='+name+']').click()
     if(name==='settings') await view.evaluate(n=>n.querySelectorAll('details').forEach(d=>d.open=true))
     await audit(name)
+    if(name==='watchlist'){
+      await click('Strategy ratings',view)
+      await sheet.locator('.pattern-row').first().waitFor()
+      await audit('strategy board')
+      await click('Close')
+    }
   }
   assert.deepEqual(errors,[]);
   await page.close();
