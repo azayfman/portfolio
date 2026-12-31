@@ -361,3 +361,6 @@ try {
   assert.deepEqual(errors,[]);
   console.log(engine+' mobile checks passed');
 } finally { await browser.close(); }
+
+// Exercise the separate simulator in the same engines as portfolio editing.
+await import('./practice-mobile.mjs');

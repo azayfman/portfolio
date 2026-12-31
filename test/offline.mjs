@@ -597,6 +597,14 @@ await see('$28,500.00');
 await see(/^Offline\. (Prices|Stocks) from/);
 await page.locator('#view .plot svg').waitFor();
 await shot('6-reopened-offline');
+// This is the first time the simulator module is requested by this page.
+// Neither a server nor a previously loaded practice session is available.
+await page.locator('#tabs [data-tab=trade]').click();
+await page.locator('#view').getByRole('button',{name:'Replay',exact:true}).click();
+await page.locator('#sheet').getByRole('button',{name:'Start replay'}).click();
+await page.locator('#view').getByRole('button',{name:'+5m',exact:true}).click();
+await page.locator('canvas[aria-valuemax="35"]').waitFor();
+assert.equal(await page.evaluate(()=>JSON.parse(localStorage['pf:practice']).replay.index),34);
 await page.getByRole('button', {name: 'Outlook', exact: true}).click();
 await page.getByRole('button', {name: /^VOO: \d+% chance of a rise/}).waitFor();
 await page.getByRole('button', {name: 'News', exact: true}).click();
