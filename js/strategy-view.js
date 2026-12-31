@@ -1,3 +1,5 @@
+import {models} from './factors.js';
+import {factorGuide,factorResult,factorDetail,missing,catalysts} from './factor-view.js';
 import {classify,threshold,advantage} from './strategy-signal.js';
 import {el,button,dateName,store} from './core.js';
 import {getJSON} from './providers.js';
@@ -22,7 +24,7 @@ function reason(signal,k){
 }
 const options=(label,list,value)=>el('select',{'aria-label':label},list.map(([id,name])=>
   el('option',{value:id,selected:id===value},name)));
-const chooser=()=>options('Strategy',[[0,'All strategies · average'],...rules.map(([title],i)=>[i+1,title])],0);
+const chooser=()=>options('Strategy',[[0,'All patterns · average'],[-1,models[0].title],[-2,models[1].title],...rules.map(([title],i)=>[i+1,title])],0);
 const periods=()=>options('Outcome period',[[1,'Next session'],[5,'Next 5 sessions']],5);
 const method=()=>el('details',{},el('summary',{},'How to read the rates'),
   el('div',{class:'inside'},fine('Each pattern uses completed daily bars for this symbol only. Starting with the latest known outcome, we count earlier matches in the same direction and skip overlapping outcome windows. Stocks use trading sessions and crypto uses UTC days.'),
@@ -64,6 +66,13 @@ function withWatchlist(data){
     const local=points?.length && (!old || points.at(-1)[0]>old.at) ? study(points,type==='crypto'):null;
     const s=local || old;
     rows.set(id,{symbol,type,s,mine:true,local:!!local});
+  }
+  const events=catalysts(data);
+  const cutoff={stock:latest('stock')-3*DAY,crypto:latest('crypto')-3*DAY};
+  for(const [id,row] of rows){
+    const source=data.get(id)?.s;
+    rows.set(id,{...row,factor:source?.factor,factorAt:source?.at,factorExpired:source?.at<cutoff[row.type],
+      story:row.type==='stock'?events.get(row.symbol):null});
   }
   return rows;
 }
@@ -111,6 +120,7 @@ const lessons=[
 ];
 function guide(rule,horizon,back){
   const k=+rule.value, h=+horizon.value;
+  if(k<0) return factorGuide(-k-1,back);
   const direction=k?'the selected setup':'the majority of qualifying setups';
   const line=(label,text)=>el('div',{class:'stack'},el('span',{},badge({label})),el('p',{},text));
   openSheet('Strategy guide',el('div',{class:'stack patterns'},
@@ -134,6 +144,8 @@ function detail(row,back,k=0,h=5){
   rule.value=k; horizon.value=h;
   function refresh(){
     const index=+rule.value;
+    horizon.hidden=index<0;
+    if(index<0) return result.replaceChildren(factorDetail(row,-index-1));
     result.replaceChildren(index?explanation(index):fine('Equal weight for each qualifying pattern.'),breakdown(row,index,+horizon.value,i=>{
       rule.value=i; refresh(); rule.focus(); rule.scrollIntoView({block:'center'});
     }));
@@ -172,37 +184,45 @@ export function strategyBoard(scope='all'){
   }
   function render(){
     const k=+rule.value,h=+horizon.value,q=search.value.trim().toUpperCase().replace(/^\$/,'');
-    const group=universe.value, key=sort.value;
+    const group=universe.value, key=sort.value, factor=k<0, kind=-k-1;
+    horizon.hidden=factor;
+    methodNote.hidden=factor;
+    sort.options[0].textContent=factor?'Score ↓':'Rise rate ↓';
+    sort.options[1].textContent=factor?'Score ↑':'Fall rate ↓';
     const list=rows.filter(r=>(group==='all'||r.type===group||group==='mine'&&r.mine)&&r.symbol.includes(q))
       .map(row=>{
+        if(factor){
+          const signal=factorResult(row,kind);
+          return {row,signal,v:signal?{up:signal.total,down:-signal.total}:null};
+        }
         const v=row.s&&!stale(row)?rating(row.s[h],k):null;
         return {row,v,signal:v?classify(row.s[h],k,v):null};
       }).filter(({signal})=>action.value==='all'||action.value===(signal?.label??'none'));
-    list.sort((a,b)=>(key==='name'?0:(b.v?.[key]??-1)-(a.v?.[key]??-1))||a.row.symbol.localeCompare(b.row.symbol));
+    list.sort((a,b)=>(key==='name'?0:(b.v?.[key]??-Infinity)-(a.v?.[key]??-Infinity))||a.row.symbol.localeCompare(b.row.symbol));
     const count=list.filter(x=>x.v).length;
-    caption.replaceChildren(fine(count.toLocaleString()+' rated of '+list.length.toLocaleString()+' assets · Past outcomes only'));
+    caption.replaceChildren(fine(count.toLocaleString()+' rated of '+list.length.toLocaleString()+' assets · '+(factor?'Points out of 100':'Past outcomes only')));
     const items=list.slice(0,limit).map(({row,v,signal})=>{
       const sample=row.s?.[h][k];
       return button([
         el('span',{class:'line'},el('b',{},row.symbol),badge(signal)??el('span',{class:'fine'},'Unrated')),
-        v?el('span',{class:'line pattern-pair'},el('span',{class:'up'},'Rise '+pct(v.up)),el('span',{class:'down'},'Fall '+pct(v.down))):null,
-        el('span',{class:'fine'},v?(k?status(sample)+' · '+sample[3]+' matches':v.count+' patterns · Usual rise '+pct(sample[1]/sample[3])) : note(row,k,h)),
-        el('span',{class:'fine'},(row.type==='crypto'?'Crypto':'Stock / ETF')+(row.s?' · '+dateName(row.s.at)+(row.local?' · Device':''):''))
+        factor?(signal?el('strong',{},Number(signal.total.toFixed(1))+' / 100'):null):v?el('span',{class:'line pattern-pair'},el('span',{class:'up'},'Rise '+pct(v.up)),el('span',{class:'down'},'Fall '+pct(v.down))):null,
+        el('span',{class:'fine'},factor?(signal?models[kind].period:missing(row,kind)):v?(k?status(sample)+' · '+sample[3]+' matches':v.count+' patterns · Usual rise '+pct(sample[1]/sample[3])) : note(row,k,h)),
+        el('span',{class:'fine'},(row.type==='crypto'?'Crypto':'Stock / ETF')+(factor?(row.factorAt?' · '+dateName(row.factorAt):''):row.s?' · '+dateName(row.s.at)+(row.local?' · Device':''):''))
       ],e=>{
         const source=e.currentTarget;
         detail(row,()=>{show();source.focus();source.scrollIntoView({block:'center'});},k,h);
       },'pattern-row',{'data-signal':signal?.label});
     });
-    body.replaceChildren(explanation(k),...items,...(list.length?[]:[fine('No matching symbols in this group.')]),
+    body.replaceChildren(factor?fine(models[kind].period+' · Open a symbol for the six factors behind its score.'):explanation(k),...items,...(list.length?[]:[fine('No matching symbols in this group.')]),
       ...(list.length>limit?[button('Show more ratings',()=>{limit+=30;render();})]:[]));
   }
   function reset(){limit=30;render();}
   search.oninput=reset;
   for(const input of [rule,horizon,universe,sort,action]) input.onchange=reset;
-  const warning=el('div');
+  const warning=el('div'), methodNote=method();
   const learn=button('Explain this strategy',()=>guide(rule,horizon,show),'quiet');
   learn.disabled=true;
-  region.append(rule,learn,controls,search,el('div',{class:'pattern-controls'},action,sort),caption,warning,method(),body);
+  region.append(rule,learn,controls,search,el('div',{class:'pattern-controls'},action,sort),caption,warning,methodNote,body);
   show();
   async function load(){
     caption.replaceChildren(fine('Checking the daily market file…'));
