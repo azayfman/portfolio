@@ -329,3 +329,10 @@ test('insider transactions require matched tickers, signed P or S trades, dated 
   assert.deepEqual(await insiderTrades('ABC','test'),[sale,row]);
   await assert.rejects(insiderTrades('DEF','test'));
 });
+
+test('rating history sorts unique periods and excludes invalid analysts',async t=>{
+  const row={symbol:'ABC',period:'2025-01-01',strongSell:0,sell:1,hold:2,buy:3,strongBuy:4};
+  const data=[row,{...row,period:'2025-03-01'},{...row,buy:-1,period:'2025-04-01'},row];
+  t.mock.method(globalThis,'fetch',async()=>Response.json(data));
+  assert.deepEqual((await analystData('ABC','key','ratingHistory')).map(r=>r.period),['2025-03-01','2025-01-01']);
+});

@@ -202,16 +202,21 @@ export async function alternateQuote(symbol, chartKey, signal) {
 // Independent calls because recommendation and target entitlements may differ.
 export async function analystData(symbol,key,kind) {
   if (!key) throw new QuoteError('key');
-  const path=kind==='ratings'?'recommendation':'price-target';
+  const path=['ratings','ratingHistory'].includes(kind)?'recommendation':'price-target';
   const query=new URLSearchParams({symbol,token:key});
   const result=await getJSON('https://finnhub.io/api/v1/stock/'+path+'?'+query);
   const dated=s=>typeof s==='string' && /^\d{4}-\d{2}-\d{2}$/.test(s) &&
     Date.parse(s)<=Date.now() && new Date(s).toISOString().slice(0,10)===s;
-  if (kind==='ratings' && Array.isArray(result)) {
+  if (['ratings','ratingHistory'].includes(kind) && Array.isArray(result)) {
     const counts=['strongBuy','buy','hold','sell','strongSell'];
     const valid=result.filter(r=>r?.symbol===symbol && dated(r.period) &&
       counts.every(k=>Number.isSafeInteger(r[k]) && r[k]>=0) && counts.some(k=>r[k]>0));
-    if (valid.length) return valid.sort((a,b)=>b.period.localeCompare(a.period))[0];
+    if (valid.length) {
+      valid.sort((a,b)=>b.period.localeCompare(a.period));
+      if (kind==='ratings') return valid[0];
+      const seen=new Set();
+      return valid.filter(r=>!seen.has(r.period) && seen.add(r.period)).slice(0,6);
+    }
   }
   if (kind==='targets' && result?.symbol===symbol && dated(String(result.lastUpdated).slice(0,10))) {
     const {targetLow:lo,targetMedian:mid,targetMean:mean,targetHigh:hi}=result;
