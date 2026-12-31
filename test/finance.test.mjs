@@ -492,3 +492,16 @@ test('cash in lieu depends on broker pooling and preserves mixed-offer lot detai
   assert.deepEqual(fractionalSettlement(units,20,false),{whole:0,fraction:1.5,payment:30});
   assert.equal(fractionalSettlement(units,-1,true),null);
 });
+
+test('wash review sees retained purchases and next-year reinvestments through day 30 only',()=>{
+  const sold=Date.UTC(2025,11,20), D=86400000;
+  const check=(n,delay,type='stock')=>annualSales([{type,symbol:'ABC',trades:[
+    {d:sold-30*D,k:'buy',p:100,n},{d:sold,k:'sell',n:1,p:80},
+    {d:sold+delay*D,k:'buy',n:.2,p:75,drip:true}]}],{},2025).rows[0];
+  assert.equal(check(2,30).prior,true);
+  assert.equal(check(1,30).prior,false);
+  assert.equal(check(1,30).repurchased,sold+30*D);
+  assert.equal(check(1,31).repurchased,undefined);
+  assert.equal(check(1,0).repurchased,sold);
+  assert.equal(check(1,1,'crypto').reviewUntil,undefined);
+});

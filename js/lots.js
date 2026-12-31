@@ -76,6 +76,7 @@ export function compareLots(trades, splits = [], method = false) {
       lots.push({trade,date:trade.d,quantity,price:net/quantity});
       continue;
     }
+    const firstSale=sales.length;
     let remaining = quantity, gain = 0;
     function consume(lot, amount) {
       const sold = Math.min(lot.quantity, amount);
@@ -100,6 +101,14 @@ export function compareLots(trades, splits = [], method = false) {
       }
     }
     if (Math.abs(remaining) > quantity*1e-10) return null;
+    if (method==='recorded' && sales.slice(firstSale).some(s=>s.profit<0)) {
+      // Only lots remaining after this fill can be earlier replacements.
+      const recent=lots.some(l=>l.date>=trade.d-30*86400000);
+      for (let i=firstSale;i<sales.length;i++) if (sales[i].profit<0) {
+        sales[i].recentHolding=recent;
+        sales[i].saleTrade=trade;
+      }
+    }
     realized += gain;
     bySale.set(trade,gain);
   }

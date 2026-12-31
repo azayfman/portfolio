@@ -182,6 +182,8 @@ function taxEstimate(items) {
   function update() {
     const {rows,missing,short,long}=annualSales(items,store.facts,+year.value);
     if (missing.length) return out.replaceChildren(note('Review dates, costs and lots for '+missing.join(', ')+'. No partial estimate shown.'));
+    const flagged=rows.filter(r=>r.prior || r.repurchased);
+    const pending=rows.filter(r=>r.reviewUntil>today());
     const tax=gainTax(short,long,shortRate.lastChild.valueAsNumber,longRate.lastChild.valueAsNumber);
     const reportYear=year.value;
     const lots=el('details',{},el('summary',{},'Review sold lots ('+rows.length+')'),
@@ -200,20 +202,24 @@ function taxEstimate(items) {
         lots.append(el('div',{class:'stack part'},
           el('b',{},r.symbol+' · '+Number(r.saleUnits.toPrecision(12))+' units · '+(r.long?'Long term':'Short term')),
           note('Bought '+dateName(r.bought)+' · Sold '+dateName(r.sold)),
+          r.prior ? note('Review for wash sale · Recent purchase still held after sale.') : null,
+          r.repurchased ? note('Review for wash sale · Bought again '+dateName(r.repurchased)+'.') : null,
+          r.reviewUntil>today() ? note('Watch for replacement purchases through '+dateName(r.reviewUntil)+'.') : null,
           grid(fact('Net proceeds',money(r.proceeds)),fact('Basis',money(r.basis)),fact('Gain',change(r.profit)))));
       }
       at+=20;
       if (at<rows.length) lots.append(more);
     }
     append();
-    out.replaceChildren(grid(fact('Short-term gain',change(short)),fact('Long-term gain',change(long))),
+    out.replaceChildren(flagged.length || pending.length ? note('Wash-sale review · '+flagged.length+' loss lots with nearby purchases · '+pending.length+' still within 30 days. See sold lots below.') : null,
+      grid(fact('Short-term gain',change(short)),fact('Long-term gain',change(long))),
       tax ? grid(fact('Estimated tax',money(tax.estimate)),fact('After-tax gain',change(short+long-tax.estimate))) : note('Enter both rates from 0 to 100.'),lots);
   }
   update();
   return el('details',{},el('summary',{},'Capital gains tax estimate'),el('div',{class:'stack inside',oninput:update},
     note('US planning estimate for all recorded sales in this portfolio, including crypto. Uses selected lots and FIFO otherwise. This can differ from average-cost gains.'),
     el('label',{},'Sale year',year),shortRate,longRate,out,
-    note('Offsets short and long losses within the year. Excludes wash sales, tax brackets, carryovers, dividend taxes, surtaxes and loss deductions. Check your broker tax forms before filing.')));
+    note('Offsets short and long losses within the year. Flags possible wash sales for this stock in this portfolio only. Check other accounts and substantially identical securities. Excludes automatic basis adjustments, tax brackets, carryovers, dividend taxes, surtaxes and loss deductions. Check your broker tax forms before filing.')));
 }
 
 function allocation(items, cash) {

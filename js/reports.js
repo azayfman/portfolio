@@ -204,10 +204,26 @@ export function annualSales(items,facts,year) {
     const adjusted=actionFacts(item,facts[item.id]);
     const result=adjusted?.conflicting ? null : recordedLots(trades,adjusted?.splits,'recorded');
     if (!result) {missing.push(item.symbol);continue;}
+    // Include January purchases when reviewing December losses. A later
+    // purchase on the sale date counts even with no overnight position.
+    const nextBuy=new Map();
+    let following;
+    for (let i=item.trades.length-1;i>=0;i--) {
+      const t=item.trades[i];
+      if (t.k==='buy') following=t.d;
+      if (t.k==='sell') nextBuy.set(t,following);
+    }
     for (const sale of result.sales) {
       if (yearOf(sale.sold)!==year) continue;
       if (sale.long) long+=sale.profit; else short+=sale.profit;
-      rows.push({...sale,symbol:symbolOn(item,sale.sold),type:item.type});
+      const {saleTrade,recentHolding,...detail}=sale;
+      const purchase=nextBuy.get(saleTrade);
+      if (item.type==='stock' && sale.profit<0) {
+        detail.reviewUntil=sale.sold+30*DAY;
+        detail.prior=!!recentHolding;
+        if (purchase<=detail.reviewUntil) detail.repurchased=purchase;
+      }
+      rows.push({...detail,symbol:symbolOn(item,sale.sold),type:item.type});
     }
   }
   if (missing.length) return {missing};
