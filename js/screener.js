@@ -23,6 +23,7 @@ let scan, loading = false, failed = false, cache, checkedCache = false, nextChec
 export async function refreshScan(force = false) {
   if (loading || (checkedCache && (!online() || (!force && Date.now() < nextCheck)))) return;
   loading = true;
+  let cached;
   soon();
   try {
     if (!checkedCache) {
@@ -31,18 +32,22 @@ export async function refreshScan(force = false) {
         cache = await caches.open('pf-screener-v1');
         const saved = await cache.match(url);
         if (saved) {
-          const previous = readScan(await saved.json());
-          if (previous.at <= lastClosed()) { scan = previous; soon(); }
+          const text=await saved.text();
+          const previous = readScan(JSON.parse(text));
+          if (previous.at <= lastClosed()) { scan = previous; cached=text; soon(); }
         }
       } catch {} // private browsing or an unreadable cache
     }
     if (!online()) return;
     const raw = await getJSON(url), fresh = readScan(raw);
     if (fresh.at > lastClosed() || (scan && (fresh.at < scan.at || fresh.stocks.length < scan.stocks.length * .8))) throw new Error('Unexpected close');
-    scan = fresh;
     failed = false;
     nextCheck = Date.now() + 3_600_000;
-    try { await cache?.put(url, new Response(JSON.stringify(raw))); } catch {}
+    // Keep the validated scan and indexes when a warm fetch is unchanged.
+    const text=cache && JSON.stringify(raw);
+    if (cached && cached===text) return;
+    scan=fresh;
+    try { await cache?.put(url, new Response(text)); } catch {}
   } catch {
     failed = true;
     nextCheck = Date.now() + 60_000;
@@ -487,7 +492,8 @@ export function screenerView() {
     const stories = r => selectedStories?.get(r.symbol) ?? selectedThreads?.get(r.symbol)?.thread.reports ?? inMode(byStock.get(r.symbol));
     if (options.sort === 'attention') list.sort((a,b)=>readingOrder(leading(a.symbol),leading(b.symbol)));
     if (options.sort === 'newest' || options.sort === 'sources') {
-      list.sort((a, b) => (options.sort === 'sources' && sourceCount(stories(b)) - sourceCount(stories(a))) || stories(b)[0].at - stories(a)[0].at);
+      const sources=options.sort==='sources' ? new Map(list.map(r=>[r,sourceCount(stories(r))])) : null;
+      list.sort((a,b)=>(sources && sources.get(b)-sources.get(a)) || stories(b)[0].at-stories(a)[0].at);
     }
   }
   const active = additional.some(field => field.value) || options.query || options.signal || group.value || order.value !== 'score';

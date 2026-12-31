@@ -6,11 +6,16 @@ import {leadGroups} from './attention.js';
 import {headlines,lateBulletin} from './news.js';
 const fine=t=>el('p',{class:'fine'},t);
 const points=v=>Number(v.toFixed(1));
+const companies=new WeakMap();
 export function catalysts(data){
   const result=new Map();
   if(!store.news?.made || lateBulletin(store.news.made)) return result;
-  const stocks=[...data.values()].filter(r=>r.type==='stock').map(r=>({symbol:r.symbol,name:typeof r.s.name==='string'?r.s.name:''}));
-  const index=companyIndex(stocks);
+  let index=companies.get(data);
+  if(!index){
+    const stocks=[...data.values()].filter(r=>r.type==='stock').map(r=>({symbol:r.symbol,name:typeof r.s.name==='string'?r.s.name:''}));
+    index=companyIndex(stocks);
+    companies.set(data,index);
+  }
   const news=headlines(store,'all',null,{sources:true,free:store.state.free});
   for(const [symbol,group] of coverage(index,news)){
     const latest=group.all.find(n=>n.k==='news' && phase(n.t)!=='news' && index({t:n.t}).has(symbol));

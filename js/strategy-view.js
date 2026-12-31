@@ -63,20 +63,32 @@ async function download(){
   })();
   try{return await inflight;}finally{inflight=null;}
 }
-function withWatchlist(data){
-  const rows=new Map(data);
+// History arrays are replaced on update. Reusing a study still requires
+// the same completed session because its trailing time window moves.
+const localStudies=new WeakMap();
+function deviceStudy(points,type,end){
+  const prior=localStudies.get(points);
+  if(prior?.end===end && prior.type===type) return prior.study;
+  const bars=points.filter(p=>p[0]<=end && p[0]>=end-400*DAY);
+  const result=study(bars,type==='crypto');
+  localStudies.set(points,{end,type,study:result});
+  return result;
+}
+function withWatchlist(data,only=null){
+  const rows=only ? new Map(data.has(only)?[[only,data.get(only)]]:[]) : new Map(data);
+  const latestDay={stock:latest('stock'),crypto:latest('crypto')};
   for(const item of store.state.items){
-    const {id,symbol,type}=item, old=rows.get(id)?.s, end=latest(type);
-    const points=store.history[id]?.points?.filter(p=>p[0]<=end && p[0]>=end-400*DAY);
-    const local=points?.length && (!old || points.at(-1)[0]>old.at) ? study(points,type==='crypto'):null;
-    const s=local || old;
-    rows.set(id,{symbol,type,s,mine:true,local:!!local});
+    if(only && item.id!==only) continue;
+    const {id,symbol,type}=item, old=rows.get(id)?.s, end=latestDay[type];
+    const points=store.history[id]?.points;
+    const local=points?.length && (!old || (points.at(-1)[0]>old.at && old.at<end)) ? deviceStudy(points,type,end):null;
+    const s=local && (!old || local.at>old.at) ? local : old;
+    rows.set(id,{symbol,type,s,mine:true,local:s!==old});
   }
-  const events=data.leaderboard?catalysts(data):new Map();
-  const cutoff={stock:latest('stock')-3*DAY,crypto:latest('crypto')-3*DAY};
+  const events=data.leaderboard && (!only || only.startsWith('stock:')) ? catalysts(data) : new Map();
   for(const [id,row] of rows){
     const source=data.get(id)?.s;
-    rows.set(id,{...row,factor:data.leaderboard?source?.factor:null,factorAt:source?.at,factorExpired:source?.at<cutoff[row.type],
+    rows.set(id,{...row,factor:data.leaderboard?source?.factor:null,factorAt:source?.at,factorExpired:source?.at<latestDay[row.type]-3*DAY,
       story:row.type==='stock'?events.get(row.symbol):null});
   }
   return rows;
@@ -167,7 +179,7 @@ export function strategyButton(item,back){
     if(store.state.hidden==='all') return openSheet('Strategy ratings',[button('Back',back,'quiet'),fine('Show percentages to view strategy ratings.')]);
     const source=e.currentTarget;
     source.disabled=true; source.textContent='Loading daily patterns…';
-    const rows=withWatchlist(await download());
+    const rows=withWatchlist(await download(),item.type+':'+item.symbol);
     source.disabled=false; source.textContent='Strategy ratings';
     if(source.isConnected && store.state.hidden!=='all') detail(rows.get(item.type+':'+item.symbol)??item,back);
   },'secondary wide');
@@ -183,7 +195,7 @@ export function strategyBoard(scope='all'){
   const search=el('input',{type:'search',placeholder:'Search symbols','aria-label':'Search symbols',autocomplete:'off'});
   const caption=el('div',{role:'status'});
   const controls=el('div',{class:'pattern-controls'},horizon,universe);
-  let rows=[], limit=30;
+  let rows=[], ranked;
   function show(){
     openSheet('Strategy ratings',region);
   }
@@ -194,19 +206,30 @@ export function strategyBoard(scope='all'){
     methodNote.hidden=factor;
     sort.options[0].textContent=factor?'Score ↓':'Rise rate ↓';
     sort.options[1].textContent=factor?'Score ↑':'Fall rate ↓';
-    const list=rows.filter(r=>(group==='all'||r.type===group||group==='mine'&&r.mine)&&r.symbol.includes(q))
-      .map(row=>{
+    // Ratings are fixed for this snapshot and period. Text search,
+    // signal filters and paging must not rerun the full market study.
+    const matchesGroup=r=>group==='all'||r.type===group||group==='mine'&&r.mine;
+    if(!ranked || ranked.k!==k || ranked.h!==h || (ranked.group!=='all' && ranked.group!==group)){
+      const entries=rows.filter(matchesGroup).map(row=>{
         if(factor){
           const signal=factorResult(row,kind);
           return {row,signal,v:signal?{up:signal.total,down:-signal.total}:null};
         }
         const v=row.s&&!stale(row)?rating(row.s[h],k):null;
         return {row,v,signal:v?classify(row.s[h],k,v):null};
-      }).filter(({signal})=>action.value==='all'||action.value===(signal?.label??'none'));
-    list.sort((a,b)=>(key==='name'?0:(b.v?.[key]??-Infinity)-(a.v?.[key]??-Infinity))||a.row.symbol.localeCompare(b.row.symbol));
+      });
+      ranked={k,h,group,entries};
+    }
+    if(ranked.key!==key){
+      ranked.order=[...ranked.entries].sort((a,b)=>(key==='name'?0:(b.v?.[key]??-Infinity)-(a.v?.[key]??-Infinity))||a.row.symbol.localeCompare(b.row.symbol));
+      ranked.key=key;
+    }
+    const wanted=action.value;
+    const list=ranked.order.filter(({row,signal})=>matchesGroup(row)&&row.symbol.includes(q)&&
+      (wanted==='all'||wanted===(signal?.label??'none')));
     const count=list.filter(x=>x.v).length;
     caption.replaceChildren(fine(count.toLocaleString()+' rated of '+list.length.toLocaleString()+' assets · '+(factor?'Points out of 100':'Past outcomes only')));
-    const items=list.slice(0,limit).map(({row,v,signal})=>{
+    function item({row,v,signal}){
       const sample=row.s?.[h][k];
       return button([
         el('span',{class:'line'},el('b',{},row.symbol),badge(signal)??el('span',{class:'fine'},'Unrated')),
@@ -217,13 +240,21 @@ export function strategyBoard(scope='all'){
         const source=e.currentTarget;
         detail(row,()=>{show();source.focus();source.scrollIntoView({block:'center'});},k,h);
       },'pattern-row',{'data-signal':signal?.label});
-    });
-    body.replaceChildren(factor?fine(models[kind].period+' · Open a symbol for the six factors behind its score.'):explanation(k),...items,...(list.length?[]:[fine('No matching symbols in this group.')]),
-      ...(list.length>limit?[button('Show more ratings',()=>{limit+=30;render();})]:[]));
+    }
+    body.replaceChildren(factor?fine(models[kind].period+' · Open a symbol for the six factors behind its score.'):explanation(k));
+    if(!list.length) return body.append(fine('No matching symbols in this group.'));
+    let shown=0;
+    const more=button('Show more ratings',append);
+    function append(){
+      more.remove();
+      body.append(...list.slice(shown,shown+30).map(item));
+      shown+=30;
+      if(shown<list.length) body.append(more);
+    }
+    append();
   }
-  function reset(){limit=30;render();}
-  search.oninput=reset;
-  for(const input of [rule,horizon,universe,sort,action]) input.onchange=reset;
+  search.oninput=render;
+  for(const input of [rule,horizon,universe,sort,action]) input.onchange=render;
   const warning=el('div'), methodNote=method();
   const learn=button('Explain this strategy',()=>guide(rule,horizon,show),'quiet');
   let replay;
@@ -238,6 +269,7 @@ export function strategyBoard(scope='all'){
     learn.disabled=compare.disabled=false;
     if(!region.isConnected) return;
     const cutoff={stock:latest('stock')-3*DAY,crypto:latest('crypto')-3*DAY};
+    ranked=null;
     rows=[...withWatchlist(data).values()].map(row=>({...row,expired:row.s?.at<cutoff[row.type]}));
     if(!data.size) warning.replaceChildren(fine('Market file unavailable. Showing saved watchlist history.'),button('Retry market file',load));
     else if(!replay) warning.replaceChildren(fine('The weighted scores and leaderboard are waiting for a newer market file.'));
