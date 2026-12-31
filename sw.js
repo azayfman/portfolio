@@ -1,7 +1,7 @@
 // Keeps the app itself on the device so it opens with no connection. Prices are not handled here: see js/store.js.
 // VERSION is a fingerprint of the files below. Run "node tools/stamp.mjs" after changing any of them,
 // or installed copies will stay on the old version.
-const VERSION = '4d33dba303cc';
+const VERSION = '340d1f783441';
 const FILES = [
   'index.html', 'manifest.webmanifest', 'css/app.css', 'fonts/dm-sans.woff2', 'fonts/manrope.woff2', 'js/pulse.js',
   'js/import.js', 'js/statement.js', 'js/accounts.js', 'js/reports.js', 'js/cash.js', 'js/insights.js', 'js/vault.js', 'js/snapshots.js', 'js/encrypted.js', 'js/lock.js', 'js/background.js', 'js/logos.js', 'js/app.js', 'js/theme.js', 'js/store.js', 'js/providers.js', 'js/sync.js', 'js/math.js',
@@ -88,16 +88,16 @@ const DIGESTS = {
   "js/settings.js": "59YCV3eiEwMc+DwBsTC+G2StglsmaoByOzMbABtU6I0=",
   "js/practice-market.js": "CiRn12Qj4WEbLTifyfLOLfVib6yjMg9fxwdLUze8odQ=",
   "js/practice-performance.js": "EHwOEWPJ8fXabkTIGgimxvMoo8LEwNogPtCV8TtQiQY=",
-  "js/practice-account.js": "vecW4NKgi50mBAPBdDhD+p5hI3fum6zBpZ18B3lwH0w=",
+  "js/practice-account.js": "MpMrpJFR5L5dFXu4QgpDTs4pl9pwvKwK8a/0jZ47hhE=",
   "js/practice-chart.js": "zc9KnmtxXopzmFrJz0Vn7tHgxxOZ1aCqTkfuU7+mxg4=",
-  "js/practice-engine.js": "+HUiBbWYK+g1igGyUZEKTeMbw1aMCT9AIytRFxZZbZQ=",
+  "js/practice-engine.js": "9MBX871zHTolqCGAPXY7J8cPd/Hx+p2z266MvLZXMTo=",
   "js/practice-feed.js": "d9iQYO0wo4qbEwZXG7JT1/P1N4qrnlthrzwEHvPBw2Y=",
   "js/practice-replay.js": "yuZg4toPvAc6aa6j0dy2tAwiz6N0NxKcJfO7G8wfiOQ=",
   "js/practice-library.js": "SdX2uvbxknMcY86nUK/2L6S/CtCmIjQZ2Vo9X1k2Bns=",
   "js/practice-samples.js": "DqqVdPiCIozCU6cQkp/PtMX6WXvMuyPNgH+dq4OEKR8=",
   "js/practice-setup.js": "8LGZFhEhOCPoMneKM1zqrBwsD5Wb4EGzrbgbiuOqgrM=",
   "js/practice-stats.js": "1jZN6Y8EvdUfPJC48JS4BAhav49eyp8dgnln1ij65G8=",
-  "js/practice-ticket.js": "SYzN7oSbOLPOYRChH7wne58U5mOpBDVfv7LGUreRq3w=",
+  "js/practice-ticket.js": "tq5UvRPIr09ijc86AFCFxu13sU0CkRzynINskXZyCdU=",
   "js/practice-view.js": "PjlL/JRv+bgprxBqDNxsRpLXXWzhKHe3Uhf9en1AHdE=",
   "js/practice.js": "vnWNmTvoECg+sY3EzI3BQp52MLauI4mBvAF+emZoxzs=",
   "css/practice-market.css": "9Zg1fon4UKiXXiv8hjRESGDzFKe0a30/eCV27rX3bVQ=",

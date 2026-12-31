@@ -1,4 +1,4 @@
-import {newBook,totals,overnight,tick,flatten,fresh,workingBook} from './practice-engine.js';
+import {newBook,totals,overnight,tick,flatten,fresh,workingBook,order,orderSizing,movedBeyondLimit,priceFor,tags} from './practice-engine.js';
 import {roundTrips,recordEquity} from './practice-performance.js';
 import {marketDay,closeOf,stockSession} from './market.js';
 const DAY=86400000;
@@ -44,6 +44,47 @@ export function challenge(b,benchmark,now,replay,v=totals(b)){
 }
 export function activeIds(b){
   return [...new Set([...Object.keys(b.positions),...b.orders.map(o=>o.id)])];
+}
+export function submitOrder(book,spec,q,now){
+  const ids=activeIds(book);
+  if(!ids.includes(spec.id)&&ids.length>=10) throw Error('Close a symbol or cancel its orders first. Up to ten active symbols.');
+  return order(book,spec,q,now);
+}
+export function validateOneTap(preset,wholeShares){
+  const {mode,amount,sell,id}=preset;
+  if(!['dollars','power','units'].includes(mode)||!Number.isFinite(amount)||amount<=0||amount>1e10)
+    throw Error('Enter a positive buy amount.');
+  if(mode==='power'&&amount>100) throw Error('Use up to 100% of buying power.');
+  if(mode==='dollars'&&amount<.01) throw Error('Enter at least $0.01.');
+  if(mode==='units'){
+    if(!id||Number(amount.toFixed(8))!==amount) throw Error('Enter up to eight decimal places.');
+    if(wholeShares&&id.startsWith('stock:')&&!Number.isInteger(amount)) throw Error('Use whole shares for one-tap buys.');
+  }
+  if(!Number.isFinite(sell)||sell<=0||sell>100) throw Error('Sell more than 0% and up to 100% of your position.');
+  return preset;
+}
+export function oneTapActive(book,id){
+  const p=book.oneTap;
+  return p?.enabled===true&&(p.mode!=='units'||p.id===id);
+}
+// Run on the same transaction copy as a reviewed order. No bypass of
+// liquidity, delay, fresh price, position, risk or margin rules.
+export function oneTapOrder(b,side,id,q,now,live,shown){
+  if(!oneTapActive(b,id)||!['buy','sell'].includes(side)) throw Error('Review your one-tap settings.');
+  const {mode,amount,sell}=validateOneTap(b.oneTap,b.wholeShares);
+  if(live&&isExtended(id,now)) throw Error('Use a limit order outside regular hours.');
+  if(!q||q.id!==id||shown?.quote?.id!==id||!fresh(q,now,b.maxAge??5)) throw Error('Wait for a fresh price on this symbol.');
+  if((b.positions[id]?.qty??0)!==shown.held) throw Error('Position changed. Check the new size and tap again.');
+  if(b.orders.some(o=>o.id===id&&o.kind==='Market'&&o.side===side)) throw Error('A market '+side+' order is still pending.');
+  const {max,cut,unit,dollars}=orderSizing(b,id,side,'Market',q.price,q);
+  const qty=side==='sell'?(sell===100?max:cut(max*sell/100)):
+    mode==='power'?cut(max*amount/100):mode==='dollars'?dollars(amount):amount;
+  if(!(qty>0)) throw Error('Order size rounds to zero. Check your one-tap settings and buying power.');
+  const prior=priceFor(b,side,shown.quote.price,shown.quote,qty);
+  if(movedBeyondLimit(b,prior,unit(qty))) throw Error('Price moved. Check the latest quote and tap again.');
+  const tag=b.challenge==='Buy the rumor'?'Rumor':b.challenge;
+  return submitOrder(b,{id,side,qty,kind:'Market',live,tag:tags.includes(tag)?tag:'Manual',emotion:'Unspecified',
+    expires:live&&id.startsWith('stock:')?sessionEnd(id,now):undefined},q,now);
 }
 export function sessionEnd(id,at,extended=false){
   if(id.startsWith('crypto:')) return (1+Math.floor(at/DAY))*DAY;

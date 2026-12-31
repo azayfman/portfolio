@@ -1,8 +1,8 @@
 import {el,button} from './dom.js';
 import {openSheet,closeSheet} from './sheet.js';
 import {money,price,tone} from './math.js';
-import {actions,tags,priceFor,exitProfit,totals,order,protect,preview,liquidation,trailing} from './practice-engine.js';
-import {activeIds,sessionEnd,extendedHours,isExtended} from './practice-account.js';
+import {actions,tags,priceFor,exitProfit,totals,orderSizing,movedBeyondLimit,protect,preview,liquidation,trailing} from './practice-engine.js';
+import {submitOrder,sessionEnd,extendedHours,isExtended} from './practice-account.js';
 import {emotions} from './practice-performance.js';
 
 export const row=(...nodes)=>el('div',{class:'pt-row'},nodes);
@@ -106,12 +106,9 @@ export function ticket(ctx,side,id,existing){
     const b=without(current(),existing),raw=ctx.quote(id),v=totals(b),pending=kind.value!=='Market';
     const q=raw&&outside()?{...raw,extended:true}:raw;
     const now=ctx.replay()?q.at:Date.now(),extended=stock&&!ctx.replay()&&extendedHours(b)&&kind.value==='Limit';
-    const mid=pending?target.valueAsNumber:q?.price,scale=b.wholeShares&&stock?1:1e8;
-    const cut=n=>Math.floor(n*scale)/scale;
-    const unit=n=>mid>0?(kind.value==='Limit'?mid:priceFor(b,side,mid,pending?null:q,n)):0;
-    const ceiling=unit(Infinity),cost=Math.max(0,(ceiling-mid)*(side==='buy'?1:-1));
-    const max=open?(ceiling?Math.max(0,v.available*(1-(b.buffer??5)/100)-b.commission*b.leverage)/(mid+cost*b.leverage):0):held();
-    const qty=method.value===units?size.valueAsNumber:ceiling?cut(size.valueAsNumber/ceiling):0;
+    const mid=pending?target.valueAsNumber:q?.price;
+    const {cut,unit,max,dollars}=orderSizing(b,id,side,kind.value,mid,q,v);
+    const qty=method.value===units?size.valueAsNumber:dollars(size.valueAsNumber);
     const bracket=g.read();
     const spec={id,side,qty,kind:kind.value,target:pending?mid:undefined,live:!ctx.replay(),extended,
       expires:pending&&duration.value==='Day'?sessionEnd(id,now,extended):!pending&&stock&&!ctx.replay()?sessionEnd(id,now):undefined,
@@ -157,13 +154,12 @@ export function ticket(ctx,side,id,existing){
     try{
       const {q,now,spec,b,px}=read(),block=ctx.block(id);
       if(block) throw Error(block);
-      if(shown&&(b.maxDrift??10)>0&&kind.value==='Market'&&Math.abs(px/shown-1)*10000>(b.maxDrift??10)){
+      if(kind.value==='Market'&&movedBeyondLimit(b,shown,px)){
         refresh();throw Error('Price moved. Review the new estimate and submit again.');
       }
       const result=ctx.transact(r=>{
         r.book=without(r.book,existing);
-        if(!activeIds(r.book).includes(id)&&activeIds(r.book).length>=10) throw Error('Close a symbol or cancel its orders first. Up to ten active symbols.');
-        return order(r.book,spec,q,now);
+        return submitOrder(r.book,spec,q,now);
       });
       submitted=true;submit.disabled=true;closeSheet();ctx.notify([result]);
     }catch(e){

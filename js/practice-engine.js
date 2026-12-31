@@ -62,6 +62,21 @@ export function priceFor(b,side,price,q,qty=0){
   const reference=book?(d>0?q.ask:q.bid):price;
   return round(reference*(1+d*((book?0:b.spread/2)+b.slip+impact(b,q,qty))/10000));
 }
+// The ticket and one-tap buttons use the same conservative price and
+// buying-power calculation, including reserved orders and the Max buffer.
+export function orderSizing(b,id,side,kind,mid,q,v=totals(b)){
+  const scale=whole(b,id)?1:1e8;
+  const cut=n=>Math.floor(n*scale)/scale;
+  const unit=n=>mid>0?(kind==='Limit'?mid:priceFor(b,side,mid,kind==='Market'?q:null,n)):0;
+  const ceiling=unit(Infinity),cost=Math.max(0,(ceiling-mid)*direction(side));
+  const max=opening(side)?(ceiling?Math.max(0,v.available*(1-(b.buffer??5)/100)-b.commission*b.leverage)/(mid+cost*b.leverage):0)
+    :Math.abs(b.positions[id]?.qty??0);
+  return {cut,unit,max,dollars:amount=>ceiling?cut(amount/ceiling):0};
+}
+export function movedBeyondLimit(b,shown,px){
+  const bps=b.maxDrift??10;
+  return !!shown&&bps>0&&Math.abs(px/shown-1)*10000>bps;
+}
 export function fresh(q,now,seconds=15){
   return !!q && positive(q.price) && Number.isFinite(q.at) && q.at<=now+2000 && now-q.at<=seconds*1000;
 }
