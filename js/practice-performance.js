@@ -36,11 +36,12 @@ export function roundTrips(book){
     let t=open.get(f.id);
     if(f.profit==null){
       if(!t){
-        t={id:f.id,tradeId:f.tradeId,since:f.at,tag:f.tag,emotion:f.emotion,
+        t={id:f.id,tradeId:f.tradeId,leverage:f.leverage,since:f.at,tag:f.tag,emotion:f.emotion,
           entries:0,exits:0,remaining:0,qty:0,notional:0,cost:0,fee:0,profit:0};
         open.set(f.id,t);
       }
       if(t.tag!==f.tag) t.tag='Mixed';
+      if(t.leverage!==f.leverage) t.leverage=null;
       t.entries++;
       t.remaining=round(t.remaining+f.qty);
       t.notional+=f.qty*f.price;
@@ -64,4 +65,75 @@ export function roundTrips(book){
     }
   }
   return completed;
+}
+
+// A flat trade breaks both streaks. The current count is signed.
+export function streaks(trades){
+  let current=0,wins=0,losses=0;
+  for(const {profit} of trades){
+    const direction=Math.sign(profit);
+    current=direction===Math.sign(current)?current+direction:direction;
+    wins=Math.max(wins,current);losses=Math.max(losses,-current);
+  }
+  return {current,wins,losses};
+}
+
+// Size each completed trade independently. Scale exposure, spread and slippage
+// proportionally, keeping commissions fixed. Account limits never determine
+// measured leverage here, because most trades use less than the full limit.
+export function leverageScenarios(trades,initial,levels=[1,2,4,5,10]){
+  const valid=trades.filter(t=>t.notional>0);
+  if(!valid.length) return [];
+  return levels.map(leverage=>{
+    let total=0,worst=Infinity;
+    for(const t of valid){
+      const size=initial*leverage/t.notional;
+      const profit=(t.profit+t.fee)*size-t.fee;
+      total+=profit;
+      worst=Math.min(worst,profit);
+    }
+    return {leverage,count:valid.length,average:round(total/valid.length),worst:round(worst)};
+  });
+}
+
+export function breakdown(trades,key){
+  const map=new Map();
+  for(const trade of trades){
+    const title=key(trade);
+    if(!title) continue;
+    const row=map.get(title)??{title,n:0,wins:0,losses:0,profit:0};
+    row.n++;
+    if(trade.profit>0) row.wins++;
+    if(trade.profit<0) row.losses++;
+    row.profit=round(row.profit+trade.profit);
+    map.set(title,row);
+  }
+  return [...map.values()].sort((a,b)=>b.profit-a.profit);
+}
+
+// Evidence rather than predictions. Require repetition and a net loss,
+// then suggest a concrete journal question for the observed pattern.
+export function recurring(trades){
+  const patterns=[];
+  function add(rows,prompt){
+    const loss=rows.filter(r=>r.n>=3&&r.profit<0&&r.losses*3>=r.n*2).at(-1);
+    if(loss) patterns.push({...loss,prompt});
+  }
+  add(breakdown(trades,t=>t.emotion&&t.emotion!=='Unspecified'?t.emotion:null),
+    'Compare these entries with your original plan. What made you act?');
+  add(breakdown(trades,t=>t.tag==='Manual'||t.tag==='Mixed'?null:t.tag),
+    'Review the entry conditions and identify any rules you skipped.');
+  add(breakdown(trades,t=>t.leverage>1?t.leverage+'× limit':null),
+    'Check the position size and margin cushion on each opening fill.');
+  const afterLoss=[],sameSymbol=new Map();
+  for(const t of trades){
+    const last=sameSymbol.get(t.id);
+    if(last?.profit<0&&t.since>=last.at&&t.since-last.at<=5*60000) afterLoss.push(t);
+    sameSymbol.set(t.id,t);
+  }
+  add(breakdown(afterLoss,()=> 'Re-entry within 5 minutes of a loss'),
+    'What changed on the same symbol before you entered again?');
+  add(breakdown(trades.filter(t=>t.mfe>0&&t.profit<0),()=> 'Positive open P&L before a loss'),
+    'Compare your exit plan with your best open profit on each trade.');
+  return patterns.sort((a,b)=>a.profit-b.profit);
 }
