@@ -91,3 +91,20 @@ test('failed app updates abort outstanding downloads without activating a partia
   assert.ok(signals.length>10 && signals.every(s=>s.aborted));
   assert.equal(activated,false);
 });
+
+test('a sleeping browser catches a close that crossed then reversed, with split priority',async()=>{
+  const tag='pf-close-main',key='https://azayfman.github.io/portfolio/'+tag;
+  const {context,disk,run}=worker(tag);
+  const day=Math.floor(Date.now()/86400000)-1;
+  const entry={symbol:'AAA',side:'above',price:100,since:(day-3)*86400000};
+  const data={d:[day-3,1,1,1],p:[107,101,102,98]};
+  context.fetch=async()=>Response.json(data);
+  disk.set(key,JSON.stringify(entry));
+  await run();
+  assert.equal(JSON.parse(disk.get(key)).day,(day-2)*86400000);
+  assert.equal(JSON.parse(disk.get(key)).close,101);
+  disk.set(key,JSON.stringify(entry));
+  data.x=[[day,2]];
+  await run();
+  assert.equal(JSON.parse(disk.get(key)).split,true);
+});

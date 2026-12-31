@@ -95,7 +95,7 @@ export function closingAlert(items,account,hidden) {
       : hidden?'Show amounts to set a closing alert.':select.length?'No closing alert set.':'Add a priced US stock first.';
   }
   const panel=el('details',{},el('summary',{},'Background closing alert'),el('div',{class:'inside stack'},
-    el('p',{class:'fine'},'One separate alert per portfolio, starting next day. Checks the latest published US close, which can be days late. Browser scheduling can miss crossings. Stops after a hit or a reported split.'),
+    el('p',{class:'fine'},'One separate alert per portfolio, starting next day. Checks US closes from the last seven days and records the first qualifying close. Browser scheduling can miss crossings. Stops after a hit or a reported split.'),
     el('p',{class:'fine'},'The symbol and threshold stay in local browser storage. Only the symbol goes to the public price source. Removing a holding or changing other alerts leaves this one active.'),
     message,form,stop));
   panel.addEventListener('toggle',async()=>{
