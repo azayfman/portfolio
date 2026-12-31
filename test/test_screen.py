@@ -82,3 +82,13 @@ class ScreenTests(unittest.TestCase):
         self.assertNotIn('annual',report_details(forms,statements,0,False))
         self.assertNotIn('annual',report_details(forms,{815:statements[804]},0,True))
         self.assertEqual(report_details(forms,statements,960,True),{})
+
+class FactorHistoryTests(unittest.TestCase):
+    def test_require_two_dated_annual_filings_for_growth(self):
+        from tools.publish_market import factor_history
+        forms = [['10-K', 850, 1, '', 800], ['10-K', 500, 1, '', 435]]
+        values = {802: {'diluted_eps': 2}, 435: {'diluted_eps': 1}}
+        self.assertEqual(factor_history(forms, values, 0)[0]['prevEPS'], 1)
+        self.assertIsNone(factor_history(forms, values, 500)[0]['prevEPS'])
+        self.assertIsNone(factor_history(forms[:1], values, 0)[0]['prevEPS'])
+        self.assertEqual(factor_history(forms, {**values, 799: {}}, 500), [])

@@ -202,11 +202,11 @@ def publish_bars(output, prices, starts, newest):
 def company_reports(source, tickers, newest):
     """Only link filings matching the company's current SEC identifier."""
     filings, statements = {}, {}
-    first = (dt.date.fromisoformat(newest) - dt.timedelta(days=1100)).isoformat()
+    first = (dt.date.fromisoformat(newest) - dt.timedelta(days=3000)).isoformat()
     for symbol, cik, form, filed, period, accession in duckdb.sql(f"""
         select symbol,try_cast(cik as bigint),form_type,filing_date,report_date,accession_number
         from '{source}/stock_sec_filing.parquet' semi join want using(symbol)
-        where filing_date between '{first}' and '{newest}' and form_type in (
+        where filing_date between '{first}' and '{newest}' and (form_type='10-K' or filing_date >= '{int(newest[:4])-3}') and form_type in (
           '10-K','10-Q','8-K','4','4/A','SC 13G','SC 13G/A','SC 13D','SC 13D/A',
           'SCHEDULE 13G','SCHEDULE 13G/A','SCHEDULE 13D','SCHEDULE 13D/A')
         order by symbol,filing_date desc,accession_number desc""").fetchall():
@@ -219,11 +219,36 @@ def company_reports(source, tickers, newest):
         where report_date between '{first}' and '{newest}' and period_type='annual'
           and item_name in ('total_revenue','net_income','free_cash_flow','total_debt','cash_and_cash_equivalents','operating_income',
             'gross_profit','operating_cash_flow','capital_expenditure','current_assets','current_liabilities',
-            'stockholders_equity','total_assets')
+            'diluted_eps','stockholders_equity','total_assets')
           and item_value is not null group by symbol,report_date,item_name
         having count(distinct item_value)=1 order by report_date desc""").fetchall():
         statements.setdefault(symbol, {}).setdefault(number(period), {})[name] = value
     return filings, statements
+
+
+def factor_history(forms, statements, since):
+    """Pair consecutive annual accounts only when both filings can be dated."""
+    reports = {}
+    for kind, filed, _, _, end in forms:
+        if kind != '10-K' or not end or not since <= end <= filed <= end + 190:
+            continue
+        matches = [d for d in statements if d >= since and abs(d-end) <= 10]
+        if len(matches) == 1:
+            d = matches[0]
+            reports[d] = min(filed, reports.get(d, filed))
+    result = []
+    for d in sorted(reports, reverse=True):
+        prior = [p for p in reports if 345 <= d-p <= 385 and reports[p] < reports[d]]
+        current = statements[d]
+        before = statements[prior[0]] if len(prior) == 1 else {}
+        result.append(dict(end=d, filed=reports[d], sales=current.get('total_revenue'),
+            prevSales=before.get('total_revenue'), net=current.get('net_income'),
+            prevNet=before.get('net_income'), op=current.get('operating_income'),
+            eps=current.get('diluted_eps'), prevEPS=before.get('diluted_eps'),
+            fcf=current.get('free_cash_flow'), prevFCF=before.get('free_cash_flow'),
+            equity=current.get('stockholders_equity'), debt=current.get('total_debt'),
+            cash=current.get('cash_and_cash_equivalents')))
+    return result
 
 
 def report_details(forms, statements, since, home):
@@ -293,7 +318,7 @@ def main(source, output, revision):
     issued = {r[0]: r[1:] for r in q(f"select symbol, arg_max(shares_outstanding, report_date), max(report_date) from '{source}/stock_shares_outstanding.parquet' semi join want using (symbol) group by 1")}
 
     (output / 's').mkdir(parents=True, exist_ok=True)
-    index, companies, starts = [], {}, {}
+    index, companies, starts, accounts = [], {}, {}, {}
     rows = duckdb.sql(f"""select symbol, list(report_date order by report_date), list(close::double order by report_date), arg_max([open, high, low]::double[], report_date)
         from {prices} semi join want using (symbol) where close > 0 group by 1 order by 1""").fetchall()
     for symbol, days, closes, day_range in rows:
@@ -331,7 +356,12 @@ def main(source, output, revision):
         split = max((day for day, _ in ratios), default=0)
         home = country == 'United States' and tickers.get(symbol, {}).get('financial_currency') == 'USD'
         if symbol not in FUNDS:
-            file.update(report_details(forms.get(symbol, []), statements.get(symbol, {}), since, home))
+            filings = forms.get(symbol, [])
+            if home:
+                accounts[symbol.replace('-', '.')] = factor_history(filings, statements.get(symbol, {}), since)
+            file.update(report_details([f for f in filings if f[1] >= number(newest)-1100], statements.get(symbol, {}), since, home))
+            if 'annual' in file:
+                file['annual'].pop('diluted_eps', None)
         if sector and symbol not in FUNDS:
             companies[symbol] = (name, sector, home, split, since, file.get('annual'))
         old = number(newest) - 220
@@ -345,6 +375,7 @@ def main(source, output, revision):
     for symbol in ('SPY', 'AAPL', 'MSFT', 'BRK.B'):
         assert (output / 's' / f'{symbol}.json').exists(), f'{symbol} is missing'
     assert len(index) > 1500, f'only {len(index)} symbols'
+    (output / 'accounts-input.json').write_text(json.dumps(accounts, allow_nan=False))
     del rows
     publish_scan(source, output, prices, companies)
     publish_bars(output, prices, starts, newest)
