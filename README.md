@@ -68,6 +68,20 @@ Open **Trade** to trade with a separate local balance. Live and Replay have inde
 7. Expand the chart, zoom, scrub and choose lines or candles. Live 5, 15 and 30 second bars use observed trades. The one- and five-minute intervals can also include loaded history. Chart settings include moving averages, bands, volume, VWAP and trade markers. Minute signals use completed bars. **Market movers** follows up to 16 symbols and compares observed prices and volume within the last five minutes. Missing bars can shorten that window. Crypto depth displays the first five prices on each side of the live Coinbase Level 2 book. Stock depth depends on actual bid and ask data.
 8. Set one-time price alerts and optional sounds. Check the headline timestamps and source links. Rumor tags reflect headline wording and cannot verify claims. Label entries Rumor or News to compare their outcomes in Results.
 
+### Pattern guide
+
+Switch on **Pattern guide** above the Trade chart. Your profile remembers this choice. It evaluates the selected symbol and interval in Live, Replay and fullscreen. It always uses the latest closed candles available at that point, even while you pan. Tap **Why** for the readings and rules. The guide requires at least 21 consecutive completed candles, uses up to 100 and skips the forming candle. It places no orders.
+
+A bullish pattern requires the close above the 5-bar average, the 5 above the 20 and RSI (14) above 55. A bearish pattern requires the reverse ordering and RSI below 45. A break of the preceding 20 closing prices or the 10-bar price change must confirm the direction. An opposing engulfing candle vetoes the setup.
+
+| Your position | Bullish | Mixed or neutral | Bearish |
+|---|---|---|---|
+| Flat | Buy | Wait | Wait |
+| Long | Hold | Hold | Sell |
+| Short | Buy to cover | Hold | Hold |
+
+Wait also appears when trading is blocked or history is incomplete. The guide describes price patterns. It excludes fees, spread and slippage and gives no probability of a gain.
+
 ### Live execution and fees
 
 Trade uses the public Coinbase Advanced Trade WebSocket for crypto USD pairs. The `level2` channel supplies a full snapshot and incremental price sizes. The app also subscribes to `ticker`, `market_trades` and `heartbeats`. A sequence gap discards the affected connection’s books and requests fresh snapshots. The display batches market updates roughly every 150 ms. The matcher processes each fresh trade, including reversals during the same paint interval. This display interval does not guarantee exchange latency. The default maximum quote age is five seconds, adjustable from one to fifteen.

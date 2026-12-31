@@ -1,7 +1,7 @@
 // Keeps the app itself on the device so it opens with no connection. Prices are not handled here: see js/store.js.
 // VERSION is a fingerprint of the files below. Run "node tools/stamp.mjs" after changing any of them,
 // or installed copies will stay on the old version.
-const VERSION = '1c614850fb24';
+const VERSION = '75cd4472abb3';
 const FILES = [
   'index.html', 'manifest.webmanifest', 'css/app.css', 'fonts/dm-sans.woff2', 'fonts/manrope.woff2', 'js/pulse.js',
   'js/import.js', 'js/statement.js', 'js/accounts.js', 'js/reports.js', 'js/cash.js', 'js/insights.js', 'js/vault.js', 'js/snapshots.js', 'js/encrypted.js', 'js/lock.js', 'js/background.js', 'js/logos.js', 'js/app.js', 'js/theme.js', 'js/store.js', 'js/providers.js', 'js/sync.js', 'js/math.js',
@@ -89,8 +89,8 @@ const DIGESTS = {
   "js/practice-market.js": "0YTr1NDC5H6ucJnt6DvATTgpG6lbYWy8ik/rJ0UNh7I=",
   "js/practice-performance.js": "EHwOEWPJ8fXabkTIGgimxvMoo8LEwNogPtCV8TtQiQY=",
   "js/practice-account.js": "qrO6KX+bBSakjFpWC+ovbm96Fz44RJ9NC8UgA/paTDI=",
-  "js/practice-chart.js": "e0p2GiLpTXZBzoMikVzFPcuua8N4Govgsr3q87ko0sk=",
-  "js/practice-pattern.js": "KYDp03x0FEMONnNLrH4yTWqcNtA0/3gFHiYo/TFzNcw=",
+  "js/practice-chart.js": "tntSp+xAxsqTsYzJXvUJBXj7cjCFMiN7YL8KqlzOy/8=",
+  "js/practice-pattern.js": "SK2oQ1ETolM5t2nFcMqCXBT7dexvXEssjH5gCNErNdI=",
   "js/practice-depth.js": "dpC0ymW/OaPJkH4FWqb8dOQmgjJ7Do6XLso7w/YeS+0=",
   "js/practice-engine.js": "+o9Yx1SlTd/AdagX4k1AHQtiX9ekthWlpNAISnjNOTs=",
   "js/practice-feed.js": "U2yVKfe/75tfvf6GCpCE5BpWY1eHap5kSnSrnmhU7B0=",
@@ -105,7 +105,7 @@ const DIGESTS = {
   "js/practice.js": "5TR4sTcFsjZGR4kmnVl/9oywLQyb57yr3AF4WglQZrU=",
   "css/practice-market.css": "9Zg1fon4UKiXXiv8hjRESGDzFKe0a30/eCV27rX3bVQ=",
   "css/practice.css": "qX9/+kCu8fyaiBPHiBnf3kCbuIpIOMvX5WXs3Cgn7Cw=",
-  "css/practice-chart.css": "YaJCjphzf4K9kwydt9UfgZX/Gin1i5v6+Bh/TuwK58U=",
+  "css/practice-chart.css": "/EkJkFBXdikosJn68LQjzgcEW12U8hnHEXy11UpVUrM=",
   "css/practice-stats.css": "o5B9FsI6ny0Av7Yj+M37wW0YMLa7f4ZkD9spjMDx3IM=",
   "icons/icon-192.png": "oV2sD0Qq+GPlWhWhb7cLGDgyllYU1Mg5dO9ubqVG+XI=",
   "icons/icon-512.png": "ZDUKNSn/Auaeu53cimypJ/P3jnTLCRESzsZEvoaEgqE=",

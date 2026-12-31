@@ -125,8 +125,13 @@ html:has(.pc-expanded) #note { z-index:31; bottom:auto; top:32dvh; max-width:cal
 .pc-guide-body { flex-wrap:wrap; justify-content:space-between; gap:2px 8px; padding-bottom:8px }
 .pc-guide-body > div { flex:1 1 65%; min-width:0 }
 .pc-reason,.pc-context { display:block }
-.pc-context,.pc-guide details p { color:var(--soft); font-size:.75rem; margin-top:3px }
-.pc-guide details[open] { flex-basis:100%; min-width:0 }
-.pc-guide details summary { min-height:40px; gap:8px }
-.pc-guide details p { line-height:1.45; margin:0 0 8px }
-.pc-guide details .pc-evidence { white-space:pre-line; color:var(--ink); font-variant-numeric:tabular-nums }
+.pc-context,.pc-explanation { color:var(--soft); font-size:.75rem; margin-top:3px }
+.pc-why { color:var(--accent); font-weight:650; min-height:40px; display:flex; align-items:center; gap:8px }
+.pc-why::after { content:''; width:8px; height:8px; margin:0 4px 3px 0; border:solid currentColor; border-width:0 2px 2px 0; transform:rotate(45deg) }
+.pc-why[aria-expanded=true]::after { transform:rotate(225deg); margin-block:4px 0 }
+.pc-explanation { background:var(--sunk); border-radius:14px; padding:12px; line-height:1.45; margin-bottom:6px }
+.pc-explanation p { margin:8px 0 0 }
+.pc-explanation p:first-of-type { margin-top:0 }
+.pc-evidence { display:grid; gap:5px; margin:0 0 8px }
+.pc-evidence > div { display:flex; flex-wrap:wrap; justify-content:space-between; gap:0 6px }
+.pc-evidence dd { color:var(--ink); margin:0; font-weight:650 }

@@ -1,4 +1,5 @@
 import {el,button} from './dom.js';
+import {price as usd} from './math.js';
 import {combineMinutes} from './practice-replay.js';
 import {patternSnapshot,patternCall,patternEvidence} from './practice-pattern.js';
 import {actions,trailing} from './practice-engine.js';
@@ -71,12 +72,15 @@ function patternGuide({guideEnabled=false,saveGuide}){
   let enabled=guideEnabled,rawSource,period,snapshot,previous;
   const verdict=el('strong',{class:'pc-verdict',role:'status','aria-atomic':'true'});
   const reason=el('span',{class:'pc-reason'}),context=el('span',{class:'pc-context'});
-  const evidence=el('p',{class:'pc-evidence'});
-  const why=el('details',{},el('summary',{},'Why'),
-    evidence,
-    el('p',{},'A rising setup needs the close above the 5-bar average, that average above the 20-bar average, and RSI above 55. A falling setup reverses that order with RSI below 45.'),
-    el('p',{},'A 20-bar breakout or the 10-bar price change must agree. An opposing engulfing candle cancels the signal. The guide uses the latest closed bars, even when you pan.'),
-    el('p',{},'Hold keeps your current position. Wait means no new entry. The guide does not predict returns, include trading costs or place orders.'));
+  const evidence=el('dl',{class:'pc-evidence'}),coverage=el('p');
+  const explanation=el('div',{class:'pc-explanation',hidden:true},evidence,coverage,
+    el('p',{},'Buy requires the close above the 5-bar average, the 5 above the 20 and RSI above 55. Sell uses the reverse order and RSI below 45.'),
+    el('p',{},'A breakout or 10-bar momentum must agree. An opposing engulfing candle cancels the signal.'),
+    el('p',{},'Hold keeps your position. Wait means no new entry. This price pattern excludes trading costs and never places orders.'));
+  const why=button('Why',()=>{
+    explanation.hidden=!explanation.hidden;
+    attr(why,'aria-expanded',String(!explanation.hidden));
+  },'pc-why',{'aria-expanded':'false'});
   const toggle=button([el('span',{'aria-hidden':'true'}),'Pattern guide'],()=>{
     if(saveGuide?.(!enabled)===false) return;
     enabled=!enabled;
@@ -84,12 +88,12 @@ function patternGuide({guideEnabled=false,saveGuide}){
     if(enabled&&previous) update(...previous);
   },'pc-guide-switch',{role:'switch'});
   const body=el('div',{class:'pc-guide-body'},el('div',{},reason,context),why);
-  const node=el('div',{class:'pc-guide'},el('div',{class:'pc-guide-row'},toggle,verdict),body);
+  const node=el('div',{class:'pc-guide'},el('div',{class:'pc-guide-row'},toggle,verdict),body,explanation);
   function sync(){
     attr(toggle,'aria-checked',String(enabled));
     verdict.hidden=body.hidden=!enabled;
     if(!enabled){
-      why.open=false;
+      explanation.hidden=true;attr(why,'aria-expanded','false');
       rawSource=snapshot=null;
       for(const el of [verdict,reason,context,evidence]) el.textContent='';
     }
@@ -103,7 +107,11 @@ function patternGuide({guideEnabled=false,saveGuide}){
     if(rawSource!==raw||period!==seconds||snapshot?.end!==end){
       rawSource=raw;period=seconds;
       snapshot=patternSnapshot(raw,seconds,until);
-      updateLabel(evidence,patternEvidence(snapshot,price));
+      const readings=patternEvidence(snapshot,usd);
+      evidence.hidden=!readings.length;
+      evidence.replaceChildren(...readings.map(([key,value])=>el('div',{},el('dt',{},key),el('dd',{},value))));
+      updateLabel(coverage,readings.length?'Based on the latest '+snapshot.count+' closed bars, even when you pan.':
+        'The guide needs 21 consecutive closed bars. A gap restarts the count.');
     }
     const call=patternCall(snapshot,{qty:data.position?.qty,blocked:data.guideBlock,canBuy:data.canBuy});
     const label=data.blind?'Mystery':data.label||data.id?.split(':').at(-1)||'Market';

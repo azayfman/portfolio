@@ -5,7 +5,7 @@ import {combineMinutes} from './practice-replay.js';
 import {states} from './strategies.js';
 
 const minimum=21;
-const side=n=>n>0?'bullish':n<0?'bearish':'neutral';
+const side=n=>n>0?'Bullish':n<0?'Bearish':'Neutral';
 
 export function patternSnapshot(raw,seconds,until){
   const step=seconds*1000,base=seconds<60?5000:60000;
@@ -55,11 +55,12 @@ export function patternCall(snapshot,{qty=0,blocked='',canBuy=true}={}){
 }
 
 export function patternEvidence(s,price){
-  if(s.direction==null) return 'Each interval needs complete price data. A gap restarts the count.';
+  if(s.direction==null) return [];
   return [
-    'Close '+price(s.close)+' · 5-bar average '+price(s.fast)+' · 20-bar average '+price(s.slow),
-    'RSI (14) '+side(s.rsi)+' · 10-bar momentum '+side(s.change),
-    s.breakout?'The close broke '+(s.breakout>0?'above':'below')+' the prior 20 closing prices.':'',
-    s.engulf?'The last candle formed a '+side(s.engulf)+' engulfing pattern.':''
-  ].filter(Boolean).join('\n');
+    ['Close',price(s.close)],['5-bar average',price(s.fast)],['20-bar average',price(s.slow)],
+    ['RSI (14)',side(s.rsi)+(s.rsi>0?' · above 55':s.rsi<0?' · below 45':' · 45–55')],
+    ['10-bar momentum',side(s.change)],
+    ['20-bar channel',s.breakout>0?'Breakout':s.breakout<0?'Breakdown':'Inside range'],
+    ['Engulfing candle',s.engulf?side(s.engulf):'None']
+  ];
 }

@@ -119,10 +119,10 @@ try {
   await guide.click();
   await expectCall('Buy');
   assert.equal(await guide.isChecked(),true);
-  await view.locator('.pc-guide summary').click();
-  await view.locator('.pc-evidence').filter({hasText:/RSI .*bullish/}).waitFor();
+  await view.getByRole('button',{name:'Why',exact:true}).click();
+  await view.locator('.pc-evidence').filter({hasText:/RSI .*Bullish/}).waitFor();
   await fits(view);
-  await view.locator('.pc-guide summary').click();
+  await view.getByRole('button',{name:'Why',exact:true}).click();
   await click('Five-minute bars',view);
   await expectCall('Wait');
   await click('One-minute bars',view);

@@ -20,7 +20,7 @@ test('direction and existing long or short position determine all four calls',()
   }
   assert.match(patternCall(snapshot(1),{qty:-1}).reason,/Cover/);
   assert.match(patternCall(snapshot(-1)).reason,/Bearish/);
-  assert.match(patternEvidence(snapshot(1),String),/RSI \(14\) bullish/);
+  assert.deepEqual(patternEvidence(snapshot(1),String)[3],['RSI (14)','Bullish · above 55']);
   assert.match(patternCall(snapshot(1),{canBuy:false}).reason,/buying power/);
   assert.deepEqual(patternCall(snapshot(-1),{qty:1,blocked:'Price stale'}),{action:'Wait',reason:'Price stale'});
 });

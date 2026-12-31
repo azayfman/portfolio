@@ -47,10 +47,10 @@ try{
     const action=root.locator('.pc-verdict');
     await toggle.click();
     assert.equal(await action.innerText(),'Hold');
-    await root.locator('.pc-guide summary').click();
+    await root.getByRole('button',{name:'Why',exact:true}).click();
     await fits(root);
     assert.doesNotMatch(await root.innerHTML(),/AAPL|2025/);
-    await root.locator('.pc-guide summary').click();
+    await root.getByRole('button',{name:'Why',exact:true}).click();
     await select(/VWAP/);
     await select(/EMA 9/);
     assert.match(await root.textContent(),/VWAP 139.00/);
