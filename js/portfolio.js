@@ -168,6 +168,15 @@ function privacyButton(hidden) {
   return button(label, () => { store.set({hidden: next}); app.render(); }, 'quiet');
 }
 
+function portfolioAmount(value) {
+  const text = own(money(value));
+  const decimal = text.lastIndexOf('.');
+  if (decimal < 0) return text; // Masked balances remain a single string.
+  const size = decimal > 14 ? ' extended' : decimal > 10 ? ' long' : '';
+  return el('span', {class: 'balance'+size}, text.slice(0, decimal),
+    el('span', {class: 'cents'}, text.slice(decimal)));
+}
+
 export function portfolioView() {
   const items = store.state.items.filter(isHeld), {hidden, holdSort, cash} = store.state;
   const active = store.state.items.filter(i => i.trades.length);
@@ -214,7 +223,7 @@ export function portfolioView() {
     el('section', {class: 'hero'},
       el('div', {class: 'line'}, el('p', {class: 'label'}, pendingSplits.length ? 'Provisional value' : t.unpriced ? 'Partial value' : 'Total value'),
         privacyButton(hidden)),
-      el('p', {class: 'sum', id: 'sum'}, !items.length || priced || cash ? roll('sum', t.value, v => own(money(v))) : '\u2013'),
+      el('p', {class: 'sum', id: 'sum'}, !items.length || priced || cash ? roll('sum', t.value, portfolioAmount) : '\u2013'),
       t.dayBase || t.day ? el('p', {}, el('b', {class: tone(t.day)}, gainText(t.day, t.dayBase, hidden)), el('span', {class: 'label'}, t.crypto && !active.some(i => i.type === 'stock') ? ' since midnight UTC' : ' past day', cash ? ' · invested only' : '')) : null),
     pendingSplits.length ? el('p', {class: 'notice'}, `Possible split for ${listed(pendingSplits)}. Values and returns may be wrong until the daily update confirms the new share count.`) : null,
     t.unpriced ? el('p', {class: 'notice'}, `Totals and weights exclude ${unpriced} until prices are available.`) : null,

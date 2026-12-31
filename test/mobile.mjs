@@ -9,6 +9,11 @@ const browser = await browsers[engine].launch();
 try {
   const {page,sheet,view,click,fits,errors,root}=await mobileFixture(browser);
   assert.equal(await page.locator('#tabs [aria-current=page]').getAttribute('data-tab'),'portfolio');
+  const balance=view.locator('#sum');
+  assert.equal(await balance.innerText(),'$600.00');
+  assert.equal(await balance.locator('.cents').innerText(),'.00');
+  assert.ok(await balance.locator('.cents').evaluate(n=>
+    parseFloat(getComputedStyle(n).fontSize)<parseFloat(getComputedStyle(n.parentElement).fontSize)));
   const gain=view.getByRole('button',{name:'Gain history',exact:true});
   await gain.press('Enter');
   assert.ok(await gain.evaluate(b=>document.activeElement===b));
@@ -18,6 +23,8 @@ try {
   await view.locator('.allocation-map').waitFor();
   await fits(view);
   await click('Hide amounts',view);
+  assert.equal(await balance.innerText(),'$••••');
+  assert.equal(await balance.locator('.cents').count(),0);
   assert.equal(await view.locator('.allocation-map').count(),0);
   await click('Show percentages',view);
   assert.doesNotMatch(await view.locator('.position').innerText(),/6 shares/);

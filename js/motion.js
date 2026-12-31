@@ -37,7 +37,7 @@ export function roll(id, value, format) {
       const k = Math.min(1, Math.max(0, time - r.start) / 700);
       r.now = k === 1 ? r.to : r.from + (r.to - r.from) * (1 - (1 - k) ** 3);
       const node = document.getElementById(id);
-      if (node) node.textContent = r.format(r.now);
+      if (node) node.replaceChildren(r.format(r.now));
       r.frame = k < 1 ? requestAnimationFrame(step) : null;
     });
   }
