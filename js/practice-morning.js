@@ -5,7 +5,7 @@ import {getJSON} from './providers.js';
 import {marketDay,newYork,tradingDay} from './market.js';
 import {validReport,latestReport,reportDay,relative,minSamples,releaseMinute} from './premarket.js';
 
-const cache='pf:premarket',url=dailyURL(location).replace(/market-data\/$/,'premarket-data/')+'latest.json';
+const cache='pf:premarket',url=dailyURL(location).replace(/market(-data)?\/$/,'premarket$1/')+'latest.json';
 const date=new Intl.DateTimeFormat('en-US',{month:'short',day:'numeric',timeZone:'America/New_York'});
 const compact=new Intl.NumberFormat('en-US',{notation:'compact',maximumFractionDigits:2});
 const hint=text=>el('p',{class:'pt-hint'},text);
@@ -40,7 +40,7 @@ export function morningReport(focus){
       hint('Liquidity · At least 500K premarket shares or a 10-day daily average of 5M shares.'),
       hint('Range · Daily ATR (14) of at least 2% of the prior close. No upper cap.'),
       hint('TradingView · Data may be delayed. Volume alone cannot identify who is trading or guarantee a fill.'))));
-  let requested=location.hash==='#premarket';
+  let requested=location.hash==='#premarket',online=navigator.onLine;
   let current=null,queued=null,task,day,due=0,tick,group,select,problem='',initialized=false;
   // Hold onto the last valid group on errors or while waiting for publication.
   try{current=latestReport(null,{report:JSON.parse(localStorage.getItem(cache))},Date.now());}catch{}
@@ -86,8 +86,8 @@ export function morningReport(focus){
     const text=!tradingDay(today)?'Market closed · Next trading day at 9 AM ET':
       newYork(now).minutes<releaseMinute?'Next report today at 9 AM ET':
       fresh?'Today · 9:00 AM ET':current?'Today’s report is pending. Prior group shown.':'Trading days · 9:00 AM ET';
-    state.textContent=[text,problem].filter(Boolean).join(' · ');
-    refresh.disabled=!!task;
+    state.textContent=[text,navigator.onLine?problem:'Offline'].filter(Boolean).join(' · ');
+    refresh.disabled=!!task||!navigator.onLine;
     refresh.textContent=task?'Checking…':'Refresh';
   }
   function accept(r,now){
@@ -97,7 +97,7 @@ export function morningReport(focus){
     render(now);
   }
   async function load(now){
-    if(task||node.hidden||document.hidden) return;
+    if(task||node.hidden||document.hidden||!navigator.onLine) return;
     const request=task=new AbortController();
     problem='';status(now);
     try{
@@ -122,6 +122,9 @@ export function morningReport(focus){
   }
   function update(now){
     const minute=Math.floor(now/60000);
+    if(online!==navigator.onLine){
+      online=navigator.onLine;problem='';tick=null;
+    }
     if(tick===minute) return;
     const next=reportDay(now);
     if(tick==null||next!==day||marketDay(now)!==marketDay(tick*60000)){

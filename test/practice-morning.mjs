@@ -16,7 +16,7 @@ try{
   for(const [width,theme] of [[320,'light'],[390,'dark']]){
     const {page,view,sheet,errors,click,fits}=await mobileFixture(browser,width,theme,'2026-03-09T12:59:30Z');
     let data={report:fresh,previous:old};
-    await page.route('**/market/latest.json?minute=*',r=>data?r.fulfill({json:data}):r.abort());
+    await page.route('**/premarket/latest.json?minute=*',r=>data?r.fulfill({json:data}):r.abort());
     await page.addInitScript(()=>{window.WebSocket=class{close(){} send(){}};});
     await page.goto('http://localhost/portfolio/?test=morning#premarket');
     const panel=view.locator('.am-report');

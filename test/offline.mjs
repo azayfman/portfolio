@@ -581,6 +581,11 @@ await page.locator('#view .plot svg').waitFor();
 
 // Lose the connection, close the app, and open it again from nothing.
 await page.evaluate(() => navigator.serviceWorker.ready);
+await page.evaluate(()=>{
+  localStorage['pf:premarket']=JSON.stringify({version:1,at:Date.parse('2025-02-03T13:56:12Z'),
+    active:2000,days:8,compared:220,missing:0,pending:[],
+    picks:[{symbol:'AMD',samples:7,volume:1500000,average:7000000,total:3500000,atr:4.1}]});
+});
 await context.setOffline(true);
 await see(/^Offline\. (Prices|Stocks) from/);
 await page.close();
@@ -602,10 +607,17 @@ await shot('6-reopened-offline');
 // This is the first time the simulator module is requested by this page.
 // Neither a server nor a previously loaded practice session is available.
 await page.locator('#tabs [data-tab=trade]').click();
+const report=page.locator('.am-report');
+await report.locator(':scope > summary').click();
+await report.getByText(/Offline/).waitFor();
+assert.match(await report.innerText(),/AMD/);
+assert.equal(await report.getByRole('button',{name:'Refresh'}).isDisabled(),true);
 await page.locator('#bar').getByRole('button',{name:'Replay',exact:true}).click();
 await page.locator('#sheet').getByRole('button',{name:'Start replay'}).click();
 await page.locator('#view').getByRole('button',{name:'+5m',exact:true}).click();
 await page.locator('canvas[aria-valuemax="35"]').waitFor();
+assert.equal(await report.isVisible(),false);
+assert.doesNotMatch(await report.textContent(),/AMD/);
 assert.equal(await page.evaluate(()=>JSON.parse(localStorage['pf:practice']).replay.index),34);
 await page.getByRole('button', {name: 'Outlook', exact: true}).click();
 await page.getByRole('button', {name: /^VOO: \d+% chance of a rise/}).waitFor();
