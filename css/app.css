@@ -610,3 +610,23 @@ html:has(.viewer.expanded) { overflow: hidden; }
 #vault-status { position:sticky; top:5rem; z-index:2; }
 fieldset.stack { min-inline-size:0; border:none; padding:0; }
 fieldset.stack select { min-width:0; max-width:100%; }
+
+/* Separate watchlist scope from the sort order directly below it. */
+.chips[aria-label="Watchlist filter"] { border:0; gap:6px; scroll-padding-inline:4px; }
+.chips[aria-label="Watchlist filter"] button {
+  border-radius:24px; padding-inline:15px; color:var(--ink); background:var(--sunk);
+  font-size:.82rem; font-weight:650;
+}
+.chips[aria-label="Watchlist filter"] [aria-pressed=true] {
+  background:var(--action); color:var(--on-accent); font-weight:750;
+}
+.chips[aria-label="Watchlist filter"] .thumb { display:none; }
+.watch-tools .quiet { padding-inline:10px; border-radius:10px; }
+.watch-prices .price-head { font-weight:650; padding-top:7px; }
+.timeline .reaction { border-inline-start:3px solid var(--edge); padding-inline-start:14px; }
+.timeline .reaction + .reaction { margin-top:16px; }
+.timeline .reaction p { margin-block:6px; overflow-wrap:anywhere; }
+.timeline .reaction summary { color:var(--accent); }
+@media (forced-colors:active) {
+  .chips[aria-label="Watchlist filter"] [aria-pressed=true] { border:2px solid Highlight; }
+}
