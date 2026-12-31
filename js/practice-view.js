@@ -92,9 +92,22 @@ export function workspace(ctx){
   const sides=Object.fromEntries(Object.keys(actions).map(s=>[s,button(actions[s],()=>ticket(ctx,s,run().id),s==='buy'||s==='cover'?'primary':'secondary pt-sell')]));
   const action=pair(...Object.values(sides));
   const headlinesBtn=small('News & rumors',()=>news(ctx)),studies=small('Minute signals',()=>signals(ctx));
-  const key=small('Set up stock prices →',()=>app.go('settings'));
-  const market=el('section',{class:'pt-market'},player.node,row(title,last),row(source,spread),key,
-    chart.node,action,row(studies,headlinesBtn),notice);
+  const key=small('Set up stock prices →',()=>app.go('settings','prices'));
+  const move=el('b'),priceLine=row(title,move,last),active=div('active'),prints=div('prints');
+  const tapeList=el('details',{class:'pt-tape'},el('summary',{},'Time & sales'),prints,
+    hint('Latest observed trades, newest first. Polling can skip trades. Colors show movement from the preceding price.'));
+  const quoteLine=el('div',{class:'pt-quote'},el('div',{},priceLine,row(source,spread)),action);
+  const market=el('section',{class:'pt-market'},player.node,quoteLine,active,key,
+    chart.node,row(studies,headlinesBtn),notice,tapeList);
+  let lastPrint;
+  const printTime=new Intl.DateTimeFormat('en-US',{timeZone:'America/New_York',hour:'2-digit',minute:'2-digit',second:'2-digit',hourCycle:'h23'});
+  function updatePrints(){
+    if(!tapeList.open||replay()||lastPrint===ctx.prints()[0]) return;
+    lastPrint=ctx.prints()[0];
+    prints.replaceChildren(row('Time (ET)','Price','Size'),...ctx.prints().map(f=>
+      row(printTime.format(f.at),el('b',{class:tone(f.move)},price(f.price)),f.volume?.toLocaleString('en-US',{maximumFractionDigits:8})||'—')));
+  }
+  tapeList.ontoggle=updatePrints;
   const positions=div('positions'),pending=div('orders'),recent=div('recent');
   function exitAll(){
     if(!confirm('Cancel all orders and exit every practice position at market?')) return;
@@ -110,13 +123,13 @@ export function workspace(ctx){
     }catch(e){toast(e.message);}
   }
   const close=small('Close all',exitAll);
-  const blurb=hint('Live orders run only while Trade is visible and connected. US regular hours only. Crypto trades 24/7. Quotes over 15 seconds old block fills.');
+  const blurb=hint('');
   const sidebar=el('section',{class:'pt-side'},goal,row(el('h3',{},'Positions'),close),positions,
     el('h3',{},'Open orders'),pending,el('h3',{},'Latest fills'),recent,blurb);
   const error=el('p',{class:'error',role:'alert'});
   const node=el('div',{class:'practice'},bar,error,accountLine,risk,el('div',{class:'pt-desk'},market,sidebar));
   let listKey='',orderKey='',fillKey='',marks=[];
-  function reset(){listKey=orderKey=fillKey='';}
+  function reset(){listKey=orderKey=fillKey='';lastPrint=null;prints.replaceChildren();}
   function focus(id){
     try{edit((d,r)=>{r.id=id;});ctx.restart();scrollTo(0,0);}catch(e){toast(e.message);}
   }
@@ -178,6 +191,19 @@ export function workspace(ctx){
     text(risk,(v.marginCall?'Margin call · ':'')+b.leverage+'× · Exposure '+money(v.exposure)+' · Cushion '+money(v.value-v.required));
     risk.classList.toggle('down',v.marginCall);
     text(title,label(id)+' ⌄');text(last,q?price(q.price):'—');
+    title.title=replay()?'Choose another replay':'Choose a stock, ETF or cryptocurrency';
+    const previous=priceBars.at(-2)?.[1];
+    move.className='pt-move '+tone(previous&&q?q.price-previous:0);
+    text(move,q&&previous?percent(q.price-previous,previous)+' · 1m':'');
+    move.hidden=!previous||!q||priceBars.at(-1)[0]-priceBars.at(-2)[0]!==60000;
+    active.hidden=!p;
+    if(p){
+      const pl=p.qty*(p.mark-p.avg);
+      active.className='pt-active '+tone(pl);
+      text(active,(p.qty>0?'Long ':'Short ')+Math.abs(p.qty)+' · '+change(pl)+' open P&L');
+    }
+    tapeList.hidden=replay()||!ctx.prints().length;
+    if(!tapeList.hidden) updatePrints();
     const delay=q?Math.max(0,Math.round((Date.now()-q.at)/1000)):0;
     const src=replay()?ctx.blind()?'Blind replay':tape.date+' · '+tape.source:blocker||q.source+' · '+delay+'s';
     text(source,src);source.classList.toggle('pt-ready',!blocker);
@@ -185,7 +211,7 @@ export function workspace(ctx){
     key.hidden=!!(replay()||store.state.key||!id.startsWith('stock:'));
     const noHistory=!replay()&&!store.state.chartKey&&id.startsWith('stock:');
     const note=ctx.done()?'All positions closed. Open Results to review.':ctx.historyError()|| (noHistory?'Chart builds from live trades. Add Twelve Data in Settings for earlier bars.':'');
-    text(notice,note);notice.hidden=!note;
+    text(notice,note);notice.hidden=!note||note===src;
     for(const [s,btn] of Object.entries(sides)){
       btn.hidden=!p?s==='sell'||s==='cover':p.qty>0?s==='short'||s==='cover':s==='buy'||s==='sell';
       btn.disabled=!!blocker;

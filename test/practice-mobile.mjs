@@ -159,7 +159,7 @@ try {
   assert.equal(filled.fills.length,3);
   assert.equal(filled.fills[2].reason,'Limit');
   assert.equal(filled.fills[2].reference,10490);
-  await view.getByText(/Long 0.1 ·/).waitFor();
+  await view.locator('.pt-positions').getByText(/Long 0.1 ·/).waitFor();
   await fits(view);
 
   // Replay must pause the live feed and keep separate settings, positions

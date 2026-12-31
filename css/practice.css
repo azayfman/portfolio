@@ -75,3 +75,24 @@
   .pt-market .practice-chart canvas { height:clamp(250px,35vh,420px) }
   .pt-side h3 { margin-top:24px }
 }
+.pt-quote { display:grid; gap:10px; margin-bottom:10px }
+.pt-quote .pt-row { flex-wrap:wrap; gap:2px 8px }
+.pt-move { margin-left:auto; font-size:.75rem }
+.pt-active { font-size:.82rem; font-weight:650; text-align:right }
+.pt-tape { margin:6px 0; border-top:1px solid var(--line) }
+.pt-tape summary { cursor:pointer; padding:12px 0; font-weight:620; font-size:.92rem }
+.pt-prints .pt-row { display:grid; grid-template-columns:1fr 1fr 1fr; padding:6px 0; font-size:.82rem }
+.pt-prints .pt-row:first-child { color:var(--soft); font-size:.76rem }
+.pt-prints .pt-row>* { text-align:right }
+.pt-prints .pt-row+.pt-row { border-top:1px solid var(--line) }
+@media (min-width:1000px) {
+  .practice { display:grid; grid-template-columns:minmax(0,1fr) minmax(310px,31%); column-gap:36px }
+  .practice>.pt-row { grid-column:2; grid-row:1 }
+  .pt-account { grid-column:1; grid-row:1; padding-top:0 }
+  .practice>:is(.error,.pt-risk,.pt-desk) { grid-column:1 / -1 }
+  .pt-quote { grid-template-columns:minmax(0,1fr) minmax(225px,34%); align-items:center; column-gap:28px }
+  .pt-quote button { padding-inline:10px }
+  .pt-quote .pt-symbol { padding:0 }
+  .pt-market .pt-player { display:grid; grid-template-columns:minmax(0,1fr) 44%; gap:0 16px }
+  .pt-player .pt-quick { grid-column:2; grid-row:1 / 3; align-self:center }
+}

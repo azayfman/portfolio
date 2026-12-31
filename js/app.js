@@ -1,4 +1,3 @@
-import {practiceView,leavePractice} from './practice.js';
 import {hasLock,screenLock,watchLock} from './lock.js';
 import {account, accountKey, disk} from './accounts.js';
 import {openInsights} from './insights.js';
@@ -16,6 +15,22 @@ import {noteEstimate} from './outlook.js';
 import {pulse} from './pulse.js';
 import {newsView} from './stories.js';
 import {applyTheme, settingsView, unfold} from './settings.js';
+
+// Keep the simulator and its minute-bar pack off the portfolio startup path.
+let activePractice;
+function practiceView(){
+  const slot=document.createElement('div');
+  slot.textContent='Opening practice…';
+  slot.setAttribute('role','status');
+  import('./practice.js').then(module=>{
+    if(!slot.isConnected||tab!=='trade') return;
+    activePractice=module;
+    slot.replaceWith(...module.practiceView());
+  }).catch(()=>{
+    slot.textContent='Practice could not load. Reconnect and reload the app.';
+  });
+  return [slot];
+}
 
 const wide = matchMedia('(min-width: 1000px)');
 wide.addEventListener('change', () => app.render());
@@ -85,7 +100,7 @@ app.go = function go(next, setting = null) {
   const order = Object.keys(TITLES), side = Math.sign(order.indexOf(next) - order.indexOf(tab)), from = spot(tabButton(tab));
   places.set(tab, scrollY);
   if (tab === 'screener' && location.hash.startsWith('#screener')) history.replaceState(null, '', location.pathname + location.search);
-  if (tab === 'trade') leavePractice();
+  if (tab === 'trade') activePractice?.leavePractice();
   tab = next;
   unfold(setting);
   store.set({tab});

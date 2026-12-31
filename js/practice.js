@@ -22,7 +22,7 @@ function start(){
   const done=()=>replay()&&run().index===run().tape.bars.length-1;
   const blind=()=>run().blind&&!done();
   const label=id=>blind()?'Mystery':id.split(':')[1];
-  let quotes={},status={},history={},ohlcError='',feed,subscribed='',controller,player,watcher,failure='',dirty=false,ended=false;
+  let quotes={},status={},history={},prints=[],ohlcError='',feed,subscribed='',controller,player,watcher,failure='',dirty=false,ended=false;
   let benchmarkBars,paintTimer,lastSave=0;
   const quote=id=>replay()?replayQuote(run().tape,run().index):quotes[id];
   const bars=()=>replay()?run().tape.bars.slice(0,run().index+1):history[run().id]||[];
@@ -51,7 +51,10 @@ function start(){
   }
   function edit(change){
     if(ended||failure) throw Error(failure||'Practice closed.');
-    const result=account.edit(change);
+    const result=account.edit((d,r)=>{
+      if(d.mode==='live') rollover(r.book,Date.now());
+      return change(d,r);
+    });
     dirty=false;
     paintSoon();
     return result;
@@ -68,7 +71,7 @@ function start(){
   function pause(){clearInterval(player);player=null;}
   function stop(){
     pause();controller?.abort();feed?.();feed=null;
-    subscribed='';quotes={};status={};
+    subscribed='';quotes={};status={};prints=[];
   }
   function halt(e){failure=e.message;stop();paintSoon();}
   function persist(){
@@ -96,7 +99,11 @@ function start(){
   function onQuote(q){
     if(ended||failure||replay()||document.hidden||!navigator.onLine) return;
     const now=Date.now(),b=run().book;
-    if(q.at<quotes[q.id]?.at||!fresh(q,now)||!tradable(q.id,q.at)||!tradable(q.id,now)) return;
+    if(q.at<b.positions[q.id]?.asOf||q.at<quotes[q.id]?.at||!fresh(q,now)||!tradable(q.id,q.at)||!tradable(q.id,now)) return;
+    if(q.id===run().id){
+      prints.unshift({...q,move:q.price-(quotes[q.id]?.price??q.price)});
+      if(prints.length>20) prints.pop();
+    }
     quotes[q.id]=q;
     liveBar(history[q.id]??=[],q);
     if(b.challenge==='Beat SPY'&&q.id===spy){
@@ -145,12 +152,12 @@ function start(){
     if(replay()){
       if(run().tape.source==='Marilux') benchmarkBars=bundled('SPY '+run().tape.date).bars;
     }else{
-      clock();historyFor(run().id);
+      clock();if(!failure) historyFor(run().id);
     }
     view.reset();paint();
   }
   const ctx={state,replay,run,done,blind,label,quote,bars,benchmark,block,notify,edit,restart,step,play,pause,
-    playing:()=>!!player,watch:fn=>{watcher=fn;},error:()=>failure,historyError:()=>ohlcError};
+    prints:()=>prints,playing:()=>!!player,watch:fn=>{watcher=fn;},error:()=>failure,historyError:()=>ohlcError};
   const view=workspace(ctx);
   function suspend(){persist();stop();paintSoon();}
   function visibility(){if(document.hidden) suspend();else restart();}
@@ -166,6 +173,6 @@ function start(){
     removeEventListener('online',restart);removeEventListener('offline',suspend);
     view.destroy();
   };
-  restart();
+  try{restart();}catch(e){leavePractice();throw e;}
   return view.node;
 }
