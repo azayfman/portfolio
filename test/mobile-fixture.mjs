@@ -2,8 +2,8 @@ import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
 
 // Synthetic portfolio, browser-local routes only.
-export async function mobileFixture(browser,width=320,colorScheme='light') {
-  const page = await browser.newPage({colorScheme,viewport:{width:width,height:740},isMobile:true,hasTouch:true,
+export async function mobileFixture(browser,width=320,colorScheme='light',fixedTime=null) {
+  const page = await browser.newPage({colorScheme,locale:'en-US',timezoneId:'America/New_York',viewport:{width,height:740},isMobile:true,hasTouch:true,
     reducedMotion:'reduce',serviceWorkers:'block'});
   const errors = [];
   page.on('pageerror', e=>errors.push(e.message));
@@ -17,7 +17,8 @@ export async function mobileFixture(browser,width=320,colorScheme='light') {
     try { await route.fulfill({contentType,body:await readFile(new URL(path,root))}); }
     catch { await route.abort(); }
   });
-  await page.addInitScript(()=>{
+  await page.addInitScript(fixedTime=>{
+    const stamp=fixedTime ? Date.parse(fixedTime) : Date.now();
     window.pulses = [];
     const localFiles=[];
     window.showDirectoryPicker=async()=>({
@@ -35,16 +36,17 @@ export async function mobileFixture(browser,width=320,colorScheme='light') {
       'date,symbol,asset,quantity,basis_usd\n'+new Date().toISOString().slice(0,10)+',AAPL,stock,'+(reads++?5:6)+','
     ],'export.csv')}];
     Object.defineProperty(navigator,'vibrate',{value:ms=>window.pulses.push(ms)});
-    const day = 86400000, end = Math.floor(Date.now()/day)*day;
+    const day = 86400000, end = Math.floor(stamp/day)*day;
     const symbols = ['AAPL','MSFT','QQQ','SPY'];
     const trades = [{k:'buy',n:8,p:95,d:end-150*day},{k:'sell',n:2,p:110,d:end-70*day}];
     localStorage['pf:state'] = JSON.stringify({v:3,tab:'portfolio',range:'1Y',cover:true,hideUnits:true,haptics:true,
       items:symbols.map((symbol,i)=>({symbol,type:'stock',trades:i?[]:trades}))});
-    localStorage['pf:quotes'] = JSON.stringify({'stock:AAPL':{price:100,prev:98,at:Date.now(),fetchedAt:Date.now()}});
+    localStorage['pf:quotes'] = JSON.stringify({'stock:AAPL':{price:100,prev:98,at:stamp,fetchedAt:stamp}});
     localStorage['pf:history'] = JSON.stringify(Object.fromEntries(symbols.map((symbol,i)=>['stock:'+symbol,{
-      points:Array.from({length:250},(_,j)=>[end-(250-j)*day,100+Math.sin(j/(3+i))*5]),fetchedAt:Date.now()}])));
+      points:Array.from({length:250},(_,j)=>[end-(250-j)*day,100+Math.sin(j/(3+i))*5]),fetchedAt:stamp}])));
     localStorage['pf:facts'] = JSON.stringify({'stock:AAPL':{ownership:[['4',end/day-5,320193,'0001140361-26-049485']],reports:[end-5*day],dividends:[[end-25*day,1]]}});
-  });
+  },fixedTime);
+  if (fixedTime) await page.clock.setFixedTime(new Date(fixedTime));
   await page.goto('http://localhost/portfolio/');
   const sheet = page.locator('#sheet'), view = page.locator('#view');
   const click = (name,root=sheet)=>root.getByRole('button',{name,exact:true}).click();
