@@ -122,13 +122,101 @@ export function practiceChart(){
   const full=control(icon('M3 9V3h6M15 3h6v6M21 15v6h-6M9 21H3v-6'),'Expand chart',()=>expand(!expanded()));
   const tools=group('Chart options',settings,full);
   const toolbar=el('div',{class:'pc-tools'},group('Chart interval',intervals),group('Chart style',types),zoomTools,tools);
-  const overlays=group('Indicators',studies);overlays.classList.add('pc-indicators');
+  const move=control('Exits','Adjust linked exits on chart',()=>edit(!draft));
+  move.hidden=true;
+  const overlays=group('Indicators',studies,move);overlays.classList.add('pc-indicators');
   const stage=el('div',{class:'pc-stage'},canvas);
   const symbol=el('strong'),feed=el('span');
   const heading=el('div',{class:'pc-heading'},symbol,feed);
   const actions=el('div',{class:'pc-actions'});
-  const node=el('section',{class:'practice-chart','aria-label':'Price history'},heading,toolbar,panel,details,candle,stage,scroll,overlays,actions);
+  const stops=level('stop','Stop-loss'),targets=level('take','Take-profit');
+  const hint=el('p',{role:'status'});
+  const apply=control('Apply exits','Apply exits',submitExits);
+  const editor=el('div',{class:'pc-editor',hidden:true},stops.field,targets.field,hint,
+    control('Cancel','Cancel exit changes',()=>edit(false)),apply);
+  const node=el('section',{class:'practice-chart','aria-label':'Price history'},heading,toolbar,panel,details,candle,stage,scroll,overlays,editor,actions);
   const pressed=(b,on)=>b.setAttribute('aria-pressed',String(on));
+
+  // Handle gestures are isolated from chart scrubbing. Edits remain local
+  // until Apply, and cannot be submitted after switching or closing a trade.
+  let draft=null,drag=null;
+  const tradeKey=({id,position:p})=>p&&[id,p.tradeId,p.at,p.qty,p.guard?.stop,p.guard?.take,p.guard?.trail].join('|');
+  function edit(on){
+    drag=null;draft=on?tradeKey(data):null;
+    editor.hidden=!on;
+    move.setAttribute('aria-expanded',String(on));
+    for(const {key,handle,input} of [stops,targets]){
+      handle.hidden=!on;
+      if(on) input.value=data.position.guard?.[key]??'';
+    }
+    if(on){end=cursor=null;validate();}
+    schedule();
+  }
+  function validate(){
+    const {mark,qty}=data.position,direction=Math.sign(qty);
+    const stop=stops.read(),take=targets.read();
+    const invalid=[stops,targets].some(l=>l.input.validity.badInput);
+    const error=invalid?'Enter valid prices.':
+      stop!=null&&(!(stop>0)||(mark-stop)*direction<=0)?'Stop must be '+(qty>0?'below ':'above ')+price(mark)+'.':
+      take!=null&&(!(take>0)||(take-mark)*direction<=0)?'Target must be '+(qty>0?'above ':'below ')+price(mark)+'.':'';
+    hint.textContent=error||'Drag or type a price. Clear to remove. First trigger closes the full position.'+
+      (data.position.guard?.trail?' Trailing stop stays active.':'');
+    hint.classList.toggle('down',!!error);
+    const guard=data.position.guard;
+    apply.disabled=!!error||!!drag||((guard?.stop??null)===stop&&(guard?.take??null)===take);
+  }
+  function submitExits(){
+    if(!draft||draft!==tradeKey(data)||!data.onProtect) return;
+    validate();
+    if(apply.disabled) return;
+    try{
+      if(data.onProtect({stop:stops.read(),take:targets.read(),trail:data.position.guard?.trail})!==false) edit(false);
+    }catch(error){hint.textContent=error.message;}
+  }
+  function level(key,name){
+    const input=el('input',{type:'number',min:0,step:'any',inputmode:'decimal',placeholder:'Optional',oninput:schedule});
+    const handle=button('',()=>input.focus(),'pc-handle pc-'+key,{hidden:true,'aria-label':'Move '+name});
+    const read=()=>input.value===''?null:input.valueAsNumber;
+    const suggested=()=>data.position.mark*(1+(key==='stop'?-.005:.005)*Math.sign(data.position.qty));
+    const value=()=>read()>0?read():suggested();
+    const set=v=>{
+      if(v<=0) return;
+      input.value=String(Number(v.toFixed(clamp(4-Math.floor(Math.log10(v)),2,14))));
+      schedule();
+    };
+    handle.addEventListener('touchstart',e=>e.stopPropagation(),{passive:true});
+    handle.addEventListener('pointerdown',e=>{
+      if(!geometry||!draft||drag||e.button!==0) return;
+      handle.setPointerCapture(e.pointerId);
+      drag={id:e.pointerId,geometry,y:e.clientY,price:value()};
+    });
+    handle.addEventListener('pointermove',e=>{
+      if(e.pointerId!==drag?.id) return;
+      const {high,low,bottom,top}=drag.geometry;
+      if(!drag.moved&&Math.abs(drag.y-e.clientY)<2) return;
+      drag.moved=true;
+      set(clamp(drag.price+(drag.y-e.clientY)*(high-low)/(bottom-top),low,high));
+    });
+    let moved=false;
+    function finish(e){
+      if(e.pointerId!==drag?.id) return;
+      moved=drag.moved;
+      drag=null;schedule();
+    }
+    for(const type of ['pointerup','pointercancel','lostpointercapture']) handle.addEventListener(type,finish);
+    handle.addEventListener('click',e=>{
+      if(moved&&e.detail) e.stopImmediatePropagation();
+      moved=false;
+    },true);
+    handle.addEventListener('keydown',e=>{
+      if(e.key!=='ArrowUp'&&e.key!=='ArrowDown') return;
+      e.preventDefault();
+      const v=value(),tick=10**clamp(Math.floor(Math.log10(v))-4,-14,-2);
+      set(v+(e.key==='ArrowUp'?tick:-tick));
+    });
+    stage.append(handle);
+    return {key,handle,input,field:el('label',{},name+' ($)',input),read,value};
+  }
 
   // A viewport overlay works on iPhone and keeps the app's modal tickets
   // above the plot. Leave the chart mounted so zoom and live data survive.
@@ -243,6 +331,8 @@ export function practiceChart(){
     symbol.textContent=data.blind?'Mystery':data.label||data.id?.split(':').at(-1)||'Market';
     feed.textContent=data.blind?'Blind replay':data.replay?'Replay':data.source||'';
     const total=bars.length;
+    move.hidden=!(data.position?.mark>0&&data.onProtect&&total);
+    if(draft) validate();
     const count=Math.min(total,windowSize??Math.max(30,Math.floor(w/7)));
     const right=end===null?total:Math.max(count,bars.findLastIndex(b=>b[0]<=end)+1);
     const start=right-count;
@@ -281,8 +371,14 @@ export function practiceChart(){
         if(estimate!=null){ high=Math.max(high,estimate); low=Math.min(low,estimate); }
       }
     }
+    if(draft){
+      high=Math.max(high,stops.value(),targets.value(),data.position.mark);
+      low=Math.min(low,stops.value(),targets.value(),data.position.mark);
+    }
     const pad=Math.max((high-low)*.10,high*.00008);
     high+=pad; low=Math.max(0,low-pad);
+    // Freeze the price scale while dragging, including during new quotes.
+    if(drag) ({high,low}=drag.geometry);
     const volHeight=flags.volume&&maxVol>0 ? Math.floor(h*.15):0;
     const top=10,bottom=h-28-volHeight;
     ctx.font='500 11px "DM Sans", system-ui';
@@ -290,7 +386,7 @@ export function practiceChart(){
     const step=width/Math.max(count,5);
     const x=j=>(j+.5)*step;
     const y=p=>top+(high-p)/(high-low)*(bottom-top);
-    geometry={start,count,selected,width,step};
+    geometry={start,count,selected,width,step,top,bottom,high,low};
     const line=(x1,y1,x2,y2,ink,size=1)=>{
       ctx.strokeStyle=ink;ctx.lineWidth=size;ctx.beginPath();ctx.moveTo(x1,y1);
       ctx.lineTo(x2,y2);ctx.stroke();
@@ -369,7 +465,7 @@ export function practiceChart(){
       const occupied=[];
       const levels=tradingLevels(data.position,data.orders??[],data.id);
       for(const [label,value,tone] of levels){
-        if(value<low || value>high) continue;
+        if(value<low || value>high || (draft&&(label==='Stop'||label==='TP'))) continue;
         const py=y(value);
         ctx.setLineDash([4,4]);line(0,py,width,py,color(tone));ctx.setLineDash([]);
         if(occupied.some(n=>Math.abs(n-py)<19)) continue;
@@ -401,6 +497,15 @@ export function practiceChart(){
       ctx.lineWidth=1.5;ctx.strokeStyle=color('ground');ctx.stroke();
     }
     pill(price(guide),w,py,highlight,color('ground'));
+    if(draft) for(const {key,value,handle,read} of [stops,targets]){
+      const v=value(),py=y(v),stop=key==='stop';
+      handle.style.top=clamp(py,20,h-20)+'px';
+      handle.textContent=(read()>0?'':'＋ ')+(stop?'SL ':'TP ')+price(v);
+      handle.classList.toggle('pc-suggest',!(read()>0));
+      if(read()>0){
+        ctx.setLineDash([6,3]);line(0,py,width,py,stop?negative:positive,1.5);ctx.setLineDash([]);
+      }
+    }
   }
 
   function inspect(px){
@@ -479,6 +584,8 @@ export function practiceChart(){
       }
       if((next.interval===1||next.interval===5) && next.interval!==data.interval) setIntervalSeconds(next.interval*60);
       if(seconds<60&&!next.seconds?.length) setIntervalSeconds(60);
+      if(draft&&(tradeKey(next)!==draft||!next.onProtect||!(next.position?.mark>0)||
+        !(seconds<60?next.seconds:next.bars)?.length)) edit(false);
       data=next;
       changed();
     },

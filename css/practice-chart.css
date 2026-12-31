@@ -90,3 +90,21 @@ html:has(.pc-expanded) #note { z-index:31 }
   .pc-expanded .pc-actions:not(:empty) { grid-column:2 }
   .pc-expanded .pc-control { min-height:33px }
 }
+
+.practice-chart .pc-editor {
+  display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:6px;
+  font-size:.78rem; padding:10px; background:var(--sunk); border-radius:14px;
+}
+.practice-chart .pc-editor input { display:block; margin-top:4px; min-height:42px; background:var(--surface); min-width:0 }
+.practice-chart .pc-editor p { grid-column:1/-1; line-height:1.35 }
+.practice-chart .pc-editor .pc-control:last-child { background:var(--surface); color:var(--accent) }
+.practice-chart .pc-handle {
+  position:absolute; transform:translateY(-50%); padding:0 6px; min-height:40px; max-width:48%;
+  font-size:.75rem; font-weight:700; border-radius:12px; border:1px solid;
+  cursor:ns-resize; touch-action:none; user-select:none; -webkit-user-select:none;
+  -webkit-touch-callout:none; background:var(--surface); overflow-wrap:anywhere;
+}
+.practice-chart .pc-handle.pc-stop { left:0; color:var(--down) }
+.practice-chart .pc-handle.pc-take { right:0; color:var(--up) }
+.practice-chart .pc-handle.pc-suggest { border-style:dashed }
+.practice-chart .pc-indicators .pc-control[aria-expanded=true] { background:var(--sunk) }
