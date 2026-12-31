@@ -76,9 +76,9 @@ function accountPerformance() {
   const start=series[0], end=series.at(-1), annual=annualReturn(series);
   return section('Account return including cash',
     note(dateName(start.date)+' – '+dateName(end.date)+'. Starts at the first available end-of-day balance. Deposits count at the start of the day and withdrawals at the end. Includes recorded dividends only.'),
-    grid(fact('Time-weighted return',percent(end.index-1,2)),
-      fact('Maximum drawdown',percent(stats.drawdown,2)),
-      annual===null?null:fact('Annual money-weighted return',percent(annual,2)),
+    grid(fact('Time-weighted return',percent(end.index-1,1)),
+      fact('Maximum drawdown',percent(stats.drawdown,1)),
+      annual===null?null:fact('Annual money-weighted return',percent(annual,1)),
       store.state.hidden ? null : fact('Gain excluding transfers',change(end.gain))));
 }
 

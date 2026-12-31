@@ -4,7 +4,7 @@ import {netMove,observations,outcomes} from './journal.js';
 import {outletOn,outletOf} from './news.js';
 import {percent,tone,when} from './math.js';
 
-const gain = n => el('span',{class:tone(n)},percent(n,2));
+const gain = n => el('span',{class:tone(n)},percent(n,1));
 const rate = n => (n*100).toFixed(1)+'%';
 const note = (...children) => el('p',{class:'fine'},...children);
 const reasons = {announcement:'Announcement',denial:'Denial',ended:'Talks off',timeout:'Five sessions',missing:'Missing prices',skipped:'Response before entry'};

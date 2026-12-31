@@ -74,7 +74,7 @@ function screenHistory() {
         el('b',{},r.score+'/5 · '+r.count.toLocaleString()+' observations on '+r.dates+' dates'),
         el('p',{},'Mean ',gain(r.mean),' · Difference from SPY ',gain(r.difference)),
         el('p',{class:'fine'},(100*r.beat/r.count).toFixed(1)+'% beat SPY. '+r.missing+' missing. ',
-          r.missing ? 'Counting missing trades as total losses gives a '+percent(r.stress,2)+' difference from SPY.' : ''))),
+          r.missing ? 'Counting missing trades as total losses gives a '+percent(r.stress,1)+' difference from SPY.' : ''))),
       el('p',{class:'fine'},'Every 21 sessions, rank current-list symbols by trailing 20-session dollar turnover. Test up to 500 above $5 million a day with 200 sessions of history. Buy at the following close and hold 21 sessions. SPY uses the same dates.'),
       el('p',{class:'fine'},'This retrospective sample uses DefeatBeta price data and current ticker coverage. Missing delisted firms, shared trading dates and small groups can distort the result. Excludes dividends, fees and slippage.')));
 }

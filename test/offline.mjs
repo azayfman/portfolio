@@ -1,5 +1,6 @@
 // Runs the real app in a browser with made-up prices: load, lose the connection, reopen, reconnect.
 // Needs Playwright. SHOTS=<folder> also saves screenshots.
+import replay from '../js/rumor-replay.js';
 import {lastClosed,closeOf} from '../js/market.js';
 import assert from 'node:assert/strict';
 import {createServer} from 'node:http';
@@ -235,6 +236,12 @@ async function checkScreener() {
   assert.equal(await results.count(), 2);
   assert.match(await results.first().innerText(), /5\/5/);
   await click('Rumors 1');
+  const historical=p.locator('#historical-rumors');
+  await historical.locator(':scope > summary').click();
+  await historical.getByLabel('Historical cost per side').selectOption('0');
+  assert.ok((await historical.innerText()).includes((100*replay.all.spy).toFixed(2)+'% gross'));
+  assert.ok((await historical.innerText()).includes((100*replay.all.strategy).toFixed(2)+'%'));
+  await historical.locator(':scope > summary').click();
   assert.equal(await results.count(), 1);
   assert.match(await results.first().innerText(), /Alpha denies/);
   const filters = p.locator('#scan-more > summary');
