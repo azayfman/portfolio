@@ -1,4 +1,6 @@
 // Practice-only snapshots. No account storage, quote fetches or real portfolio data.
+import {marketDay} from './market.js';
+import {roundTrips,streaks,breakdown,leverageScenarios,recurring,emotions} from './practice-performance.js';
 import {el,button} from './dom.js';
 import {money,price,percent,change,tone} from './math.js';
 import {actions,totals} from './practice-engine.js';
@@ -54,7 +56,7 @@ function download(data){
 
 function groups(title,rows){
   return el('section',{class:'ps-group'},el('h3',{},title),rows.map(r=>el('div',{class:'ps-row'},
-    el('span',{},r.title,el('small',{},r.n+' '+(r.n===1?'exit':'exits')+' · '+rate(r.wins,r.n)+' won')),pnl(r.profit))));
+    el('span',{},r.title,el('small',{},r.n+' '+(r.n===1?'trade':'trades')+' · '+rate(r.wins,r.n)+' won')),pnl(r.profit))));
 }
 
 function outcomes(wins,losses,flat){
@@ -137,11 +139,105 @@ function realizedHistory(exits){
   return el('figure',{},plot,el('figcaption',{class:'fine'},'Realized P&L by exit · Low '+change(low)+' · High '+change(high)));
 }
 
+function calendar(book,blind,trades){
+  if(blind||!book.daily?.length) return null;
+  const months=new Map(),counts=new Map();
+  for(const row of book.daily){
+    const month=new Date(row[0]).toISOString().slice(0,7);
+    if(!months.has(month)) months.set(month,[]);
+    months.get(month).push(row);
+  }
+  for(const trade of trades){
+    const day=marketDay(trade.at);
+    counts.set(day,(counts.get(day)??0)+1);
+  }
+  const keys=[...months.keys()];
+  let index=keys.length-1;
+  const title=el('h3'),days=el('div',{class:'ps-days'}),selected=el('div',{'aria-live':'polite'});
+  const prev=button('‹',()=>draw(-1),'ps-arrow',{'aria-label':'Previous active month'});
+  const next=button('›',()=>draw(1),'ps-arrow',{'aria-label':'Next active month'});
+  function draw(step){
+    index+=step;
+    const rows=months.get(keys[index]),first=new Date(keys[index]+'-01T00:00:00Z');
+    prev.disabled=!index;next.disabled=index===keys.length-1;
+    title.textContent=first.toLocaleString('en-US',{month:'long',year:'numeric',timeZone:'UTC'});
+    days.replaceChildren(...['Su','Mo','Tu','We','Th','Fr','Sa'].map(d=>el('small',{},d)));
+    for(let i=0;i<first.getUTCDay();i++) days.append(el('span'));
+    for(let at=+first;new Date(at).getUTCMonth()===first.getUTCMonth();at+=86400000){
+      const day=new Date(at).getUTCDate(),row=rows.find(r=>r[0]===at);
+      if(!row){days.append(el('span',{},day));continue;}
+      const net=row[2]-row[1],label=new Date(at).toLocaleString('en-US',{month:'short',day:'numeric',timeZone:'UTC'});
+      const cell=button([day,el('small',{},net>0?'+':net<0?'−':'=')],choose,'ps-day '+tone(net),
+        {'aria-label':label+' · '+change(net),'aria-pressed':'false'});
+      function choose(){
+        for(const b of days.querySelectorAll('button')) b.setAttribute('aria-pressed',String(b===cell));
+        selected.replaceChildren(grid(metric(label+' · P&L',pnl(net)),metric('Completed trades',counts.get(at)??0),
+          metric('Starting equity',money(row[1])),metric('Last equity',money(row[2]))));
+      }
+      days.append(cell);
+      if(row===rows.at(-1)) choose();
+    }
+  }
+  draw(0);
+  return el('details',{},el('summary',{},'Daily P&L'),el('div',{class:'ps-row'},prev,title,next),days,selected,
+    fine('New York days with recorded equity. Changes include open positions, financing and any gaps since the previous recorded day.'));
+}
+
+function excursions(t){
+  if(!excursionsAvailable(t)) return null;
+  return [metric('Best open P&L',pnl(t.mfe)),metric('Worst open P&L',pnl(t.mae))];
+}
+
+function positions(book,trades,blind){
+  const live=Object.entries(book.positions).filter(([,p])=>excursionsAvailable(p));
+  if(!live.length&&!trades.length) return null;
+  const list=el('div'),more=button('Show more trades',append);
+  let i=trades.length;
+  function append(){
+    const stop=Math.max(i-20,0);
+    while(i>stop){
+      const t=trades[--i];
+      list.append(el('section',{class:'ps-review'},
+        el('div',{class:'ps-row'},el('span',{},(blind?'':symbol(t.id)+' · ')+(t.side==='sell'?'Long':'Short'),
+          el('small',{},time(t.at,blind))),pnl(t.profit)),
+        fine(t.tag+' · '+t.reason+' · '+duration(t.at-t.since)),
+        grid(metric('Entry fills',t.entries),metric('Exit fills',t.exits),excursions(t))));
+    }
+    more.hidden=!i;
+  }
+  append();
+  return el('details',{},el('summary',{},'Positions & excursions'),
+    fine('Best and worst open P&L use observed prices during each position. Earlier fills may lack this history.'),
+    live.map(([id,p])=>el('section',{class:'ps-review'},el('h3',{},blind?'Open position':symbol(id)+' · Open'),grid(excursions(p)))),
+    list,more);
+}
+function excursionsAvailable(t){return Number.isFinite(t.mfe)&&Number.isFinite(t.mae);}
+
+function patterns(trades){
+  const rows=recurring(trades);
+  return el('details',{},el('summary',{},'Patterns to review'+(rows.length?' · '+rows.length:'')),
+    rows.length?rows.map(r=>el('section',{class:'ps-review'},el('div',{class:'ps-row'},
+      el('span',{},r.title,el('small',{},r.losses+' losses in '+r.n+' trades')),pnl(r.profit)),fine(r.prompt))):
+      fine('No recurring losses detected yet.'),
+    fine('Shows the largest net loss in each category with at least three trades and two thirds losing. Groups may overlap. A pattern does not establish a cause.'));
+}
+
+function scenarios(trades,book){
+  const levels=[...new Set([1,2,4,5,10,book.leverage])].filter(n=>n>0).sort((a,b)=>a-b);
+  const limits=breakdown(trades,t=>t.leverage?t.leverage+'× limit':null);
+  return el('details',{},el('summary',{},'Leverage comparison'),
+    limits.length?groups('Actual results by entry limit',limits):null,
+    el('h3',{},'What if you used the full limit?'),
+    fine('Resizes each completed trade independently against '+money(book.initial)+' in starting equity. Prices and fixed fees stay the same. Excludes compounding, financing, liquidity limits and forced exits.'),
+    leverageScenarios(trades,book.initial,levels).map(r=>el('div',{class:'ps-row'},
+      el('span',{},r.leverage+'×',el('small',{},'Worst trade '+change(r.worst))),
+      el('span',{},pnl(r.average),el('small',{},'Per trade')))));
+}
+
 function results({book,benchmark,blind}){
-  const {value,open}=totals(book),net=value-book.initial, s=summary(book.fills);
-  const exits=book.fills.filter(f=>f.profit!=null);
-  const losses=exits.filter(f=>f.profit<0).length;
-  const fee=book.fills.reduce((n,f)=>n+(f.fee??0),0);
+  const {value,open}=totals(book),net=value-book.initial,trades=roundTrips(book),s=summary(trades);
+  const exits=book.fills.filter(f=>f.profit!=null),losses=trades.filter(f=>f.profit<0).length;
+  const fee=book.fills.reduce((n,f)=>n+(f.fee??0),0),cost=book.fills.reduce((n,f)=>n+f.cost,0);
   const hero=el('div',{class:'ps-hero'},
     fine('Total P&L'),el('div',{class:'ps-amount'},pnl(net),el('small',{},percent(net,book.initial))),
     grid(metric('Equity',money(value)),metric('Starting cash',money(book.initial)),
@@ -149,12 +245,14 @@ function results({book,benchmark,blind}){
       Number.isFinite(benchmark)?[metric('SPY return',percent(benchmark,1)),
         metric('Gap vs SPY',((net/book.initial-benchmark)*100).toFixed(2)+' pp')]:null),equityHistory(book,blind));
   const costs=el('details',{},el('summary',{},'Trading costs'),realizedHistory(exits),grid(
-    metric('Fill difference',money(s.cost-fee)),metric('Fees',money(fee)),metric('Financing',money(book.financing??0))),
+    metric('Fill difference',money(cost-fee)),metric('Fees',money(fee)),metric('Financing',money(book.financing??0))),
     fine('Fill difference is the absolute gap between the fill and reference prices times quantity. Realized and open P&L include fees. Total P&L also deducts financing.'));
-  if(!s.count) return [hero,fine('Close a position to see win rate, payoff ratio and performance by strategy and entry hour.'),costs];
+  const history=[calendar(book,blind,trades),positions(book,trades,blind),costs];
+  if(!s.count) return [hero,fine('Fully close a position to see trading statistics. Partial exits already count toward realized P&L.'),...history];
   const tags=s.byTag.filter(r=>!['Rumor','News'].includes(r.title));
   const paired=['Rumor','News'].map(name=>s.byTag.find(r=>r.title===name));
-  const netExits=exits.reduce((sum,f)=>sum+f.profit,0);
+  const netExits=trades.reduce((sum,f)=>sum+f.profit,0);
+  const run=streaks(trades),moods=breakdown(trades,t=>t.emotion&&t.emotion!=='Unspecified'?t.emotion:null);
   return [hero,
     el('section',{class:'ps-group'},el('h3',{},'Closed trades'),
       outcomes(s.wins,losses,s.count-s.wins-losses),
@@ -163,17 +261,20 @@ function results({book,benchmark,blind}){
         metric('Average win',s.avgWin==null?'—':pnl(s.avgWin)),
         metric('Average loss',s.avgLoss==null?'—':pnl(s.avgLoss)),
         metric('Payoff ratio',s.avgLoss==null||s.avgWin==null?'—':ratio(s.avgWin/-s.avgLoss)),
-        metric('P&L per exit',pnl(netExits/s.count)),
-        metric('Average hold',duration(s.duration)),metric('Max drawdown',percent(book.drawdown,1))),
-      fine('Each partial exit counts once. Profit factor divides total wins by total losses. Payoff ratio compares average win and loss sizes.')),
-    costs,
+        metric('P&L per trade',pnl(netExits/s.count)),
+        metric('Average hold',duration(s.duration)),metric('Max drawdown',percent(book.drawdown,1)),
+        metric('Current streak',run.current?Math.abs(run.current)+(run.current>0?' winning':' losing'):'Flat'),
+        metric('Longest win / loss',run.wins+' / '+run.losses)),
+      fine(s.count+' completed · '+exits.length+' exit fills. Partial exits combine when the position closes. A flat trade ends a streak. Profit factor divides total wins by total losses. Payoff ratio compares average win and loss sizes.')),
+    ...history,patterns(trades),scenarios(trades,book),
     el('section',{class:'ps-group'},el('h3',{},'Rumor vs news'),
       grid(paired.map((row,i)=>metric(i?'News':'Rumor',row?
         [pnl(row.profit),el('small',{},row.wins+' of '+row.n+' won')]: '—'))),
       paired.every(Boolean)?null:fine('Use Rumor or News when entering a trade to compare them here.')),
     tags.length?groups('Other strategies',tags):null,
+    moods.length?groups('Entry emotions',moods):null,
     groups('Entry hours',s.byHour),
-    fine('Ranked by realized P&L. Hours use the first entry in Eastern time.'+(tags.some(r=>r.title==='Mixed')?' Mixed combines positions built with different tags.':''))];
+    fine('Ranked by realized P&L. Hours and emotions use the first entry in Eastern time.'+(tags.some(r=>r.title==='Mixed')?' Mixed combines positions built with different tags.':''))];
 }
 
 function fillItem(f,blind){

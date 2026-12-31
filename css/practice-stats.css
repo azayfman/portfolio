@@ -103,3 +103,9 @@
 .ps-equity-curve .ps-row { font-size:.84rem; padding:6px 0 }
 .ps-equity-curve .ps-history { margin:5px 0; overflow:visible }
 .ps-equity-curve input[type=range] { accent-color:var(--accent); padding:0; box-shadow:none; border:0; min-height:36px; background:transparent; margin:0 auto 6px }
+.ps-arrow { width:44px; height:44px; border-radius:50%; font-size:1.4rem; background:var(--sunk) }
+.ps-days { display:grid; grid-template-columns:repeat(7,minmax(0,1fr)); gap:4px; text-align:center; font-size:.85rem }
+.ps-days > span, .ps-days > small { color:var(--soft); align-self:center }
+.ps-day { min-height:44px; padding:0; border-radius:10px; font-weight:700; background:var(--sunk) }
+.ps-day small { display:block; line-height:.9; font-size:.9rem; color:inherit }
+.ps-day[aria-pressed=true] { box-shadow:inset 0 0 0 2px currentColor }
