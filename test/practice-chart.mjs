@@ -43,11 +43,21 @@ try{
     await frame();
     assert.equal(await index(),'79');
     assert.doesNotMatch(await root.innerHTML(),/AAPL|2025/);
+    const toggle=root.getByRole('switch',{name:'Pattern guide'});
+    const action=root.locator('.pc-verdict');
+    await toggle.click();
+    assert.equal(await action.innerText(),'Hold');
+    await root.locator('.pc-guide summary').click();
+    await fits(root);
+    assert.doesNotMatch(await root.innerHTML(),/AAPL|2025/);
+    await root.locator('.pc-guide summary').click();
     await select(/VWAP/);
     await select(/EMA 9/);
     assert.match(await root.textContent(),/VWAP 139.00/);
     await select('Five-minute bars');
     assert.equal(await index(),'16');
+    assert.equal(await action.innerText(),'Wait');
+    assert.match(await root.locator('.pc-reason').textContent(),/15 of 21/);
     // The final five-minute bucket has only four known minutes.
     assert.match(await plot.getAttribute('aria-valuetext'),/10:45 ET, open 174.00, high 179.00, low 174.00, close 178.00, Vol 400 .*VWAP 139.00/);
     await key('Home');
@@ -89,6 +99,23 @@ try{
     assert.equal(await root.getByRole('button',{name:'Quick order'}).count(),1);
     assert.doesNotMatch(await root.innerHTML(),/AAPL|2025/);
     assert.match(await root.textContent(),/Blind replay/);
+    assert.equal(await action.innerText(),'Hold');
+    await page.evaluate(()=>{
+      const {bars,id}=window.live;
+      const falling=bars.map(([t,c])=>[t,300-c,301-c,302-c,299-c]);
+      window.testChart.update({id,bars:falling,blind:true,replay:true,position:{qty:1,avg:200},orders:[],fills:[]});
+    });
+    await frame();
+    assert.equal(await action.innerText(),'Sell');
+    await fits(root);
+    await page.evaluate(()=>{
+      const {bars,id}=window.live;
+      window.testChart.update({id,bars,blind:true,replay:true,orders:[],fills:[]});
+    });
+    await frame();
+    assert.equal(await action.innerText(),'Buy');
+    await toggle.click();
+    assert.equal(await action.isVisible(),false);
     await page.keyboard.press('Escape');
     await frame();
     assert.equal(await root.getByRole('button',{name:'Quick order'}).count(),0);

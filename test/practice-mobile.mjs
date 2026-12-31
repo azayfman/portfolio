@@ -111,6 +111,23 @@ try {
   await click('Line chart',view);
   await view.getByRole('button',{name:'Line chart',pressed:true}).waitFor();
   await click('Candles',view);
+  const guide=view.getByRole('switch',{name:'Pattern guide'});
+  const verdict=view.locator('.pc-verdict');
+  const expectCall=action=>verdict.filter({hasText:new RegExp('^'+action+'$')}).waitFor();
+  const priorGuide=await book();
+  assert.equal(await guide.isChecked(),false);
+  await guide.click();
+  await expectCall('Buy');
+  assert.equal(await guide.isChecked(),true);
+  await view.locator('.pc-guide summary').click();
+  await view.locator('.pc-evidence').filter({hasText:/RSI .*bullish/}).waitFor();
+  await fits(view);
+  await view.locator('.pc-guide summary').click();
+  await click('Five-minute bars',view);
+  await expectCall('Wait');
+  await click('One-minute bars',view);
+  await expectCall('Buy');
+  assert.deepEqual(await book(),priorGuide);
   await fits(view);
 
   // The price goes stale while the order is being composed. Neither a
@@ -124,6 +141,8 @@ try {
   await submitBuy(true);
   await page.evaluate(()=>window.exchange.trade(7000,16000));
   await sheet.getByText(/Price stale/).waitFor();
+  await expectCall('Wait');
+  assert.match(await view.locator('.pc-reason').textContent(),/Price stale/);
   assert.deepEqual(await book(),initial);
   await emit(10600);
   await submitBuy(false);
@@ -139,6 +158,7 @@ try {
   await fits(sheet);
   await click('Place buy order');
   await close();
+  await expectCall('Hold');
   const bought=await book();
   assert.equal(bought.fills.length,1);
   assert.equal(bought.positions['crypto:BTC'].qty,.125);
@@ -162,8 +182,11 @@ try {
   await advanceTo(30000);
   await tab('trade');
   assert.deepEqual(await book(),bought);
+  assert.equal(await guide.isChecked(),true);
+  await expectCall('Wait');
   await view.getByRole('button',{name:'Sell',exact:true,disabled:true}).waitFor();
   await emit(11000);
+  await expectCall('Hold');
   await click('Sell',view);
   assert.equal(await amount.inputValue(),'0.125');
   await sheet.getByText('+$48.40',{exact:true}).waitFor();
@@ -217,6 +240,10 @@ try {
   await view.locator('.pt-source').filter({hasText:/Blind replay/}).waitFor();
   await view.locator('canvas[aria-valuemax="30"]').waitFor();
   const {id,tape}=await replay();
+  await view.locator('.pc-context').filter({hasText:/Mystery · 1m/}).waitFor();
+  await guide.click();
+  assert.equal(await verdict.isVisible(),false);
+  assert.equal(await page.evaluate(()=>JSON.parse(localStorage['pf:practice']).patternGuide),false);
   assert.ok(!(await view.innerText()).includes(tape.date));
   assert.ok(!(await view.innerText()).includes(id.split(':')[1]));
   await click('Settings',header);

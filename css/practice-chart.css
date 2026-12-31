@@ -108,3 +108,25 @@ html:has(.pc-expanded) #note { z-index:31; bottom:auto; top:32dvh; max-width:cal
 .practice-chart .pc-handle.pc-take { right:60px; color:var(--up) }
 .practice-chart .pc-handle.pc-suggest { border-style:dashed }
 .practice-chart .pc-indicators .pc-control[aria-expanded=true] { background:var(--sunk) }
+
+/* A recommendation is a readout. Only the labeled switch changes state. */
+.pc-guide { font-size:.82rem; line-height:1.36; overflow-wrap:anywhere }
+.pc-guide-row,.pc-guide-switch,.pc-guide-body { display:flex; align-items:center; gap:8px }
+.pc-guide-row { justify-content:space-between; flex-wrap:wrap }
+.pc-guide-switch { min-height:40px; font-weight:650; color:var(--ink); text-align:start }
+.pc-guide-switch span { flex:none; width:34px; height:20px; border-radius:20px; background:var(--soft); padding:3px }
+.pc-guide-switch span::after { content:''; display:block; width:14px; height:14px; border-radius:50%; background:var(--surface) }
+.pc-guide-switch[aria-checked=true] span { background:var(--accent) }
+.pc-guide-switch[aria-checked=true] span::after { margin-left:auto }
+.pc-verdict { font-size:.85rem; font-weight:750; border-radius:20px; padding:4px 14px; background:var(--sunk); color:var(--soft) }
+.pc-verdict[data-action=Buy] { color:var(--up); background:var(--mint) }
+.pc-verdict[data-action=Sell] { color:var(--down); background:var(--coral) }
+.pc-verdict[data-action=Hold] { color:var(--wait); background:var(--warn-bg) }
+.pc-guide-body { flex-wrap:wrap; justify-content:space-between; gap:2px 8px; padding-bottom:8px }
+.pc-guide-body > div { flex:1 1 65%; min-width:0 }
+.pc-reason,.pc-context { display:block }
+.pc-context,.pc-guide details p { color:var(--soft); font-size:.75rem; margin-top:3px }
+.pc-guide details[open] { flex-basis:100%; min-width:0 }
+.pc-guide details summary { min-height:40px; gap:8px }
+.pc-guide details p { line-height:1.45; margin:0 0 8px }
+.pc-guide details .pc-evidence { white-space:pre-line; color:var(--ink); font-variant-numeric:tabular-nums }

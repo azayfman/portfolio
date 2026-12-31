@@ -126,7 +126,13 @@ function orderShortcuts(ctx){
 }
 export function workspace(ctx){
   const {run,replay,edit,quote,block,label}=ctx;
-  const chart=practiceChart(),player=replayControls(ctx),curve=equityWidget(),tools=marketTools(ctx,focus);
+  const chart=practiceChart({
+    guideEnabled:ctx.state().patternGuide===true,
+    saveGuide(enabled){
+      try{edit(data=>{data.patternGuide=enabled;});}
+      catch(e){toast(e.message);return false;}
+    }
+  }),player=replayControls(ctx),curve=equityWidget(),tools=marketTools(ctx,focus);
   const accountLine=div('account'),equity=div('amount'),gain=div('gain'),power=el('b'),today=el('b'),risk=div('risk');
   const tool=(label,path,fn)=>button([icon(path),el('span',{},label)],fn,'pt-tool',{'aria-label':label,title:label});
   const settings=tool('Settings','M3 7h9m5 0h4M3 17h4m5 0h9M12 7a2.5 2.5 0 1 0 5 0 2.5 2.5 0 1 0-5 0M7 17a2.5 2.5 0 1 0 5 0 2.5 2.5 0 1 0-5 0',()=>setup(ctx));
@@ -396,10 +402,12 @@ export function workspace(ctx){
     }
     // The clock, other holdings and scanner quotes still refresh the desk.
     // Only redraw the chart for an active print, history load or book change.
+    const guideBlock=blocker||lock||(b.liquidating||v.marginCall?'Liquidation pending':
+      p?.pendingExit?'Exit pending':b.orders.some(o=>o.id===id&&(o.kind==='Market'||o.activated))?'Order pending':'');
     const chartState=[id,b,b.orders.length,b.fills.length,q?.at,q?.price,
       replay()?run().index:q?.depth?q.tradeId:q,!replay()&&priceBars.length&&priceBars];
-    if(lastChart.length&&chartState.every((value,i)=>value===lastChart[i])) chart.source(src);
-    else chart.update({id,bars:priceBars,seconds:ctx.seconds(),source:src,label:label(id),replay:replay(),
+    if(lastChart.length&&chartState.every((value,i)=>value===lastChart[i])) chart.source(src,guideBlock,v.available>0);
+    else chart.update({id,guideBlock,canBuy:v.available>0,bars:priceBars,seconds:ctx.seconds(),source:src,label:label(id),replay:replay(),
       fills:b.fills,orders:b.orders,position:p,blind:ctx.blind(),onProtect:(guard,original)=>ctx.transact(r=>{
         const current=r.book.positions[id];
         if(r.id!==id||!current||current.qty!==original.qty||(current.tradeId??current.at)!==(original.tradeId??original.at))

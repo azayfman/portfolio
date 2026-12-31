@@ -1,5 +1,6 @@
 import {el,button} from './dom.js';
 import {combineMinutes} from './practice-replay.js';
+import {patternSnapshot,patternCall,patternEvidence} from './practice-pattern.js';
 import {actions,trailing} from './practice-engine.js';
 
 const et = new Intl.DateTimeFormat('en-US',{timeZone:'America/New_York',hour:'2-digit',minute:'2-digit',hourCycle:'h23'});
@@ -64,7 +65,60 @@ function icon(path){
   return svg;
 }
 
-export function practiceChart(){
+// Keep the recommendation independent of chart gestures and the order buttons.
+// Only candle completion or a new history requires recomputing the indicators.
+function patternGuide({guideEnabled=false,saveGuide}){
+  let enabled=guideEnabled,rawSource,period,snapshot,previous;
+  const verdict=el('strong',{class:'pc-verdict',role:'status','aria-atomic':'true'});
+  const reason=el('span',{class:'pc-reason'}),context=el('span',{class:'pc-context'});
+  const evidence=el('p',{class:'pc-evidence'});
+  const why=el('details',{},el('summary',{},'Why'),
+    evidence,
+    el('p',{},'A rising setup needs the close above the 5-bar average, that average above the 20-bar average, and RSI above 55. A falling setup reverses that order with RSI below 45.'),
+    el('p',{},'A 20-bar breakout or the 10-bar price change must agree. An opposing engulfing candle cancels the signal. The guide uses the latest closed bars, even when you pan.'),
+    el('p',{},'Hold keeps your current position. Wait means no new entry. The guide does not predict returns, include trading costs or place orders.'));
+  const toggle=button([el('span',{'aria-hidden':'true'}),'Pattern guide'],()=>{
+    if(saveGuide?.(!enabled)===false) return;
+    enabled=!enabled;
+    sync();
+    if(enabled&&previous) update(...previous);
+  },'pc-guide-switch',{role:'switch'});
+  const body=el('div',{class:'pc-guide-body'},el('div',{},reason,context),why);
+  const node=el('div',{class:'pc-guide'},el('div',{class:'pc-guide-row'},toggle,verdict),body);
+  function sync(){
+    attr(toggle,'aria-checked',String(enabled));
+    verdict.hidden=body.hidden=!enabled;
+    if(!enabled){
+      why.open=false;
+      rawSource=snapshot=null;
+      for(const el of [verdict,reason,context,evidence]) el.textContent='';
+    }
+  }
+  function update(data,seconds){
+    previous=[data,seconds];
+    if(!enabled) return;
+    const raw=(seconds<60?data.seconds:data.bars)??[];
+    const until=data.replay||data.blind?(data.bars?.at(-1)?.[0]??-60000)+60000:Date.now();
+    const step=seconds*1000,end=Math.floor(until/step)*step;
+    if(rawSource!==raw||period!==seconds||snapshot?.end!==end){
+      rawSource=raw;period=seconds;
+      snapshot=patternSnapshot(raw,seconds,until);
+      updateLabel(evidence,patternEvidence(snapshot,price));
+    }
+    const call=patternCall(snapshot,{qty:data.position?.qty,blocked:data.guideBlock,canBuy:data.canBuy});
+    const label=data.blind?'Mystery':data.label||data.id?.split(':').at(-1)||'Market';
+    const interval=seconds<60?seconds+'s':seconds/60+'m';
+    const closed=snapshot.count?' · '+(seconds<60?etSeconds:et).format(end)+' ET close':'';
+    updateLabel(context,label+' · '+interval+closed);
+    updateLabel(reason,call.reason);
+    attr(verdict,'data-action',call.action);
+    updateLabel(verdict,call.action);
+  }
+  sync();
+  return {node,update};
+}
+
+export function practiceChart(options={}){
   let data={bars:[]},bars=[],seconds=60,mode='candles',windowSize=null,end=null,cursor=null;
   let nextFrame=0,dead=false,geometry=null,pinch=null;
   const held=new Map();
@@ -140,7 +194,8 @@ export function practiceChart(){
   const apply=control('Apply exits','Apply exits',submitExits);
   const editor=el('div',{class:'pc-editor',hidden:true},stops.field,targets.field,hint,
     control('Cancel','Cancel exit changes',()=>edit(false)),apply);
-  const node=el('section',{class:'practice-chart','aria-label':'Price history'},heading,toolbar,panel,details,candle,stage,scroll,overlays,editor,actions);
+  const guide=patternGuide(options);
+  const node=el('section',{class:'practice-chart','aria-label':'Price history'},heading,guide.node,toolbar,panel,details,candle,stage,scroll,overlays,editor,actions);
   const pressed=(b,on)=>attr(b,'aria-pressed',String(on));
 
   // Handle gestures are isolated from chart scrubbing. Edits remain local
@@ -279,6 +334,7 @@ export function practiceChart(){
   function setIntervalSeconds(n){
     if(seconds===n||n<60&&!hasSeconds(data)) return;
     seconds=n;
+    guide.update(data,seconds);
     geometry=windowSize=end=cursor=pinch=null;
     held.clear();
     changed();
@@ -589,10 +645,14 @@ export function practiceChart(){
   document.fonts.ready.then(schedule);
   return {
     node,actions,setActions,expanded,collapse:()=>expand(false),
-    source(label){
-      if(dead||data.replay||data.blind||label===data.source) return;
-      data={...data,source:label};
-      updateLabel(feed,label);
+    source(label,guideBlock,canBuy){
+      if(dead) return;
+      const change=!data.replay&&!data.blind&&label!==data.source;
+      if(change||guideBlock!==data.guideBlock||canBuy!==data.canBuy){
+        data={...data,guideBlock,canBuy,source:change?label:data.source};
+      }
+      if(change) updateLabel(feed,label);
+      guide.update(data,seconds);
     },
     update(next){
       if(dead) return;
@@ -608,6 +668,7 @@ export function practiceChart(){
       if(draft&&(tradeKey(next)!==draft||!next.onProtect||!(next.position?.mark>0)||
         !(seconds<60?next.seconds:next.bars)?.length)) edit(false);
       data=next;
+      guide.update(data,seconds);
       changed();
     },
     destroy(){
