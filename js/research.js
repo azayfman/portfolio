@@ -2,6 +2,9 @@ import {el,button} from './dom.js';
 import {today} from './trades.js';
 
 const studies={
+  shortInterest:{title:'Short interest',fields:['Shares sold short','Average daily share volume'],
+    hint:'Use settlement-date short interest and the corresponding average volume. Days to cover measures liquidity. It cannot predict a squeeze.',
+    unit:' days to cover',changeUnit:'days',ratio:1},
   institutions:{title:'Institutional ownership',fields:['Shares held by institutions','Shares outstanding'],
     hint:'Use the same reporting period for both figures. Filings lag holdings and may be amended.',
     unit:'% held',ratio:100}

@@ -364,3 +364,11 @@ test('research history survives backup, separates tickers and reports percentage
   assert.equal(observationHistory(rows,'MSFT','institutions').length,1);
   assert.equal(readBackup(makeBackup(s.state).replace('"base": 100','"base": 0')),null);
 });
+
+test('short interest uses the matching daily volume for each report',()=>{
+  const row={kind:'shortInterest',date:86400000,symbol:'ABC',value:12000,base:4000};
+  const rows=observationHistory([row,{...row,date:172800000,base:3000}],'ABC',row.kind);
+  assert.equal(rows[0].ratio,4);
+  assert.equal(rows[0].delta,1);
+  assert.equal(observationHistory([{...row,base:0}],'ABC',row.kind).length,0);
+});
