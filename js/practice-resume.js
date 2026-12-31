@@ -2,7 +2,7 @@
 // entry, reconstruct the order queue or supply the historical exchange book.
 import {accountsOf,extendedHours,isExtended,rollover,tradable} from './practice-account.js';
 import {tick,trailing} from './practice-engine.js';
-import {minuteBars} from './practice-feed.js';
+import {minuteBars,refineEdges} from './practice-feed.js';
 import {segment} from './practice-replay.js';
 
 const MIN=60000;
@@ -24,7 +24,11 @@ export async function missedBars(state,until,signal,chartKey){
       for(let start=minute(from);start<end&&!signal.aborted;start+=span){
         const stop=Math.min(start+span,end);
         try{
-          const bars=await minuteBars(id,{chartKey,signal,extended,window:[start,stop]});
+          let bars=await minuteBars(id,{chartKey,signal,extended,window:[start,stop]});
+          if(!stock&&stop===end&&!signal.aborted){
+            // Keep valid candles if the optional recent-trades endpoint fails.
+            try{bars=await refineEdges(id,Math.max(from,start),until,bars,signal);}catch{}
+          }
           const times=new Set();
           for(const bar of bars){
             if(!tradable(id,bar[0],extended)) continue;
@@ -64,7 +68,7 @@ export function recover(book,rows,from,until){
       // At the first boundary the candle's open may precede suspension.
       const origin=time<from?p.mark:open;
       const q={id,historical:true,extended:isExtended(id,time)};
-      paths.push({q,tie,origin,points:[origin,adverse,favorable,close]});
+      paths.push({q,tie,points:[origin,adverse,favorable,close]});
     }
     if(!paths.length) continue;
     rollover(book,start);

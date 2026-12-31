@@ -71,6 +71,7 @@ test('history pages deduplicate overlapping candles, share markets across accoun
   const until=t+311*min;
   tcase.mock.method(Date,'now',()=>until);
   tcase.mock.method(globalThis,'fetch',async url=>{
+    if(url.includes('/trades?')) return {ok:true,json:async()=>[]};
     const params=new URL(url).searchParams;
     const start=Date.parse(params.get('start')),end=Date.parse(params.get('end'));
     requests.push([start,end]);
@@ -107,4 +108,19 @@ test('wake lock acquired once, released on exit, handles stale promises and perm
   update(true);await flush();update(true);
   assert.equal(calls,3);
   screenLock(undefined)(true);
+});
+
+test('trade history trims pre-suspension extremes and fills in a missing current candle',async context=>{
+  const from=t+20000,until=t+80000;
+  context.mock.method(Date,'now',()=>until);
+  context.mock.method(globalThis,'fetch',async url=>({ok:true,json:async()=>url.includes('/trades?')?
+    [[81000,300],[75000,108],[70000,109],[65000,101],[50000,100],[30000,101],[12000,75]]
+      .map(([ms,price])=>({time:new Date(t+ms).toISOString(),price})):[[t/1000,75,101,100,100,1]]}));
+  const book=position();
+  protect(book,id,{stop:95,take:108});
+  const {rows,missing}=await missedBars({live:{book},lastActiveTime:from},until,new AbortController().signal);
+  assert.deepEqual(missing,[]);
+  assert.equal(rows[0].bar[4],100);
+  assert.equal(rows[1].bar[3],109);
+  assert.equal(recover(book,rows,from,until)[0].reason,'Take-profit');
 });

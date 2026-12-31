@@ -262,7 +262,7 @@ async function stockHistory(symbol,chartKey,signal,start,end,extended) {
   return r.values.filter(v=>v?.datetime).map(v=>bar(Date.parse(String(v.datetime).replace(' ','T')+'Z'),v.close,v.open,v.high,v.low,v.volume));
 }
 
-// Only finished bars. An explicit date requires an uninterrupted session.
+// Charts and date replays use finished bars. Catch-up can request a partial minute.
 // Undated live charts may contain gaps. Never fabricate missing minutes.
 export async function minuteBars(id,{chartKey,signal,date,extended=false,window}={}) {
   const parsed=ticker.exec(id);
@@ -291,4 +291,30 @@ export async function minuteBars(id,{chartKey,signal,date,extended=false,window}
     if (err instanceof QuoteError && err.message!==err.kind) throw err;
     throw problem(err.kind??'network');
   }
+}
+
+// Coinbase candles can lag the current minute. When available, trim boundary
+// bars to actual prints inside the suspension window. This is a one-off REST
+// read on resume, never a live quote source or proof of an entry fill.
+export async function refineEdges(id,from,until,bars,signal){
+  const symbol=ticker.exec(id)?.[2];
+  if(!symbol||!id.startsWith('crypto:')||from>=until||!(from%MIN||until%MIN)) return bars;
+  const trades=await getJSON(coinURL+symbol+'-USD/trades?limit=1000',signal);
+  if(!Array.isArray(trades)||!trades.length) return bars;
+  const prints=trades.filter(t=>positive(t?.price)).map(t=>({at:Date.parse(t.time),price:+t.price}))
+    .filter(t=>Number.isFinite(t.at)).reverse().sort((a,b)=>a.at-b.at);
+  if(!prints.length) return bars;
+  const byMinute=new Map(bars.map(bar=>[bar[0],bar]));
+  const first=Math.floor(from/MIN)*MIN,last=Math.floor((until-1)/MIN)*MIN;
+  for(const time of new Set([first,last])){
+    const start=Math.max(time,from),end=Math.min(time+MIN,until);
+    if(prints[0].at>start||end-start===MIN) continue;
+    const prices=prints.filter(p=>p.at>=time&&p.at>from&&p.at<time+MIN&&p.at<=until).map(p=>p.price);
+    if(prices.length){
+      byMinute.set(time,bar(time,prices.at(-1),prices[0],Math.max(...prices),Math.min(...prices),null));
+    }else if(prints.at(-1).at>=end||first===last){
+      byMinute.delete(time);
+    }
+  }
+  return [...byMinute.values()].sort((a,b)=>a[0]-b[0]);
 }
