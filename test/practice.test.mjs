@@ -36,8 +36,10 @@ test('limit checks execution costs, stop gaps fill at the new price, no stale tr
 });
 test('pending orders cannot overspend and closing cancels competing exit orders',()=>{
  const b=newBook(100);
- for(let i=0;i<2;i++) submit(b,'buy',1,70,{kind:'Stop',target:80});
- assert.match(tick(b,quote(81,4000))[1].failed,/buying power/);
+ submit(b,'buy',1,70,{kind:'Stop',target:80});
+ assert.ok(totals(b).available<20);
+ assert.throws(()=>submit(b,'buy',1,70,{kind:'Stop',target:80}),/buying power/);
+ assert.ok(tick(b,quote(81,4000))[0].price>81);
  submit(b,'sell',1,81,{kind:'Limit',target:90});
  protect(b,id,{take:89});
  tick(b,quote(100,5000));
@@ -78,6 +80,9 @@ test('margin uses gross exposure, accrues financing and liquidates on maintenanc
  assert.ok(overnight(b,5)>1);
  assert.throws(()=>submit(b,'buy',3,100));
  assert.equal(tick(b,quote(50,3000))[0].reason,'Margin call');
+ assert.ok(b.positions[id].qty>0&&b.positions[id].qty<18);
+ assert.equal(totals(b).marginCall,false);
+ flatten(b,id,quote(50,3001),'Manual');
  assert.equal(totals(b).open,0);
  assert.equal(b.cash,Math.round((1000+b.realized-b.financing)*1e8)/1e8);
  assert.throws(()=>settings(newBook(),{leverage:5,maintenance:30}));
