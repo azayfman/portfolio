@@ -636,3 +636,12 @@ fieldset.stack select { min-width:0; max-width:100%; }
   .zoom, .plot-modes { max-width:100%; flex-wrap:wrap; }
   .chips { overscroll-behavior-inline:contain; }
 }
+
+.patterns select, .patterns input { width:100%; min-width:0; max-width:100%; }
+.pattern-card { display:grid; gap:10px; background:var(--sunk); border-radius:18px; padding:16px; }
+.pattern-rates { flex-wrap:wrap; font-size:1.13rem; font-variant-numeric:tabular-nums; }
+.pattern-card meter { width:100%; height:12px; }
+.pattern-card meter::-webkit-meter-optimum-value { background:var(--graph); }
+.pattern-row { display:grid; gap:4px; width:100%; text-align:left; padding:12px; background:var(--sunk); color:var(--ink); font-weight:500; border-radius:14px; overflow-wrap:anywhere; }
+.pattern-row[aria-pressed=true] { box-shadow:inset 0 0 0 2px var(--accent); }
+.pattern-row:hover { background:var(--press); }

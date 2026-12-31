@@ -1,3 +1,4 @@
+import {strategyButton} from './strategy-view.js';
 import {companyIndex,phase,labels,WEEK} from './events.js';
 import {research} from './research-panel.js';
 import {logoEditor} from './logos.js';
@@ -483,7 +484,7 @@ export function openItem(id, side = 0, back = null) {
   draw();
   const order = app.order.includes(id) ? app.order.filter(i => store.find(i)) : store.state.items.map(i => i.id), at = order.indexOf(id);
   const step = order.length > 1 ? by => openItem(order[(at + by + order.length) % order.length], by, back) : null;
-  openSheet(first.symbol, [back ? button('Back to activity', back, 'quiet') : null, store.nameOf(first) ? el('p', {class: 'fine'}, store.nameOf(first)) : null, top, chart, undoArea, mine, numbers, refreshAlternate(first),
+  openSheet(first.symbol, [back ? button('Back to activity', back, 'quiet') : null, store.nameOf(first) ? el('p', {class: 'fine'}, store.nameOf(first)) : null, top, chart, strategyButton(first,()=>openItem(id,0,back)), undoArea, mine, numbers, refreshAlternate(first),
     f?.about ? el('details', {class: 'about'}, el('summary', {}, `About ${store.nameOf(first) ?? first.symbol}`), el('p', {}, f.about)) : null,
     view,
     about,

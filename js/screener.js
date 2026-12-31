@@ -1,3 +1,4 @@
+import {strategyButton} from './strategy-view.js';
 import validation from './screen-results.js';
 import {leadGroups,filteredThreads, sourceCount, readingOrder, researchList} from './attention.js';
 import {journal,historicalReplay} from './outcomes.js';
@@ -213,7 +214,7 @@ function openResult(data, list, index, side = 0) {
     el('div', {}, el('b', {}, r.name), el('p', {class: 'fine'}, `${r.sector} · ${dateName(data.at)} close`)),
     el('div', {class: 'line'}, el('b', {class: 'sum small'}, price(r.close)), el('span', {}, gain(r.day), ' day')),
     chart, el('label', {class: 'toggle compare'}, 'Compare with S&P 500', compare),
-    actions, articles,
+    strategyButton({symbol:r.symbol,type:'stock'},()=>openResult(data,list,index)), actions, articles,
     el('div', {class: warnings.length ? 'notice' : 'answer'},
       el('b', {}, `${swing(r)} volatility · ${r.swing.toFixed(2)}% daily`),
       el('p', {}, warnings.join(' ') || 'Past price stability can change. A strong score still carries downside risk.')),
