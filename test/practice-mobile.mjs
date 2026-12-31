@@ -121,6 +121,16 @@ try {
   assert.equal(await guide.isChecked(),true);
   await view.getByRole('button',{name:'Why',exact:true}).click();
   await view.locator('.pc-evidence').filter({hasText:/RSI .*Bullish/}).waitFor();
+  // The fixture rises by only $1 per minute on a ~$10,000 symbol. Even
+  // though every setup is bullish, the moves fail to cover round-trip costs.
+  const confidence=view.locator('.pc-confidence'),horizon=view.getByLabel('Outcome horizon');
+  assert.equal(await confidence.locator('strong').textContent(),'0%');
+  assert.match(await confidence.innerText(),/0 of 7/);
+  assert.equal(await horizon.inputValue(),'5');
+  await horizon.selectOption('3');
+  await confidence.getByText(/0 of 13/).waitFor();
+  assert.match(await view.locator('.pc-method').innerText(),/0.05% taker fee/);
+  assert.match(await view.locator('.pc-method').innerText(),/Mean net return -/);
   await fits(view);
   await view.getByRole('button',{name:'Why',exact:true}).click();
   await click('Five-minute bars',view);
@@ -143,6 +153,7 @@ try {
   await sheet.getByText(/Price stale/).waitFor();
   await expectCall('Wait');
   assert.match(await view.locator('.pc-reason').textContent(),/Price stale/);
+  assert.equal(await confidence.isVisible(),false);
   assert.deepEqual(await book(),initial);
   await emit(10600);
   await submitBuy(false);
@@ -187,6 +198,8 @@ try {
   await view.getByRole('button',{name:'Sell',exact:true,disabled:true}).waitFor();
   await emit(11000);
   await expectCall('Hold');
+  assert.equal(await horizon.inputValue(),'3');
+  assert.match(await confidence.innerText(),/0 of 13/);
   await click('Sell',view);
   assert.equal(await amount.inputValue(),'0.125');
   await sheet.getByText('+$48.40',{exact:true}).waitFor();

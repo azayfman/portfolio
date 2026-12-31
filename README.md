@@ -80,7 +80,9 @@ A bullish pattern requires the close above the 5-bar average, the 5 above the 20
 | Long | Hold | Hold | Sell |
 | Short | Buy to cover | Hold | Hold |
 
-Wait also appears when trading is blocked or history is incomplete. The guide describes price patterns. It excludes fees, spread and slippage and gives no probability of a gain.
+Wait also appears when trading is blocked or history is incomplete. **Historical confidence** shows how often the same setup succeeded for this instrument and candle interval. The setup matches trend ordering, RSI band, breakout, momentum and engulfing direction. Under **Why**, choose 1, 3, 5 or 10 bars (default 5). Each completed example enters at the next open, exits at the chosen close and skips overlapping outcomes. Gaps break the sequence. A directional match must earn a positive net return on that side. A mixed Hold tests your existing side. A neutral Wait succeeds if neither side profits. A bearish Wait while flat measures downside, even if shorting is disabled.
+
+Both legs model market fills using the account's spread, slippage, impact, commission and taker fee. Size comes from the one-tap dollar preset when active or the ticket default. Historical books are unavailable. The sample count, costs, window and small-sample warning help interpret a past hit rate, which cannot predict the next move. Live history depends on coverage. Coinbase trades supply short crypto bars, while sub-minute stock history builds as ticks arrive. Replay uses only revealed candles.
 
 ### Live execution and fees
 

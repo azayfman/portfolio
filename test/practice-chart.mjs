@@ -44,9 +44,12 @@ try{
     assert.equal(await index(),'79');
     assert.doesNotMatch(await root.innerHTML(),/AAPL|2025/);
     const toggle=root.getByRole('switch',{name:'Pattern guide'});
-    const action=root.locator('.pc-verdict');
+    const action=root.locator('.pc-verdict'),confidence=root.locator('.pc-confidence');
     await toggle.click();
     assert.equal(await action.innerText(),'Hold');
+    assert.equal(await confidence.locator('strong').textContent(),'100%');
+    assert.match(await confidence.innerText(),/11 of 11/);
+    assert.match(await confidence.innerText(),/Small sample/);
     await root.getByRole('button',{name:'Why',exact:true}).click();
     await fits(root);
     assert.doesNotMatch(await root.innerHTML(),/AAPL|2025/);
@@ -57,6 +60,8 @@ try{
     await select('Five-minute bars');
     assert.equal(await index(),'16');
     assert.equal(await action.innerText(),'Wait');
+    assert.equal(await confidence.isVisible(),false);
+    assert.equal(await confidence.locator('strong').textContent(),'');
     assert.match(await root.locator('.pc-reason').textContent(),/15 of 21/);
     // The final five-minute bucket has only four known minutes.
     assert.match(await plot.getAttribute('aria-valuetext'),/10:45 ET, open 174.00, high 179.00, low 174.00, close 178.00, Vol 400 .*VWAP 139.00/);
@@ -107,6 +112,7 @@ try{
     });
     await frame();
     assert.equal(await action.innerText(),'Sell');
+    assert.equal(await confidence.locator('strong').innerText(),'100%');
     await fits(root);
     await page.evaluate(()=>{
       const {bars,id}=window.live;
@@ -114,7 +120,16 @@ try{
     });
     await frame();
     assert.equal(await action.innerText(),'Buy');
+    await page.evaluate(async()=>{
+      const {newBook}=await import('./js/practice-engine.js');
+      const {bars,id}=window.live;
+      const book={...newBook(),takerFee:10};
+      window.testChart.update({id,bars,book,blind:true,replay:true,orders:[],fills:[]});
+    });
+    await frame();
+    assert.equal(await confidence.locator('strong').innerText(),'0%');
     await toggle.click();
+    assert.equal(await confidence.isVisible(),false);
     assert.equal(await action.isVisible(),false);
     await page.keyboard.press('Escape');
     await frame();
