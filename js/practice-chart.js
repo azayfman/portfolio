@@ -3,24 +3,38 @@ import {combineMinutes} from './practice-replay.js';
 import {trailing} from './practice-engine.js';
 
 const et = new Intl.DateTimeFormat('en-US',{timeZone:'America/New_York',hour:'2-digit',minute:'2-digit',hourCycle:'h23'});
+const etSeconds = new Intl.DateTimeFormat('en-US',{timeZone:'America/New_York',hour:'2-digit',minute:'2-digit',second:'2-digit',hourCycle:'h23'});
 const compact = new Intl.NumberFormat('en-US',{notation:'compact',maximumFractionDigits:1});
 const clamp = (n,lo,hi) => Math.max(lo,Math.min(hi,n));
-const clock = t => et.format(t);
+
 const price = n => n >= 1e7 ? compact.format(n) : n > 0 && n < .0001 ? n.toExponential(2) :
   n.toFixed(n < .01 ? 7 : n < 1 ? 5 : n < 10 ? 3 : 2);
 
-// Both overlays use only the bars supplied to the chart. VWAP uses one-minute
-// typical prices even on the five-minute view, so changing intervals can't
-// change the price-volume estimate for a given instant.
-function indicators(raw,bars,minutes) {
+// Use the finest available input in the interval family for cumulative
+// VWAP. The latest bucket contains only prints already supplied to the chart.
+function indicators(raw,bars,seconds,flags){
   let ema,weighted=0,volume=0,i=0;
-  return bars.map(([time,close])=>{
-    ema=ema==null ? close : ema+(close-ema)*.2;
-    while(i<raw.length && raw[i][0]<time+minutes*60000){
+  return bars.map(([time,close],j)=>{
+    ema=ema==null ? close : ema+(close-ema)*2/(flags.fast+1);
+    while(i<raw.length && raw[i][0]<time+seconds*1000){
       const [,c,,h,l,,v]=raw[i++];
       if(v>0){weighted+=(h+l+c)/3*v; volume+=v;}
     }
-    return [ema,volume ? weighted/volume : null];
+    const row=[ema,volume ? weighted/volume : null];
+    if(flags.sma&&j+1>=flags.slow){
+      let sum=0;
+      for(let k=j+1-flags.slow;k<=j;k++) sum+=bars[k][1];
+      row[2]=sum/flags.slow;
+    }
+    if(flags.bands&&j>=19){
+      let sum=0,variance=0;
+      for(let k=j-19;k<=j;k++) sum+=bars[k][1];
+      const m=sum/20;
+      for(let k=j-19;k<=j;k++) variance+=(bars[k][1]-m)**2;
+      const span=2*Math.sqrt(variance/20);
+      row[3]=m-span;row[4]=m+span;
+    }
+    return row;
   });
 }
 
@@ -45,10 +59,13 @@ function icon(path){
 }
 
 export function practiceChart(){
-  let data={bars:[]},bars=[],minutes=1,mode='candles',windowSize=null,end=null,cursor=null;
+  let data={bars:[]},bars=[],seconds=60,mode='candles',windowSize=null,end=null,cursor=null;
   let nextFrame=0,dead=false,geometry=null,pinch=null;
   const held=new Map();
-  const flags={volume:true,ema:false,vwap:false,trades:true};
+  const flags={volume:true,ema:false,vwap:false,trades:true,grid:true,fast:9,slow:20,sma:false,bands:false};
+  const clock=t=>(seconds<60?etSeconds:et).format(t);
+  let lines=[],dirty=true;
+  const changed=()=>{dirty=true;schedule();};
   const canvas=el('canvas',{role:'slider',tabindex:0,'aria-label':'Price chart, Eastern time',
     'aria-valuemin':1,'aria-valuemax':1,'aria-valuenow':1,'aria-valuetext':'Waiting for prices'});
   const ctx=canvas.getContext('2d');
@@ -60,29 +77,60 @@ export function practiceChart(){
   const control=(text,label,fn)=>button(text,fn,'pc-control',{'aria-label':label,title:label});
   const latest=control('Latest','Follow latest price',()=>{end=cursor=null;schedule();});
   const scroll=el('div',{class:'pc-pan',hidden:true},pan,latest);
-  const toggle=(text,label,flag)=>control(text,label,()=>{flags[flag]=!flags[flag];schedule();});
+  const toggles=new Map();
+  function toggle(text,label,flag){
+    const node=control(text,label,()=>{flags[flag]=!flags[flag];changed();});
+    toggles.set(flag,node);
+    return node;
+  }
   const studies=[
     toggle('Volume','Show volume bars','volume'),
     toggle('EMA 9','EMA 9, nine-bar exponential moving average','ema'),
-    toggle('VWAP','VWAP, volume-weighted typical price over loaded minutes','vwap'),
+    toggle('VWAP','VWAP, volume-weighted typical price over loaded bars','vwap'),
     toggle('Trades','Trades, show fills and order levels','trades')
   ];
-  const intervals=[1,5].map(n=>control(n+'m',n===1?'One-minute bars':'Five-minute bars',()=>setMinutes(n)));
+  const widths=[5,15,30,60,300];
+  const intervalNames=['Five-second bars','Fifteen-second bars','Thirty-second bars','One-minute bars','Five-minute bars'];
+  const intervals=widths.map((n,i)=>control(n<60?n+'s':n/60+'m',intervalNames[i],()=>setIntervalSeconds(n)));
+  const average=toggle('SMA 20','SMA 20, simple moving average','sma');
+  const windows=(field,name,lengths)=>{
+    const picker=el('select',{'aria-label':name+' bars',onchange:()=>{
+      flags[field]=Number(picker.value);
+      const id=field==='fast'?'ema':'sma',btn=toggles.get(id);
+      btn.textContent=name+' '+picker.value;
+      const description=btn.textContent+', '+(id==='ema'?'exponential':'simple')+' moving average';
+      btn.title=description;btn.setAttribute('aria-label',description);
+      flags[id]=true;changed();
+    }},lengths.map(n=>el('option',{value:n,selected:flags[field]===n},n)));
+    return el('label',{},name+' bars',picker);
+  };
   const types=[control(icon('M7 3v4m0 8v6M4 7h6v8H4zM17 3v7m0 8v3m-3-11h6v8h-6z'),'Candles',()=>{mode='candles';schedule();}),
     control(icon('M2 18l6-8 5 4 9-10'),'Line chart',()=>{mode='line';schedule();})];
   const out=control('−','Zoom out',()=>zoom(1.55));
   const into=control('+','Zoom in',()=>zoom(1/1.55));
   const fit=control('Fit','Fit all visible history',()=>{windowSize=Infinity;end=cursor=null;schedule();});
   const group=(label,...controls)=>el('div',{class:'pc-group',role:'group','aria-label':label},controls);
-  const toolbar=el('div',{class:'pc-tools'},group('Chart interval',intervals),group('Chart style',types),group('Chart zoom',out,fit,into));
-  const node=el('section',{class:'practice-chart','aria-label':'Price history'},toolbar,details,candle,canvas,
-    scroll,group('Indicators',studies));
+  const panel=el('div',{class:'pc-settings',hidden:true},
+    group('Additional overlays',average,toggle('Bands','Bollinger bands, 20 bars and two standard deviations','bands'),
+      toggle('Grid','Horizontal grid lines','grid')),
+    el('div',{class:'pc-periods'},windows('fast','EMA',[5,8,9,12,20,21,26,50]),windows('slow','SMA',[10,20,50,100,200])),
+    el('p',{},'Averages use the selected bar length. Bands show two standard deviations around the 20-bar mean. VWAP uses available volume in loaded history. Missing bars are skipped.'));
+  const settings=control(icon('M3 7h8m5 0h5M3 17h4m5 0h9M11 7a2.5 2.5 0 1 0 5 0 2.5 2.5 0 1 0-5 0M7 17a2.5 2.5 0 1 0 5 0 2.5 2.5 0 1 0-5 0'),
+    'Chart settings',()=>{panel.hidden=!panel.hidden;settings.setAttribute('aria-expanded',String(!panel.hidden));});
+  settings.setAttribute('aria-expanded','false');
+  const zoomTools=group('Chart zoom',out,fit,into);zoomTools.classList.add('pc-zoom');
+  const tools=group('Chart options',settings);
+  const toolbar=el('div',{class:'pc-tools'},group('Chart interval',intervals),group('Chart style',types),zoomTools,tools);
+  const overlays=group('Indicators',studies);overlays.classList.add('pc-indicators');
+  const node=el('section',{class:'practice-chart','aria-label':'Price history'},toolbar,panel,details,candle,canvas,scroll,overlays);
   const pressed=(b,on)=>b.setAttribute('aria-pressed',String(on));
 
-  function setMinutes(n){
-    if(minutes===n) return;
-    minutes=n; windowSize=end=cursor=null;
-    schedule();
+  function setIntervalSeconds(n){
+    if(seconds===n) return;
+    seconds=n;
+    geometry=windowSize=end=cursor=pinch=null;
+    held.clear();
+    changed();
   }
   function schedule(){
     if(!nextFrame && !dead) nextFrame=requestAnimationFrame(render);
@@ -110,7 +158,9 @@ export function practiceChart(){
     stamp.textContent=clock(t)+' ET';
     volume.textContent=v>0?'Vol '+compact.format(v):'';
     study.textContent=[flags.ema?'EMA '+price(lines[index][0]):'',
-      flags.vwap?'VWAP '+(lines[index][1]==null?'—':price(lines[index][1])):''].filter(Boolean).join('  ·  ');
+      flags.vwap?'VWAP '+(lines[index][1]==null?'—':price(lines[index][1])):'',
+      flags.sma?'SMA '+(lines[index][2]==null?'—':price(lines[index][2])):'',
+      flags.bands?'Bands '+(lines[index][3]==null?'—':price(lines[index][3])+'–'+price(lines[index][4])):''].filter(Boolean).join('  ·  ');
     fields.forEach((field,j)=>{field.lastChild.textContent=values[j];});
     fields[3].lastChild.className=c>=o?'up':'down';
     canvas.setAttribute('aria-valuetext',stamp.textContent+', open '+values[0]+', high '+values[1]+', low '+values[2]+
@@ -128,18 +178,24 @@ export function practiceChart(){
     ctx.clearRect(0,0,w,h);
     const style=getComputedStyle(node);
     const color=name=>style.getPropertyValue('--'+name).trim();
-    const raw=data.bars??[];
-    bars=combineMinutes(raw,minutes);
+    if(dirty){
+      const raw=(seconds<60?data.seconds:data.bars)??[];
+      bars=seconds===5?raw:combineMinutes(raw,seconds/60);
+      lines=indicators(raw,bars,seconds,flags);
+      dirty=false;
+    }
     const total=bars.length;
     const count=Math.min(total,windowSize??Math.max(30,Math.floor(w/7)));
     const right=end===null?total:Math.max(count,bars.findLastIndex(b=>b[0]<=end)+1);
     const start=right-count;
     const selected=cursor===null?right-1:clamp(bars.findLastIndex(b=>b[0]<=cursor),start,right-1);
-    const lines=indicators(raw,bars,minutes);
     paintReadout(selected,lines);
-    intervals.forEach((b,i)=>pressed(b,minutes===[1,5][i]));
+    intervals.forEach((b,i)=>{
+      b.hidden=widths[i]<60&&!data.seconds?.length;
+      pressed(b,seconds===widths[i]);
+    });
     types.forEach((b,i)=>pressed(b,mode===['candles','line'][i]));
-    studies.forEach((b,i)=>pressed(b,flags[['volume','ema','vwap','trades'][i]]));
+    for(const [key,b] of toggles) pressed(b,flags[key]);
     into.disabled=count<=5;
     out.disabled=fit.disabled=count===total;
     canvas.setAttribute('aria-valuemax',Math.max(total,1));
@@ -163,7 +219,7 @@ export function practiceChart(){
       high=Math.max(high,mode==='line'?c:hi);
       low=Math.min(low,mode==='line'?c:lo);
       if(v>maxVol) maxVol=v;
-      for(const estimate of [flags.ema?lines[j+start][0]:null,flags.vwap?lines[j+start][1]:null]){
+      for(const estimate of [flags.ema?lines[j+start][0]:null,flags.vwap?lines[j+start][1]:null,...lines[j+start].slice(2)]){
         if(estimate!=null){ high=Math.max(high,estimate); low=Math.min(low,estimate); }
       }
     }
@@ -197,15 +253,16 @@ export function practiceChart(){
     const guide=shown[selected-start][1];
     for(let j=0;j<=4;j++){
       const p=low+(high-low)*j/4;
-      line(0,y(p),width,y(p),color('line'));
+      if(flags.grid) line(0,y(p),width,y(p),color('line'));
       if(Math.abs(y(p)-y(guide))>16) text(price(p),w-3,y(p),color('soft'));
     }
     const ticks=Math.max(1,Math.floor(width/72));
     let previous=-Infinity;
     for(let k=0;k<=ticks;k++){
       const j=Math.round((count-1)*k/ticks);
-      const px=clamp(x(j),16,width-16);
-      if(px-previous<40) continue;
+      const gutter=seconds<60?25:16;
+      const px=clamp(x(j),gutter,width-gutter);
+      if(px-previous<gutter*2+6) continue;
       text(clock(shown[j][0]),px,h-10,color('soft'),'center');
       previous=px;
     }
@@ -244,6 +301,12 @@ export function practiceChart(){
     if(mode==='line') path(j=>shown[j][1],slope?color('graph'):negative,2,true);
     if(flags.ema) path(j=>lines[j+start][0],color('pc-ema'),1.6);
     if(flags.vwap) path(j=>lines[j+start][1],color('pc-vwap'),1.6);
+    if(flags.sma) path(j=>lines[j+start][2],color('pc-sma'),1.6);
+    if(flags.bands){
+      ctx.setLineDash([4,3]);
+      for(const k of [3,4]) path(j=>lines[j+start][k],color('soft'),1.3);
+      ctx.setLineDash([]);
+    }
     if(flags.trades && right===total){
       const occupied=[];
       const levels=tradingLevels(data.position,data.orders??[],data.id);
@@ -261,7 +324,7 @@ export function practiceChart(){
       const index=new Map(shown.map((b,j)=>[b[0],j])),drawn=new Set();
       for(const f of data.fills){
         if(f.id!==data.id) continue;
-        const bucket=minutes*60000,j=index.get(Math.floor(f.at/bucket)*bucket);
+        const bucket=seconds*1000,j=index.get(Math.floor(f.at/bucket)*bucket);
         const buy=f.side==='buy'||f.side==='cover';
         if(j==null || drawn.has(j+':'+buy)) continue;
         drawn.add(j+':'+buy);
@@ -356,9 +419,10 @@ export function practiceChart(){
         cursor=end=windowSize=pinch=null;
         held.clear();
       }
-      if((next.interval===1||next.interval===5) && next.interval!==data.interval) setMinutes(next.interval);
+      if((next.interval===1||next.interval===5) && next.interval!==data.interval) setIntervalSeconds(next.interval*60);
+      if(seconds<60&&!next.seconds?.length) setIntervalSeconds(60);
       data=next;
-      schedule();
+      changed();
     },
     destroy(){
       dead=true;
