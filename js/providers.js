@@ -202,14 +202,15 @@ export async function alternateQuote(symbol, chartKey, signal) {
     provider:'Twelve Data',fetchedAt:Date.now()};
 }
 
+  const dated=s=>typeof s==='string' && /^\d{4}-\d{2}-\d{2}$/.test(s) &&
+    Date.parse(s)<=Date.now() && new Date(s).toISOString().slice(0,10)===s;
+
 // Independent calls because recommendation and target entitlements may differ.
 export async function analystData(symbol,key,kind) {
   if (!key) throw new QuoteError('key');
   const path=['ratings','ratingHistory'].includes(kind)?'recommendation':'price-target';
   const query=new URLSearchParams({symbol,token:key});
   const result=await getJSON('https://finnhub.io/api/v1/stock/'+path+'?'+query);
-  const dated=s=>typeof s==='string' && /^\d{4}-\d{2}-\d{2}$/.test(s) &&
-    Date.parse(s)<=Date.now() && new Date(s).toISOString().slice(0,10)===s;
   if (['ratings','ratingHistory'].includes(kind) && Array.isArray(result)) {
     const counts=['strongBuy','buy','hold','sell','strongSell'];
     const valid=result.filter(r=>r?.symbol===symbol && dated(r.period) &&
@@ -236,8 +237,6 @@ export async function insiderTrades(symbol,key) {
   const query=new URLSearchParams({symbol,token:key});
   const result=await getJSON('https://finnhub.io/api/v1/stock/insider-transactions?'+query);
   if (result?.symbol!==symbol || !Array.isArray(result.data)) throw new QuoteError('unknown');
-  const dated=s=>typeof s==='string' && /^\d{4}-\d\d-\d\d$/.test(s) &&
-    Date.parse(s)<=Date.now() && new Date(s).toISOString().slice(0,10)===s;
   return result.data.filter(r=>r?.symbol===symbol && typeof r.name==='string' && r.name.trim() &&
     dated(r.transactionDate) && dated(r.filingDate) && r.filingDate>=r.transactionDate &&
     Number.isFinite(r.change) && Number.isFinite(r.transactionPrice) && r.transactionPrice>0 &&
