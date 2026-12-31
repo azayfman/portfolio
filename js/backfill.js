@@ -27,7 +27,8 @@ export function createBackfill({store, getHistory, daily, onChange, now = Date.n
     const stocks = wanted().filter(i => i.type === 'stock'), missing = stocks.some(i => !store.facts[i.id]);
     if (!daily || !stocks.length || !force && !missing && now() - looked < LOOK_EVERY) return;
     let revision;
-    try { revision = await daily.latest(mine.signal); fill.unreachable = false; } catch { fill.unreachable = true; return; }
+    try { revision = await daily.latest(mine.signal); } catch { if (going === mine) fill.unreachable = true; return; }
+    if (going === mine) fill.unreachable = false;
     if (going !== mine) return;
     const queue = stocks.filter(i => {
       const facts = store.facts[i.id];
@@ -57,22 +58,26 @@ export function createBackfill({store, getHistory, daily, onChange, now = Date.n
     if (!failed) looked = now();
     else looked = 0;
     if (now() - (store.index?.fetchedAt ?? 0) > INDEX_EVERY) {
-      try { store.saveIndex(await daily.symbols(mine.signal, revision), now()); } catch {} // only search suggestions depend on it
+      try {
+        const symbols = await daily.symbols(mine.signal, revision);
+        if (going === mine) store.saveIndex(symbols, now());
+      } catch {} // only search suggestions depend on it
     }
   }
 
-  async function run(force = false) {
-    if (going) return;
-    const mine = going = new AbortController(), {chartKey} = store.state;
-    await dailyFiles(mine, force);
-    if (going !== mine) return;
-    const due = wanted().filter(i => (force || !(skip.get(i.id) > now())) &&
-      today(store.history[i.id]?.fetchedAt ?? 0, i.type) !== today(now(), i.type))
+  async function loadHistory(mine, type, force, chartKey) {
+    // Daily files may already contain today's stock prices. Coinbase can
+    // proceed independently while keeping both providers' queues serial.
+    if (type === 'stock') {
+      await dailyFiles(mine, force);
+      if (going !== mine || !chartKey || fill.problem === 'key') return;
+      asked = asked.filter(t => now() - t < 60_000);
+    }
+    const due = wanted().filter(i => i.type === type && (force || !(skip.get(i.id) > now())) &&
+      today(store.history[i.id]?.fetchedAt ?? 0, type) !== today(now(), type))
       .sort((a, b) => (attempted.get(a.id) ?? 0) - (attempted.get(b.id) ?? 0));
-    const coins = due.filter(i => i.type === 'crypto');
-    asked = asked.filter(t => now() - t < 60_000);
-    const stocks = chartKey && fill.problem !== 'key' ? due.filter(i => i.type === 'stock').slice(0, PER_MINUTE - asked.length) : [];
-    for (const item of [...coins, ...stocks]) {
+    for (const item of type === 'stock' ? due.slice(0, PER_MINUTE - asked.length) : due) {
+      if (going !== mine) return;
       attempted.set(item.id, now());
       if (item.type === 'stock') asked.push(now());
       const long = item.type === 'stock' && !store.history[item.id]?.long;
@@ -92,6 +97,13 @@ export function createBackfill({store, getHistory, daily, onChange, now = Date.n
       }
       onChange();
     }
+  }
+
+  async function run(force = false) {
+    if (going) return;
+    const mine = going = new AbortController(), {chartKey} = store.state;
+    await Promise.all(['crypto', 'stock'].map(type => loadHistory(mine, type, force, chartKey)));
+    if (going !== mine) return;
     going = null;
     store.flushPrices?.();
     onChange();

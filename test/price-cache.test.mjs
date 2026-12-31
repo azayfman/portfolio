@@ -85,3 +85,32 @@ test('packed entries follow replacements and cache failures can recover without 
   store.saveIndex([['IBM','New name']],now+1);
   assert.equal(store.nameOf(store.find(other)),'New name');
 });
+
+test('crypto and stock history refresh independently while each provider stays serial',async()=>{
+  const {store,daily}=setup();
+  store.add('crypto','BTC');
+  store.add('crypto','ETH');
+  store.set({chartKey:'key'});
+  let releaseCoins,releaseDaily;
+  const firstCoin=new Promise(resolve=>{releaseCoins=resolve;});
+  const revision=new Promise(resolve=>{releaseDaily=resolve;});
+  const seen=[];
+  daily.latest=()=>revision;
+  const getHistory=async item=>{
+    seen.push(item.symbol);
+    if(item.symbol==='BTC') await firstCoin;
+    return [[now,302]];
+  };
+  const run=createBackfill({store,daily,getHistory,onChange(){},now:()=>now}).run();
+  await new Promise(resolve=>setImmediate(resolve));
+  assert.deepEqual(seen,['BTC']);
+  releaseDaily('rev');
+  await new Promise(resolve=>setImmediate(resolve));
+  assert.equal(store.quotes['stock:SPY'].price,110);
+  assert.equal(seen.includes('ETH'),false);
+  assert.equal(seen[1],'SPY');
+  releaseCoins();
+  await run;
+  assert.equal(seen.at(-1),'ETH');
+  assert.equal(store.history['crypto:BTC'].points[0][1],302);
+});
