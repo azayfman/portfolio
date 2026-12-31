@@ -70,3 +70,26 @@ test('market replay gaps fill at the open and remaining shares close at the end'
  assert.equal(b.fills[1].reason,'Session close');
  assert.equal(totals(b).open,0);
 });
+import {settings,overnight} from '../js/practice-engine.js';
+test('margin uses gross exposure, accrues financing and liquidates on maintenance breach',()=>{
+ const b=newBook(1000);
+ settings(b,{leverage:2,maintenance:30,borrow:10});
+ submit(b,'buy',18,100);
+ assert.ok(overnight(b,5)>1);
+ assert.throws(()=>submit(b,'buy',3,100));
+ assert.equal(tick(b,quote(50,3000))[0].reason,'Margin call');
+ assert.equal(totals(b).open,0);
+ assert.equal(b.cash,Math.round((1000+b.realized-b.financing)*1e8)/1e8);
+ assert.throws(()=>settings(newBook(),{leverage:5,maintenance:30}));
+});
+test('book prices replace simulated spread, commissions enter basis, attached stops and limits expire',()=>{
+ const b=newBook();
+ settings(b,{commission:1,slip:0});
+ const f=order(b,{id,kind:'Market',side:'buy',qty:2,bracket:{take:105,trail:2}},{...quote(100),bid:99,ask:101},1000);
+ assert.equal(f.price,101);
+ submit(b,'sell',1,100,{kind:'Limit',target:110,expires:1500});
+ const exit=tick(b,{...quote(106,2000),bid:105,ask:106})[0];
+ assert.equal(exit.reason,'Take-profit');
+ assert.equal(exit.profit,6);
+ assert.equal(b.cash,10006);assert.deepEqual(b.orders,[]);
+});
