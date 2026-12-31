@@ -20,14 +20,22 @@ export const rules = [
 export const minimum=20;
 const day=86400000;
 const sign=Math.sign;
+// Decimal closes can produce a tiny residual even when two averages tie.
+// Scale tolerance with price so sub-cent coins retain meaningful moves.
+const compare=(a,b)=>Math.abs(a-b)<=1e-12*Math.max(Math.abs(a),Math.abs(b))?0:sign(a-b);
 const align=(a,b,c)=>a>b && b>c ? 1 : a<b && b<c ? -1 : 0;
 const ema=(last,value,n)=>last+(value-last)*2/(n+1);
 function states(bars) {
-  const p=bars.map(b=>b[1]), sums=[0];
+  const p=bars.map(b=>b[1]);
   let a=p[0],b=a,c=a,x=a,y=a,signal=0,gain=0,loss=0;
   return p.map((v,i)=>{
-    sums.push(sums[i]+v);
-    const mean=n=>(sums[i+1]-sums[i+1-n])/n;
+    // Sum the window directly to avoid cancellation after large price shifts.
+    const mean=n=>{
+      if(i+1<n) return NaN;
+      let sum=0;
+      for(let j=i+1-n;j<=i;j++) sum+=p[j];
+      return sum/n;
+    };
     a=ema(a,v,8); b=ema(b,v,13); c=ema(c,v,21);
     x=ema(x,v,12); y=ema(y,v,26); signal=ema(signal,x-y,9);
     const diff=i?v-p[i-1]:0;
@@ -47,10 +55,10 @@ function states(bars) {
     const engulf=prior>prev && o<=prev && v>=prior ? 1 : prior<prev && o>=prev && v<=prior ? -1 : 0;
     const three=align(v,prev,p[i-2]);
     return [
-      i>=49?sign(m-mean(50)):null, i>=199?sign(mean(50)-mean(200)):null,
+      i>=49?compare(m,mean(50)):null, i>=199?compare(mean(50),mean(200)):null,
       i>=41?align(a,b,c):null, i>=51?sign(x-y-signal):null,
       i>=14?(rsi>55?1:rsi<45?-1:0):null, i>=14?(rsi<30?1:rsi>70?-1:0):null,
-      i>=19?(Math.abs(v-m)>2*Math.sqrt(variance/20)?sign(m-v):0):null,
+      i>=19?(compare(v,m) && Math.abs(v-m)>2*Math.sqrt(variance/20)?sign(m-v):0):null,
       i>=20?(v>Math.max(...past)?1:v<Math.min(...past)?-1:0):null,
       i>=10?sign(v-p[i-10]):null,
       i>=63?([5,21,63].every(n=>v>p[i-n])?1:[5,21,63].every(n=>v<p[i-n])?-1:0):null,

@@ -29,3 +29,15 @@ test('reject future dates, impossible counts and mismatched rule versions',()=>{
   assert.equal(readStudies(feed,s.at,s.at).size,2);
   assert.throws(()=>readStudies({...feed,labels:[]},s.at,s.at));
 });
+
+test('equal decimal averages stay neutral at stock and fractional crypto prices',()=>{
+  for(const price of [145.13,0.1,0.0000000013]){
+    const flat=bars.map(([t])=>[t,price]);
+    const result=study(flat);
+    for(const k of [1,2,7]) assert.equal(result[5][k][0],0);
+    flat.at(-1)[1]*=1.001;
+    const higher=study(flat);
+    for(const k of [1,2]) assert.equal(higher[5][k][0],1);
+    assert.equal(higher[5][7][0],-1); // Above the upper band is a reversion setup.
+  }
+});
