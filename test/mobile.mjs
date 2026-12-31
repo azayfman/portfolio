@@ -364,3 +364,6 @@ try {
 
 // Exercise the separate simulator in the same engines as portfolio editing.
 await import('./practice-mobile.mjs');
+await import('./practice-chart.mjs');
+await import('./practice-stats-ui.mjs');
+await import('./practice-market-ui.mjs');
