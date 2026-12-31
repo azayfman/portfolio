@@ -6,6 +6,7 @@ The data is defeatbeta/yahoo-finance-data on Hugging Face, published under ODC-B
 Run by .github/workflows/market.yml, which downloads the files. Needs duckdb. Prices in it are already adjusted for splits.
 """
 import datetime as dt
+from functools import lru_cache
 import json
 import pathlib
 import re
@@ -21,7 +22,18 @@ FUNDS = {'SPY': 'S&P 500 ETF', 'IVV': 'iShares S&P 500 ETF', 'DIA': 'Dow Jones E
          'FBTC': 'Fidelity Bitcoin ETF', 'ETHA': 'iShares Ethereum ETF', 'VTV': 'Vanguard Value ETF', 'QUAL': 'iShares Quality ETF', 'MTUM': 'iShares Momentum ETF', 'USMV': 'iShares Low Volatility ETF', 'USO': 'Oil ETF', 'UNG': 'Natural gas ETF'}
 KEEP_UPPER = {'ETF', 'ETN', 'US', 'USA', 'UK', 'AI', 'II', 'III', 'IV', 'LP', 'LLC', 'PLC', 'NV', 'SA', 'AG', 'SE', 'ADR', 'REIT', 'S&P', 'SPDR', 'IBM', 'AMC', 'UPS', 'CVS', 'AT&T', 'KLA', 'NRG', 'MSCI', 'CME', 'DTE', 'PPG', 'PNC', 'HCA', 'CSX', 'EOG', 'EQT', 'WEC', 'NVR', 'TJX', 'CBRE', 'CDW', 'AES', 'RTX', 'GE', 'HP', 'BP', 'GSK', 'TD', 'UBS', 'ING', 'ASML', 'SAP'}
 EPOCH = dt.date(1970, 1, 1)
-number = lambda day: (dt.date.fromisoformat(day) - EPOCH).days
+
+
+# Symbols share the same trading calendar. Bound both caches even when
+# the input also contains filing and earnings dates outside that calendar.
+@lru_cache(maxsize=32768)
+def number(day):
+    return (dt.date.fromisoformat(day) - EPOCH).days
+
+
+@lru_cache(maxsize=32768)
+def month(day):
+    return (EPOCH + dt.timedelta(day)).month
 
 
 def tidy(name):
@@ -45,11 +57,16 @@ def short(text, most=420):
 def thin(days, closes):
     """Every day for the past 400 days, one close a week for six years, and one a month before that."""
     last, keep = days[-1], []
-    for i, d in enumerate(days):
-        age, following = last - d, days[i + 1] if i + 1 < len(days) else None
-        week, month = lambda n: (n + 3) // 7, lambda n: (EPOCH + dt.timedelta(n)).month
-        if age <= 400 or following is None or (week(d) != week(following) if age <= 2190 else month(d) != month(following)):
-            keep.append(i)
+    for i in range(len(days) - 1):
+        d, following = days[i], days[i + 1]
+        age = last - d
+        if age > 2190:
+            if month(d) == month(following):
+                continue
+        elif age > 400 and (d + 3) // 7 == (following + 3) // 7:
+            continue
+        keep.append(i)
+    keep.append(len(days) - 1)
     return [days[i] for i in keep], [closes[i] for i in keep]
 
 
@@ -57,8 +74,11 @@ def one_company(days, closes):
     """Where the current owner of a ticker begins. Tickers get reused: a break in trading with a leap in price gives it away."""
     start = 0
     for i in range(1, len(days)):
-        gap, leap = days[i] - days[i - 1], max(closes[i] / closes[i - 1], closes[i - 1] / closes[i])
-        if gap >= 7 and leap > 2 or gap > 20 and leap > 1.6:
+        gap = days[i] - days[i - 1]
+        if gap < 7:
+            continue
+        leap = max(closes[i] / closes[i - 1], closes[i - 1] / closes[i])
+        if leap > 2 or gap > 20 and leap > 1.6:
             start = i
     return start
 
@@ -286,6 +306,15 @@ def report_details(forms, statements, since, home):
     return result
 
 
+def histories(prices):
+    """Read a bounded batch of symbols instead of materializing every price in Python."""
+    result = duckdb.execute(f"""select symbol, list(report_date order by report_date), list(close::double order by report_date), arg_max([open, high, low]::double[], report_date)
+        from {prices} semi join want using (symbol) where close > 0 group by 1 order by 1""")
+    while batch := result.fetchmany(32):
+        yield from batch
+        del batch  # release this batch before fetching the next one
+
+
 def main(source, output, revision):
     source, output = pathlib.Path(source), pathlib.Path(output)
     # A format change must also invalidate daily facts on existing devices.
@@ -319,9 +348,7 @@ def main(source, output, revision):
 
     (output / 's').mkdir(parents=True, exist_ok=True)
     index, companies, starts, accounts = [], {}, {}, {}
-    rows = duckdb.sql(f"""select symbol, list(report_date order by report_date), list(close::double order by report_date), arg_max([open, high, low]::double[], report_date)
-        from {prices} semi join want using (symbol) where close > 0 group by 1 order by 1""").fetchall()
-    for symbol, days, closes, day_range in rows:
+    for symbol, days, closes, day_range in histories(prices):
         name = FUNDS.get(symbol) or tidy(tickers.get(symbol, {}).get('title', '')) or symbol
         sector, industry, country, about = profile.get(symbol, (None,) * 4)
         dates = days
@@ -376,7 +403,6 @@ def main(source, output, revision):
         assert (output / 's' / f'{symbol}.json').exists(), f'{symbol} is missing'
     assert len(index) > 1500, f'only {len(index)} symbols'
     (output / 'accounts-input.json').write_text(json.dumps(accounts, allow_nan=False))
-    del rows
     publish_scan(source, output, prices, companies)
     publish_bars(output, prices, starts, newest)
     (output / 'index.json').write_text(json.dumps({'revision': revision, 'day': number(newest), 'symbols': index}, separators=(',', ':'), ensure_ascii=False))

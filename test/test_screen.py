@@ -5,6 +5,37 @@ from tools.publish_market import eps_growth, indicators, relative_strength
 
 
 class ScreenTests(unittest.TestCase):
+    def test_history_batches_keep_order_and_all_requested_symbols(self):
+        import duckdb
+        from tools.publish_market import histories
+        duckdb.sql("create temp table want as select i::varchar symbol from range(65) t(i)")
+        try:
+            prices = """(select i::varchar symbol, d report_date, 10 as open, 20 as high, 5 as low, c as close
+                from range(70) r(i) cross join (values ('2026-01-05',12), ('2026-01-04',0), ('2026-01-03',11)) v(d,c))"""
+            rows = list(histories(prices))
+            self.assertEqual([r[0] for r in rows], sorted(str(i) for i in range(65)))
+            for _, dates, prices, last in rows:
+                self.assertEqual((dates, prices, last), (['2026-01-03', '2026-01-05'], [11, 12], [10, 20, 5]))
+        finally:
+            duckdb.sql('drop table want')
+
+    def test_calendar_sampling_and_ticker_reuse_boundaries(self):
+        import datetime as dt
+        from tools.publish_market import one_company, thin
+        self.assertEqual(one_company([1, 7, 14], [100, 10, 20]), 0)
+        self.assertEqual(one_company([1, 8, 28], [100, 40, 70]), 1)
+        self.assertEqual(one_company([1, 8, 29], [100, 40, 70]), 2)
+        self.assertEqual(thin([10], [90]), ([10], [90]))
+        dates = [dt.date(2018, 1, 1) + dt.timedelta(i) for i in range(3100)]
+        days = [(d - dt.date(1970, 1, 1)).days for d in dates]
+        prices = [i + .25 for i in range(len(days))]
+        expected = []
+        for i, d in enumerate(dates):
+            age = (dates[-1] - d).days
+            if age <= 400 or (age <= 2190 and d.weekday() == 6) or (age > 2190 and dates[i+1].month != d.month):
+                expected.append(i)
+        self.assertEqual(thin(days, prices), ([days[i] for i in expected], [prices[i] for i in expected]))
+
     def test_prices_and_volume_exclude_today_from_the_reference(self):
         closes = [10.] * 199 + [12.]
         screen = indicators(closes, [11.] * 20 + [13.], [100] * 20 + [200])
