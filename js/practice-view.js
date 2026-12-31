@@ -205,7 +205,13 @@ export function workspace(ctx){
   }
   function orderRow(o){
     const cancel=small('Cancel',()=>{
-      try{edit((d,r)=>{r.book.orders=r.book.orders.filter(x=>x.num!==o.num);});}catch(e){toast(e.message);}
+      try{
+        edit((d,r)=>{
+          const index=r.book.orders.findIndex(x=>x.num===o.num);
+          if(index<0) throw Error('Order already changed. Review open orders.');
+          r.book.orders.splice(index,1);
+        });
+      }catch(e){toast(e.message);}
     });
     const modify=o.kind!=='Market'&&!o.partial&&!o.activated&&small('Edit',()=>ticket(ctx,o.side,o.id,o));
     return el('div',{class:'pt-record'},row(el('b',{},actions[o.side]+' '+o.qty+' '+label(o.id)),modify,cancel),

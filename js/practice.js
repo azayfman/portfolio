@@ -24,7 +24,7 @@ function start(){
   const label=id=>blind()?'Mystery':id.split(':')[1];
   let quotes={},status={},history={},prints=[],ohlcError='',feed,subscribed='',controller,player,watcher,failure='',dirty=false,view,scanIds=[],gap='';
   let seconds={},feedKey,feedExtended,sound;
-  let benchmarkBars,paintTimer,lastSave=0;
+  let benchmarkBars,paintTimer,queued=false,lastSave=0;
   const quote=id=>replay()?replayQuote(run().tape,run().index):quotes[id];
   const liveBooks=()=>accountsOf(state()).map(a=>a.live.book);
   const monitored=b=>[...activeIds(b),...(b.alerts||[]).map(a=>a.id)];
@@ -76,10 +76,19 @@ function start(){
       return change(d,r);
     });
     dirty=false;
-    paintSoon();
+    committed();
     return result;
   }
+  // A replacement gets a new order number. Refresh its cancel handler
+  // before another click can target the old row, even with motion disabled.
+  // Defer until the caller has finished closing the ticket or changing books.
+  function committed(){
+    if(!view||queued) return;
+    queued=true;
+    queueMicrotask(()=>{if(queued) paint();});
+  }
   function paint(){
+    queued=false;
     clearTimeout(paintTimer);paintTimer=null;
     view?.update();
     if(watcher&&!watcher()) watcher=null;
@@ -149,6 +158,7 @@ function start(){
           toast(accountName(owner)+' · '+id.split(':')[1]+' hit '+price(triggered[0].target)+' · '+price(q.price));
         }
         notify(events,owner);
+        committed();
       }
     }
     paintSoon();

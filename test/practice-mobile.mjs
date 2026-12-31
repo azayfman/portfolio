@@ -288,9 +288,19 @@ try {
   assert.equal(await amount.inputValue(),'2');
   await amount.fill('500');await click('Replace order');
   assert.equal((await book()).orders[0].qty,2);
-  await amount.fill('1');await click('Replace order');await close();
+  await amount.fill('1');
+  // Check the committed row before any timer or animation frame can fire.
+  // A stale Cancel handler would keep the replacement on the book.
+  const updated=await sheet.getByRole('button',{name:'Replace order'}).evaluate(async button=>{
+    button.click();
+    await Promise.resolve();
+    return document.querySelector('.pt-orders b').textContent;
+  });
+  assert.equal(updated,'Buy 1 BTC');
+  await close();
   assert.equal((await book()).orders[0].qty,1);
   await click('Cancel',view.locator('.pt-orders'));
+  assert.deepEqual((await book()).orders,[]);
   await settings();await group('Account rules');
   await sheet.getByLabel('Cash only').check();
   await group('Execution & liquidity');
