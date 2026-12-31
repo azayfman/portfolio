@@ -17,11 +17,11 @@ try{
     const {page,view,sheet,errors,click,fits}=await mobileFixture(browser,width,theme,'2026-03-09T12:59:30Z');
     let data={report:fresh,previous:old};
     await page.route('**/market/latest.json?minute=*',r=>data?r.fulfill({json:data}):r.abort());
-    await page.evaluate(()=>{window.WebSocket=class{close(){} send(){}};});
-    await page.locator('#tabs button[data-tab=trade]').click();
+    await page.addInitScript(()=>{window.WebSocket=class{close(){} send(){}};});
+    await page.goto('http://localhost/portfolio/?test=morning#premarket');
     const panel=view.locator('.am-report');
     await panel.getByText(/Mar 6 · 1 match/).waitFor();
-    await panel.locator(':scope > summary').click();
+    assert.equal(await panel.getAttribute('open')!==null,true);
     assert.match(await panel.innerText(),/OLD/);
     assert.doesNotMatch(await panel.innerText(),/AMD/);
     await view.locator('.pt-symbol').click();
@@ -38,7 +38,11 @@ try{
     assert.match(await panel.innerText(),/5.00×/);
     await fits(panel);
     await fits(view);
-    if(process.env.SHOTS) await panel.screenshot({path:process.env.SHOTS+'/premarket-'+width+'.png'});
+    if(process.env.SHOTS){
+      await page.setViewportSize({width,height:1080});
+      await panel.screenshot({path:process.env.SHOTS+'/premarket-'+width+'.png'});
+      await page.setViewportSize({width,height:740});
+    }
     await view.getByText('Market movers',{exact:true}).click();
     await view.getByLabel('Scanner list').selectOption('am');
     await view.getByText(/Showing 16 of 17/).waitFor();

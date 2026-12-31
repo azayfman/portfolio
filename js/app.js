@@ -80,6 +80,7 @@ const bar = $('tabs').firstElementChild, tabButton = name => bar.querySelector(`
 const landing = store.state.landing || store.state.tab;
 let tab = Object.hasOwn(TITLES,landing) ? landing : 'watchlist', drawn = null;
 if (/^#screener/i.test(location.hash) && (await load('screener'))?.readScanLink()) tab='screener';
+if (location.hash==='#premarket') tab='trade';
 if (store.damaged) tab='settings';
 if (imports[tab]&&!await load(tab)) tab='watchlist';
 
@@ -149,7 +150,7 @@ app.go = function go(next, setting = null) {
   if (next === tab) { scrollTo({top: 0, behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth'}); return; }
   const order = Object.keys(TITLES), side = Math.sign(order.indexOf(next) - order.indexOf(tab)), from = spot(tabButton(tab));
   places.set(tab, scrollY);
-  if (tab === 'screener' && location.hash.startsWith('#screener')) history.replaceState(null, '', location.pathname + location.search);
+  if ((tab === 'screener' && location.hash.startsWith('#screener')) || (tab === 'trade' && location.hash==='#premarket')) history.replaceState(null, '', location.pathname + location.search);
   if (tab === 'trade') activePractice?.leavePractice();
   tab = next;
   modules.settings?.unfold(setting);

@@ -40,6 +40,7 @@ export function morningReport(focus){
       hint('Liquidity · At least 500K premarket shares or a 10-day daily average of 5M shares.'),
       hint('Range · Daily ATR (14) of at least 2% of the prior close. No upper cap.'),
       hint('TradingView · Data may be delayed. Volume alone cannot identify who is trading or guarantee a fill.'))));
+  let requested=location.hash==='#premarket';
   let current=null,queued=null,task,day,due=0,tick,group,select,problem='',initialized=false;
   // Hold onto the last valid group on errors or while waiting for publication.
   try{current=latestReport(null,{report:JSON.parse(localStorage.getItem(cache))},Date.now());}catch{}
@@ -125,6 +126,7 @@ export function morningReport(focus){
     const next=reportDay(now);
     if(tick==null||next!==day||marketDay(now)!==marketDay(tick*60000)){
       day=next;node.hidden=false;
+      if(requested){node.open=true;requested=false;}
       if(queued&&marketDay(queued.at)<=day){accept(queued,now);queued=null;}
       render(now);due=0;
     }

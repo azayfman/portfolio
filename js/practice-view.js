@@ -259,7 +259,8 @@ export function workspace(ctx){
   const sidebar=el('section',{class:'pt-side'},goal,goalProgress,row(el('h3',{},'Positions'),close),positions,
     el('h3',{},'Open orders'),pending,el('h3',{},'Latest fills'),recent,blurb);
   const error=el('p',{class:'error',role:'alert'});
-  const node=el('div',{class:'practice'},error,gap,accountLine,history,risk,tools.morning.node,el('div',{class:'pt-desk'},market,sidebar));
+  const reminder=hint('Switch to Live for the 9 AM report.');
+  const node=el('div',{class:'practice'},error,gap,accountLine,history,risk,reminder,tools.morning.node,el('div',{class:'pt-desk'},market,sidebar));
   let listKey='',orderKey='',fillKey='',marks=[],lastChart=[];
   function reset(){pressed=lastTap=shown=null;tools.reset();chart.collapse();lastChart=[];listKey=orderKey=fillKey='';lastPrint=null;prints.replaceChildren();}
   function focus(id){
@@ -339,6 +340,7 @@ export function workspace(ctx){
     set(gap,'hidden',!ctx.gap());text(gapMessage,ctx.gap());
     text(owner,ctx.state().others?.length?accountName(ctx.state()):'');
     if(history.open) curve.update(b);
+    set(reminder,'hidden',!replay()||location.hash!=='#premarket');
     tools.update();
     text(goalProgress,b.goal>0?'Profit target · '+change(gainValue)+' of '+money(b.goal)+(gainValue>=b.goal?' · Reached':''):'');
     text(alarms,'Alerts'+(b.alerts?.length?' ('+b.alerts.length+')':''));
