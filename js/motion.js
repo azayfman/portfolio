@@ -96,11 +96,11 @@ export function createSheet(sheet) {
     if (sheet.open) return;
     sheet.showModal();
     sheet.scrollTop = 0;
-    play(sheet, [away(), {opacity: 1, transform: 'none'}], 440);
+    play(sheet, [away(), {opacity: 1, transform: 'none'}], sheet.querySelector('.pt-form') ? 130 : 440);
   }
   function close(from = 0) {
     if (!sheet.open || sinking) return;
-    const move = sinking = play(sheet, [{opacity: 1, transform: `translateY(${from}px)`}, away()], 280, {easing: 'cubic-bezier(.4, 0, .7, 1)', fill: 'forwards'});
+    const move = sinking = play(sheet, [{opacity: 1, transform: `translateY(${from}px)`}, away()], sheet.querySelector('.pt-form') ? 90 : 280, {easing: 'cubic-bezier(.4, 0, .7, 1)', fill: 'forwards'});
     if (!move) { sinking = null; sheet.close(); return; }
     sheet.classList.add('sinking');
     move.onfinish = () => { if (sinking !== move) return; sinking = null; sheet.close(); sheet.classList.remove('sinking'); move.cancel(); };
