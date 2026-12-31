@@ -93,3 +93,35 @@ test('book prices replace simulated spread, commissions enter basis, attached st
  assert.equal(exit.profit,6);
  assert.equal(b.cash,10006);assert.deepEqual(b.orders,[]);
 });
+
+import {openPractice,liveTick,liveBar,sessionEnd,rollover} from '../js/practice-account.js';
+test('session discipline, stale prices and rejected after-hours fills',()=>{
+ const start=Date.parse('2026-11-03T15:00Z'),end=sessionEnd(id,start);
+ const b=newBook();b.challenge='Day trading';
+ order(b,{id,side:'buy',qty:1,kind:'Market'},quote(100,start),start);
+ assert.deepEqual(liveTick(b,quote(100,end-50000),end-5000),[]);
+ assert.deepEqual(liveTick(b,quote(101,end),end),[]);
+ assert.equal(liveTick(b,quote(99,end+86400000-7200000),end+86400000-7200000)[0].reason,'Late exit');
+ assert.ok(b.missed);
+ const regular=newBook();
+ order(regular,{id,side:'buy',qty:1,kind:'Market'},quote(100,start),start);
+ rollover(regular,start);liveTick(regular,quote(110,start+86400000),start+86400000);
+ assert.equal(regular.positions[id].mark,110);
+});
+test('practice storage cannot change real cash and refuses conflicting tabs',()=>{
+ const records=new Map([['pf:state','real holdings']]);
+ const disk={getItem:k=>records.get(k),setItem:(k,v)=>records.set(k,v)};
+ const a=openPractice(disk),other=openPractice(disk);
+ a.edit((_,r)=>{r.book=newBook(25000);});
+ assert.throws(()=>other.save(),/another tab/);
+ assert.equal(records.get('pf:state'),'real holdings');
+ assert.equal(openPractice(disk).state.live.book.cash,25000);
+ disk.setItem=()=>{throw Error('quota');};
+ assert.throws(()=>a.edit((_,r)=>{r.book=newBook(50);}),/storage/);
+ assert.equal(a.state.live.book.cash,25000);
+});
+test('ticks build real OHLC without manufacturing empty minutes',()=>{
+ const bars=[];
+ for(const [t,p] of [[0,4],[1,5],[2,3],[3,4],[180000,6]]) liveBar(bars,quote(p,t));
+ assert.deepEqual(bars,[[0,4,4,5,3,0,0],[180000,6,6,6,6,180000,0]]);
+});

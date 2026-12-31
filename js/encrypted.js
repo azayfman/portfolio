@@ -9,7 +9,7 @@ const encode=data=>{
   return btoa(text);
 };
 const decode=value=>Uint8Array.from(atob(value),c=>c.charCodeAt(0));
-const durable=new Set(['pf:state','pf:recovery','pf:archives','pf:facts','pf:quotes','pf:alerts','pf:seen']);
+const durable=new Set(['pf:practice','pf:state','pf:recovery','pf:archives','pf:facts','pf:quotes','pf:alerts','pf:seen']);
 const utf8=new TextEncoder();
 const parameters=(id,iv)=>({name:'AES-GCM',iv,additionalData:utf8.encode('pf-device-v1:'+id)});
 async function seal(id,key,salt,data) {
