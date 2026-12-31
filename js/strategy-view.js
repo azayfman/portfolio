@@ -101,3 +101,58 @@ export function strategyButton(item,back){
     if(source.isConnected) detail(rows.get(item.type+':'+item.symbol)??item,back);
   },'secondary wide');
 }
+
+export function strategyBoard(scope='all'){
+  if(store.state.hidden==='all') return openSheet('Strategy ratings',fine('Show percentages to view strategy ratings.'));
+  const region=el('div',{class:'stack patterns'}), body=el('div',{class:'stack'});
+  const rule=chooser(), horizon=periods();
+  const universe=options('Asset group',[['all','All assets'],['stock','Stocks & ETFs'],['crypto','Crypto'],['mine','My watchlist']],scope);
+  const sort=options('Rank by',[['up','Highest rise rate'],['down','Highest fall rate'],['name','Symbol A–Z']],'up');
+  const search=el('input',{type:'search',placeholder:'Search symbols','aria-label':'Search symbols',autocomplete:'off'});
+  const caption=el('div',{role:'status'});
+  const controls=el('div',{class:'pattern-controls'},horizon,universe);
+  let rows=[], limit=30;
+  function show(){
+    openSheet('Strategy ratings',region);
+  }
+  function render(){
+    const k=+rule.value,h=+horizon.value,q=search.value.trim().toUpperCase().replace(/^\$/,'');
+    const group=universe.value, key=sort.value;
+    const list=rows.filter(r=>(group==='all'||r.type===group||group==='mine'&&r.mine)&&r.symbol.includes(q))
+      .map(row=>({row,v:row.s&&!stale(row)?rating(row.s[h],k):null}));
+    list.sort((a,b)=>(key==='name'?0:(b.v?.[key]??-1)-(a.v?.[key]??-1))||a.row.symbol.localeCompare(b.row.symbol));
+    const count=list.filter(x=>x.v).length;
+    caption.replaceChildren(fine(count.toLocaleString()+' rated of '+list.length.toLocaleString()+' assets · Past outcomes only'));
+    const items=list.slice(0,limit).map(({row,v})=>{
+      const sample=row.s?.[h][k];
+      return button([
+        el('span',{class:'line'},el('b',{},row.symbol),el('span',{class:'fine'},row.type==='crypto'?'Crypto':'Stock / ETF')),
+        v?el('span',{class:'line pattern-pair'},el('span',{class:'up'},'Rise '+pct(v.up)),el('span',{class:'down'},'Fall '+pct(v.down))):null,
+        el('span',{class:'fine'},v?(k?status(sample)+' · '+sample[3]+' matches':v.count+' patterns') : note(row,k,h)),
+        row.s?el('span',{class:'fine'},dateName(row.s.at)+(row.local?' · Device':'')):null
+      ],e=>{
+        const source=e.currentTarget;
+        detail(row,()=>{show();source.focus();source.scrollIntoView({block:'center'});},k,h);
+      },'pattern-row');
+    });
+    body.replaceChildren(explanation(k),...items,list.length?el('span'):fine('No matching symbols in this group.'),
+      ...(list.length>limit?[button('Show more ratings',()=>{limit+=30;render();})]:[]));
+  }
+  function reset(){limit=30;render();}
+  search.oninput=reset;
+  for(const input of [rule,horizon,universe,sort]) input.onchange=reset;
+  const warning=el('div');
+  region.append(rule,controls,search,sort,caption,warning,method(),body);
+  show();
+  async function load(){
+    caption.replaceChildren(fine('Checking the daily market file…'));
+    const data=await download();
+    if(!region.isConnected) return;
+    rows=[...withWatchlist(data).values()];
+    if(!data.size) warning.replaceChildren(fine('Market file unavailable. Showing saved watchlist history.'),button('Retry market file',load));
+    else if(![...data.values()].some(r=>r.type==='crypto')) warning.replaceChildren(fine('Crypto feed unavailable. Only watched coins with saved history can be rated.'));
+    else warning.replaceChildren();
+    render();
+  }
+  load();
+}

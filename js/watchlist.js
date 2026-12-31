@@ -1,3 +1,4 @@
+import {strategyBoard} from './strategy-view.js';
 import {closingAlert} from './background.js';
 // The Watchlist screen: search, groups, order, and notes about targets that were reached.
 import {basket} from './reports.js';
@@ -287,6 +288,7 @@ export function watchlistView() {
     el('div',{class:'line watch-tools'},button('Price alerts', alertSheet, 'quiet'),
       found.length && store.state.hidden !== 'all' ? button('Heatmap',()=>mapSheet(found),'quiet') : null,
       found.length ? button('Bulk edit',()=>bulkSheet(found),'quiet') : null),
+    button('Strategy ratings',()=>strategyBoard('mine'),'secondary wide'),
     items.length > LONG ? search : null,
     items.length>2 || subset ? chips('Watchlist filter',selections,subset,value=>{subset=value;app.render();}) : null,
     groups.length ? chips('Group', [['', 'All'], ...groups.map(g => [g, g])], group, g => { store.set({group: g}); app.render(); }) : null,

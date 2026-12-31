@@ -1,4 +1,4 @@
-import {strategyButton} from './strategy-view.js';
+import {strategyButton,strategyBoard} from './strategy-view.js';
 import validation from './screen-results.js';
 import {leadGroups,filteredThreads, sourceCount, readingOrder, researchList} from './attention.js';
 import {journal,historicalReplay} from './outcomes.js';
@@ -434,7 +434,7 @@ function missingSymbols(text, stocks) {
 export function screenerView() {
   app.order = [];
   refreshScan();
-  if (!scan) return [el('section', {class: 'empty'},
+  if (!scan) return [button("Strategy ratings",()=>strategyBoard(),"secondary wide"),el('section', {class: 'empty'},
     el('h2', {}, loading ? 'Loading the daily scan…' : online() ? 'Scan unavailable' : 'No saved scan yet'),
     el('p', {}, loading ? 'Checking the latest market close.' : online() ? 'The daily market file could not be loaded.' : 'Open Screener online once to save the results for offline use.'),
     online() && !loading ? button('Try again', () => refreshScan(true)) : null), ...(mode==='rumors' ? [journal(),historicalReplay()] : [])];
@@ -494,6 +494,7 @@ export function screenerView() {
   view = [chips('Screen', [['stocks', 'All stocks'], ['rumors', `Rumors ${rumors.length}`], ['all', `News ${covered.length}`]], mode, value => { chooseMode(value); resetPage(); }),
     mode === 'stocks' ? summary(scan, options.signal ? matches(universe, {...options, signal: ''}) : list) : el('p', {class: (lateBulletin(store.news?.made)?'notice':'fine')+' feed-status'}, feedStatus()),
     failed ? el('p', {class: 'notice'}, 'Refresh failed. Showing the last saved scan.') : null,
+    mode==='stocks' ? button('Strategy ratings',()=>strategyBoard(),'secondary wide') : null,
     mode==='stocks' ? screenHistory() : null,
     ...(mode === 'rumors' ? [journal(),historicalReplay()] : []),
     query, filtersBox, advanced,
