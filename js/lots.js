@@ -65,7 +65,8 @@ export function validLotReferences(trades) {
 export function compareLots(trades, splits = [], method = false) {
   if (method === 'recorded' && !validLotReferences(trades)) return null;
   const lots = [], sales = [], bySale = new Map();
-  let realized = 0;
+  const byId = method==='recorded' ? new Map() : null;
+  let realized = 0, newest = -Infinity, needsSort = false;
   for (const trade of trades) {
     if (trade.k === 'dividend') continue;
     if (trade.p == null || trade.open) return null;
@@ -73,7 +74,11 @@ export function compareLots(trades, splits = [], method = false) {
     const net = tradeAmount(trade);
     if (!(quantity > 0) || !Number.isFinite(quantity) || !Number.isFinite(net/quantity)) return null;
     if (trade.k === 'buy') {
-      lots.push({trade,date:trade.d,quantity,price:net/quantity});
+      const lot = {trade,date:trade.d,quantity,price:net/quantity};
+      lots.push(lot);
+      if (trade.lotId) byId?.set(trade.lotId,lot);
+      newest = Math.max(newest,trade.d);
+      needsSort = true;
       continue;
     }
     const firstSale=sales.length;
@@ -86,25 +91,36 @@ export function compareLots(trades, splits = [], method = false) {
       gain += profit;
       remaining -= sold;
       lot.quantity -= sold;
-      if (lot.quantity <= sold * Number.EPSILON * 8) lots.splice(lots.indexOf(lot),1);
+      if (lot.quantity <= sold * Number.EPSILON * 8) {
+        if (lot.trade.lotId) byId?.delete(lot.trade.lotId);
+        if (lots.at(-1)===lot) lots.pop();
+        else if (lots[0]===lot) lots.shift();
+        else lots.splice(lots.indexOf(lot),1);
+      }
     }
     if (method === 'recorded' && trade.lots) {
       for (const {id,n} of trade.lots) {
-        const selected = lots.find(l => l.trade.lotId === id), amount = n*factor;
+        const selected = byId.get(id), amount = n*factor;
         if (!selected || (amount > selected.quantity && !close(amount,selected.quantity))) return null;
         consume(selected,amount);
       }
     } else {
-      if (method === 'highest') lots.sort((a,b)=>b.price-a.price);
+      // Partial sales do not change prices or the ordering of equal-cost lots.
+      if (method === 'highest' && needsSort) {
+        lots.sort((a,b)=>b.price-a.price);
+        needsSort = false;
+      }
       while (remaining > quantity*1e-10 && lots.length) {
         consume(method === true ? lots.at(-1) : lots[0],remaining);
       }
     }
     if (Math.abs(remaining) > quantity*1e-10) return null;
-    if (method==='recorded' && sales.slice(firstSale).some(s=>s.profit<0)) {
+    if (method==='recorded') {
       // Only lots remaining after this fill can be earlier replacements.
-      const recent=lots.some(l=>l.date>=trade.d-30*86400000);
+      const cutoff=trade.d-30*86400000;
+      let recent;
       for (let i=firstSale;i<sales.length;i++) if (sales[i].profit<0) {
+        recent ??= newest>=cutoff && lots.findLastIndex(l=>l.date>=cutoff)!==-1;
         sales[i].recentHolding=recent;
         sales[i].saleTrade=trade;
       }
@@ -118,14 +134,14 @@ export function compareLots(trades, splits = [], method = false) {
 // Assign stable purchase IDs only when the owner selects specific lots.
 // Return new records so cancelling never mutates the existing ledger.
 export function assignLots(trades, sale, choices, idFor = () => crypto.randomUUID()) {
-  const ids = new Map(), lots = [];
+  const ids = new Map(), lots = [], known = new Set(trades);
   for (const {trade,n} of choices) {
     if (n === 0) continue;
-    if (!trade || trade.k !== 'buy' || !trades.includes(trade) || ids.has(trade)) return null;
+    if (!trade || trade.k !== 'buy' || !known.has(trade) || ids.has(trade)) return null;
     const id = trade.lotId || idFor();
     ids.set(trade,id);
     lots.push({id,n});
   }
   const result = trades.map(t => t === sale ? {...t,lots} : ids.has(t) ? {...t,lotId:ids.get(t)} : t);
-  return trades.includes(sale) && validLotReferences(result) ? result : null;
+  return known.has(sale) && validLotReferences(result) ? result : null;
 }
