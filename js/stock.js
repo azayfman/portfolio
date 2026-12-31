@@ -1,6 +1,6 @@
 import {researchLog} from './research.js';
 import {logoEditor} from './logos.js';
-import {stockSession,marketDay} from './market.js';
+import {upcomingEarnings,stockSession,marketDay} from './market.js';
 import {actionForm} from './action-form.js';
 import {actionFacts} from './corporate.js';
 import {currencies, exchange, originalFill} from './currency.js';
@@ -129,10 +129,8 @@ function nextEarnings(item, f, redraw) {
     reports.set(item.id, null);
     nextReport(item.symbol, {key}).then(day => { reports.set(item.id, day); if (day) redraw(); }).catch(() => {});
   }
-  if (reports.get(item.id)) return dateName(reports.get(item.id));
-  // Companies report at much the same time each year, so last year's date is a fair guide.
-  const guess = f?.reports?.map(d => d + 364 * DAY).filter(d => d >= today()).sort((a, b) => a - b)[0];
-  return guess && guess - f.reports[0] < 130 * DAY ? `Around ${dayName(guess + DAY / 2)}, going by last year` : null;
+  const next=upcomingEarnings(f?.reports,marketDay(Date.now()),reports.get(item.id));
+  return !next ? null : next.estimated ? 'Around '+dateName(next.at)+' · estimate' : dateName(next.at);
 }
 function research(symbol) {
   function panel(kind,label) {

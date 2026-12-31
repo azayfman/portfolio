@@ -336,3 +336,12 @@ test('rating history sorts unique periods and excludes invalid analysts',async t
   t.mock.method(globalThis,'fetch',async()=>Response.json(data));
   assert.deepEqual((await analystData('ABC','key','ratingHistory')).map(r=>r.period),['2025-03-01','2025-01-01']);
 });
+
+import {upcomingEarnings} from '../js/market.js';
+test('reported earnings dates override seasonal estimates and stale history makes no guess',()=>{
+  const now=Date.UTC(2026,0,15), D=86400000, history=[now-350*D,now-75*D];
+  assert.deepEqual(upcomingEarnings(history,now),{at:now+14*D,estimated:true});
+  assert.deepEqual(upcomingEarnings([...history,now+20*D],now),{at:now+20*D,estimated:false});
+  assert.deepEqual(upcomingEarnings(history,now,now),{at:now,estimated:false});
+  assert.equal(upcomingEarnings([now-350*D],now),null);
+});

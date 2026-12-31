@@ -146,8 +146,9 @@ export async function getToday(item, {chartKey, signal, minutes=15, extended=fal
 // The next earnings report, as midnight UTC, or null when none is announced.
 export async function nextReport(symbol, {key, signal}) {
   const day = ms => new Date(ms).toISOString().slice(0, 10);
-  const r = await getJSON(`https://finnhub.io/api/v1/calendar/earnings?symbol=${encodeURIComponent(symbol)}&from=${day(Date.now())}&to=${day(Date.now() + 120 * DAY)}&token=${encodeURIComponent(key)}`, signal);
-  const days = (r.earningsCalendar ?? []).filter(e => e.symbol === symbol).map(e => Date.parse(e.date)).filter(Boolean).sort((a, b) => a - b);
+  const start=marketDay(Date.now()),end=start+120*DAY;
+  const r = await getJSON(`https://finnhub.io/api/v1/calendar/earnings?symbol=${encodeURIComponent(symbol)}&from=${day(start)}&to=${day(end)}&token=${encodeURIComponent(key)}`, signal);
+  const days = (r.earningsCalendar ?? []).filter(e => e?.symbol === symbol && typeof e.date==='string' && Date.parse(e.date)>=start && Date.parse(e.date)<=end && day(Date.parse(e.date))===e.date).map(e => Date.parse(e.date)).sort((a, b) => a - b);
   return days[0] ?? null;
 }
 

@@ -7,7 +7,7 @@ import {openSheet, closeSheet} from './sheet.js';
 import {filingURL} from './daily.js';
 import {companyIndex, checks, validCheck, citedPublisher, eventKey, labels, phase, wording, WEEK} from './events.js';
 import {when} from './math.js';
-import {marketDay} from './market.js';
+import {upcomingEarnings,marketDay} from './market.js';
 
 let shown = 40, previousArticles, previousBundle;
 function grouped(articles) {
@@ -130,13 +130,8 @@ function calendar() {
     const add = (at, label) => {
       if (at >= day && at <= day + 90 * DAY) upcoming.push({at, item, label});
     };
-    const dates = data.reports ?? [];
-    const future = dates.filter(d => d >= day).sort((a,b) => a - b)[0];
-    if (future) add(future, 'Earnings');
-    else if (dates.length && Math.max(...dates) >= day - 130 * DAY) {
-      const guess = dates.map(d => d + 364 * DAY).filter(d => d >= day).sort((a,b) => a - b)[0];
-      if (guess) add(guess, 'Estimated earnings');
-    }
+    const event=upcomingEarnings(data.reports,day);
+    if (event) add(event.at,event.estimated?'Estimated earnings':'Earnings');
     for (const [d] of data.dividends ?? []) add(d, 'Ex-dividend');
     for (const [d] of data.splits ?? []) add(d, 'Split');
   }

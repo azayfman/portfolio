@@ -120,3 +120,16 @@ export function quoteHealth(type, q, now = Date.now()) {
   if (isOpen(now) && age > 15 * 60000) return 'Delayed';
   return q.closing ? 'Daily close' : 'Recent';
 }
+
+// A supplied future date takes precedence over a prior-year estimate.
+export function upcomingEarnings(dates=[],now=marketDay(Date.now()),live=null) {
+  const valid=dates.filter(d=>Number.isSafeInteger(d) && d%DAY===0 && d>0);
+  if (Number.isSafeInteger(live) && live%DAY===0 && live>=now && live<=now+120*DAY)
+    return {at:live,estimated:false};
+  const future=valid.filter(d=>d>=now && d<=now+120*DAY);
+  if (future.length) return {at:Math.min(...future),estimated:false};
+  const past=valid.filter(d=>d<now);
+  if (!past.length || Math.max(...past)<now-130*DAY) return null;
+  const at=Math.min(...past.map(d=>d+364*DAY).filter(d=>d>=now));
+  return at<=now+90*DAY ? {at,estimated:true} : null;
+}
