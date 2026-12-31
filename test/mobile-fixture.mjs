@@ -33,7 +33,7 @@ export async function mobileFixture(browser,width=320,colorScheme='light',fixedT
     });
     let reads=0;
     window.showOpenFilePicker=async()=>[{getFile:async()=>new File([
-      'date,symbol,asset,quantity,basis_usd\n'+new Date().toISOString().slice(0,10)+',AAPL,stock,'+(reads++?5:6)+','
+      'date,symbol,asset,quantity,basis_usd\n'+new Date(Date.now()-new Date().getTimezoneOffset()*60000).toISOString().slice(0,10)+',AAPL,stock,'+(reads++?5:6)+','
     ],'export.csv')}];
     Object.defineProperty(navigator,'vibrate',{value:ms=>window.pulses.push(ms)});
     const day = 86400000, end = Math.floor(stamp/day)*day;
