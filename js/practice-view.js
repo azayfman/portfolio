@@ -128,8 +128,9 @@ export function workspace(ctx){
   const {run,replay,edit,quote,block,label}=ctx;
   const chart=practiceChart({
     guideEnabled:ctx.state().patternGuide===true,guideHistory:ctx.guideHistory,
-    saveGuide(enabled){
-      try{edit(data=>{data.patternGuide=enabled;});if(!enabled) ctx.cancelArchive();}
+    guideHorizon:ctx.state().patternHorizon,
+    saveGuide(enabled,horizon){
+      try{edit(data=>{data.patternGuide=enabled;data.patternHorizon=horizon;});if(!enabled) ctx.cancelArchive();}
       catch(e){toast(e.message);return false;}
     }
   }),player=replayControls(ctx),curve=equityWidget(),tools=marketTools(ctx,focus);

@@ -1,8 +1,8 @@
 import {el,button} from './dom.js';
 import {price as usd} from './math.js';
 import {combineMinutes} from './practice-replay.js';
-import {patternSnapshot,patternCall,patternEvidence} from './practice-pattern.js';
-import {actions,trailing} from './practice-engine.js';
+import {patternSnapshot,patternCall,patternEvidence,patternMatches,patternResults} from './practice-pattern.js';
+import {actions,trailing,newBook} from './practice-engine.js';
 
 const et = new Intl.DateTimeFormat('en-US',{timeZone:'America/New_York',hour:'2-digit',minute:'2-digit',hourCycle:'h23'});
 const etSeconds = new Intl.DateTimeFormat('en-US',{timeZone:'America/New_York',hour:'2-digit',minute:'2-digit',second:'2-digit',hourCycle:'h23'});
@@ -66,35 +66,93 @@ function icon(path){
   return svg;
 }
 
+const horizons=[1,3,5,10];
+const duration=seconds=>seconds<60?seconds+'s':seconds%60?Math.floor(seconds/60)+'m '+seconds%60+'s':seconds/60+'m';
+const pct=new Intl.NumberFormat('en-US',{style:'percent',maximumFractionDigits:1});
+const netPct=new Intl.NumberFormat('en-US',{style:'percent',maximumFractionDigits:3,signDisplay:'exceptZero'});
+const sessionDate=new Intl.DateTimeFormat('en-US',{month:'short',day:'numeric',timeZone:'America/New_York'});
+
+// Keep the observed rate separate from the technical signal. A direction
+// match uses market orders on both sides, even if the desk has limit presets.
+function confidencePanel(horizon,select){
+  const rate=el('strong'),count=el('span'),warning=el('span',{class:'pc-small-sample'});
+  const node=el('div',{class:'pc-confidence',hidden:true},
+    el('div',{},'Historical confidence ',rate),el('div',{},count,warning));
+  const pick=el('select',{'aria-label':'Outcome horizon',onchange:()=>select(+pick.value)},
+    horizons.map(n=>el('option',{value:n,selected:n===horizon},n+(n===1?' bar':' bars'))));
+  const result=el('p',{class:'pc-result'}),sample=el('p'),costs=el('p');
+  const details=el('div',{class:'pc-method'},
+    el('label',{},'Check outcome after',pick),result,sample,costs,
+    el('p',{},'Matches use the same symbol, interval and indicator states. Trades start at the next open and end at the selected close. Tests skip gaps and overlapping outcomes. Past results don’t predict the next trade.'));
+  function hide(){
+    node.hidden=true;
+    for(const line of [rate,count,warning,result,sample,costs]) updateLabel(line,'');
+  }
+  function show(data,seconds,horizon,snapshot,matches,notice){
+    const b=data.book, preset=b.oneTap;
+    const dollars=(preset?.enabled&&preset.mode==='dollars'?preset.amount:0)||b.defaultDollars||1000;
+    const whole=b.wholeShares&&data.id.startsWith('stock:');
+    const {total,wins,direction,average,first,last,rate:success}=patternResults(matches,snapshot,b,
+      {qty:data.position?.qty,dollars,whole});
+    const target=direction>0?'Long':direction<0?'Short':'No trade';
+    const window=duration(seconds*horizon);
+    node.hidden=false;
+    updateLabel(rate,total?pct.format(success):'—');
+    updateLabel(count,total?wins+' of '+total+' · '+target+' · '+window:'No completed matches · '+window);
+    updateLabel(warning,total&&total<20?'Small sample':'');
+    const definition=direction>0?'A long earned a net profit':direction<0?
+      'A short earned a net profit':'Neither a long nor a short earned a net profit';
+    updateLabel(result,total?definition+' in '+wins+' of '+total+' tests over '+window+'.'+
+      (average!=null?' Mean net return '+netPct.format(average)+'.':''):
+      'No eligible outcomes yet. More closed bars or a shorter horizon may help.');
+    const range=total&&!data.blind?' · '+sessionDate.format(first)+' – '+sessionDate.format(last):'';
+    updateLabel(sample,matches.candles+' usable bars'+range+'. '+notice);
+    updateLabel(costs,'Modeled on '+usd(dollars)+(whole?' in whole shares':'')+' with '+b.takerFee+
+      '% taker fee'+(b.commission?' + '+usd(b.commission):'')+' per fill, '+b.spread+' bps spread and '+
+      b.slip+' bps slippage per side.'+(b.impact?' Size impact up to '+b.impact+' bps when volume is available.':'')+
+      ' Historical depth is unavailable.');
+  }
+  return {node,details,pick,hide,show};
+}
+
 // Keep the recommendation independent of chart gestures and the order buttons.
 // Only candle completion or a new history requires recomputing the indicators.
-function patternGuide({guideEnabled=false,saveGuide}){
-  let enabled=guideEnabled,rawSource,period,snapshot,previous;
+function patternGuide({guideEnabled=false,guideHorizon=5,saveGuide,guideHistory}){
+  let enabled=guideEnabled,rawSource,period,snapshot,previous,archiveRows,merged,lastClosed;
+  let horizon=horizons.includes(guideHorizon)?guideHorizon:5;
+  let sample,priorBook,priorQty,priorNotice,priorId;
+  const fallback=newBook();
+  const confidence=confidencePanel(horizon,n=>{
+    if(saveGuide?.(true,n)===false){confidence.pick.value=String(horizon);return;}
+    horizon=n;sample=null;
+    if(previous) update(...previous);
+  });
   const verdict=el('strong',{class:'pc-verdict',role:'status','aria-atomic':'true'});
   const reason=el('span',{class:'pc-reason'}),context=el('span',{class:'pc-context'});
   const evidence=el('dl',{class:'pc-evidence'}),coverage=el('p');
-  const explanation=el('div',{class:'pc-explanation',hidden:true},evidence,coverage,
+  const explanation=el('div',{class:'pc-explanation',hidden:true},evidence,coverage,confidence.details,
     el('p',{},'Buy requires the close above the 5-bar average, the 5 above the 20 and RSI above 55. Sell uses the reverse order and RSI below 45.'),
     el('p',{},'A breakout or 10-bar momentum must agree. An opposing engulfing candle cancels the signal.'),
-    el('p',{},'Hold keeps your position. Wait means no new entry. This price pattern excludes trading costs and never places orders.'));
+    el('p',{},'Hold keeps your position. Wait means no new entry. The call uses the price pattern. Confidence accounts for costs. Neither places orders.'));
   const why=button('Why',()=>{
     explanation.hidden=!explanation.hidden;
     attr(why,'aria-expanded',String(!explanation.hidden));
   },'pc-why',{'aria-expanded':'false'});
   const toggle=button([el('span',{'aria-hidden':'true'}),'Pattern guide'],()=>{
-    if(saveGuide?.(!enabled)===false) return;
+    if(saveGuide?.(!enabled,horizon)===false) return;
     enabled=!enabled;
     sync();
     if(enabled&&previous) update(...previous);
   },'pc-guide-switch',{role:'switch'});
   const body=el('div',{class:'pc-guide-body'},el('div',{},reason,context),why);
-  const node=el('div',{class:'pc-guide'},el('div',{class:'pc-guide-row'},toggle,verdict),body,explanation);
+  const node=el('div',{class:'pc-guide'},el('div',{class:'pc-guide-row'},toggle,verdict),body,confidence.node,explanation);
   function sync(){
     attr(toggle,'aria-checked',String(enabled));
     verdict.hidden=body.hidden=!enabled;
     if(!enabled){
       explanation.hidden=true;attr(why,'aria-expanded','false');
-      rawSource=snapshot=null;
+      rawSource=snapshot=archiveRows=merged=sample=priorBook=null;
+      confidence.hide();
       for(const el of [verdict,reason,context,evidence]) el.textContent='';
     }
   }
@@ -104,9 +162,17 @@ function patternGuide({guideEnabled=false,saveGuide}){
     const raw=(seconds<60?data.seconds:data.bars)??[];
     const until=data.replay||data.blind?(data.bars?.at(-1)?.[0]??-60000)+60000:Date.now();
     const step=seconds*1000,end=Math.floor(until/step)*step;
-    if(rawSource!==raw||period!==seconds||snapshot?.end!==end){
-      rawSource=raw;period=seconds;
-      snapshot=patternSnapshot(raw,seconds,until);
+    const archive=data.replay||data.blind?undefined:guideHistory?.(data.id,seconds);
+    // A delayed print can complete the previous bar after the clock crossed
+    // the boundary. Never rescan history for an update to a forming bar.
+    const last=raw.at(-1)?.[0]<end?raw.at(-1):raw.at(-2);
+    const closedKey=last&&[last[0],last[1],last[6]].join('/');
+    if(rawSource!==raw||period!==seconds||snapshot?.end!==end||priorId!==data.id||
+        archiveRows!==archive?.rows||lastClosed!==closedKey){
+      priorId=data.id;lastClosed=closedKey;rawSource=raw;period=seconds;archiveRows=archive?.rows;
+      merged=archiveRows?.length?[...new Map([...archiveRows,...raw].map(r=>[r[0],r])).values()].sort((a,b)=>a[0]-b[0]):raw;
+      snapshot=patternSnapshot(merged,seconds,until);
+      sample=null;
       const readings=patternEvidence(snapshot,usd);
       evidence.hidden=!readings.length;
       evidence.replaceChildren(...readings.map(([key,value])=>el('div',{},el('dt',{},key),el('dd',{},value))));
@@ -115,7 +181,18 @@ function patternGuide({guideEnabled=false,saveGuide}){
     }
     const call=patternCall(snapshot,{qty:data.position?.qty,blocked:data.guideBlock,canBuy:data.canBuy});
     const label=data.blind?'Mystery':data.label||data.id?.split(':').at(-1)||'Market';
-    const interval=seconds<60?seconds+'s':seconds/60+'m';
+    const interval=duration(seconds);
+    const book=data.book??fallback,qty=data.position?.qty;
+    const notice=archive?.notice||'';
+    const unavailable=data.guideBlock||snapshot.direction==null||(!qty&&snapshot.direction>0&&data.canBuy===false);
+    confidence.details.hidden=!!unavailable;
+    if(unavailable){
+      if(!confidence.node.hidden) confidence.hide();
+    }else if(!sample||confidence.node.hidden||priorBook!==book||priorQty!==qty||notice!==priorNotice){
+      sample??=patternMatches(merged,seconds,snapshot,horizon);
+      confidence.show({...data,book},seconds,horizon,snapshot,sample,notice);
+      priorBook=book;priorQty=qty;priorNotice=notice;
+    }
     const closed=snapshot.count?' · '+(seconds<60?etSeconds:et).format(end)+' ET close':'';
     updateLabel(context,label+' · '+interval+closed);
     updateLabel(reason,call.reason);
