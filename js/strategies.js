@@ -95,3 +95,23 @@ export function rating(rows,index=0){
   const average=k=>active.reduce((s,r)=>s+r[k]/r[3],0)/active.length;
   return {up:average(1),down:average(2),count:active.length};
 }
+
+export function readStudies(data,latestStock,latestCoin){
+  if(data?.version!==1 || JSON.stringify(data.labels)!==JSON.stringify(rules.map(r=>r[0]))) throw Error('Update the market file');
+  const result=new Map();
+  for(const type of ['stock','crypto']){
+    const isCoin=type==='crypto', end=isCoin?latestCoin:latestStock;
+    for(const [symbol,s] of Object.entries(isCoin?data.crypto:data.stocks)){
+      if(!/^[A-Z0-9.-]{1,20}$/.test(symbol) || !Number.isSafeInteger(s?.at) || s.at%day || s.at>end ||
+        !Number.isInteger(s.days) || s.days<2 || s.days>1260) continue;
+      const valid=h=>Array.isArray(s[h]) && s[h].length===rules.length+1 && s[h].every((r,i)=>
+        Array.isArray(r) && r.length===4 && [null,-1,0,1].includes(r[0]) &&
+        r.slice(1).every(v=>Number.isInteger(v) && v>=0) && r[1]+r[2]<=r[3] &&
+        r[3]<=Math.floor((s.days-1)/h) && (r[0] || !r[3]) &&
+        (i || r[0]===1 && r[3]===Math.floor((s.days-1)/h)));
+      if(valid(1) && valid(5)) result.set(type+':'+symbol,{symbol,type,s});
+    }
+  }
+  if(!result.size) throw Error('No usable daily samples');
+  return result;
+}

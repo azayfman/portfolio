@@ -20,3 +20,12 @@ test('equal weight excludes baseline, inactive and thin samples',()=>{
   assert.deepEqual(crash[5][0],[1,59,1,60]);
   assert.equal(crash[5][8][0],-1);
 });
+import {readStudies} from '../js/strategies.js';
+test('reject future dates, impossible counts and mismatched rule versions',()=>{
+  const s=study(bars), bad=structuredClone(s);
+  bad[5][1][1]=999;
+  const feed={version:1,labels:rules.map(r=>r[0]),stocks:{A:s,B:bad},crypto:{BTC:s}};
+  assert.deepEqual([...readStudies(feed,s.at,s.at-1).keys()],['stock:A']);
+  assert.equal(readStudies(feed,s.at,s.at).size,2);
+  assert.throws(()=>readStudies({...feed,labels:[]},s.at,s.at));
+});
