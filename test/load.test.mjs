@@ -18,3 +18,11 @@ test('large scan and headline batch retain every distinct company and stay filte
   assert.equal(matches(data.stocks,{sector:'Sector 2',minScore:3}).length,500);
   assert.equal(sectorMoves(data.stocks,'week').length,10);
 });
+
+import {trimIntraday} from '../js/history.js';
+test('intraday cache evicts older intervals without dropping the active or pending views',()=>{
+  const cache=new Map(Array.from({length:300},(_,i)=>[i,{loading:i===1}]));
+  trimIntraday(cache,0);
+  assert.equal(cache.size,32);
+  assert.ok(cache.has(0) && cache.has(1) && cache.has(299) && !cache.has(2));
+});

@@ -59,3 +59,11 @@ export function updateIntraday(type, saved, incoming, now = Date.now()) {
   const day = marketDay(last);
   return points.filter(([t]) => marketDay(t) === day);
 }
+
+// Do not evict an in-flight request and lose its redraw callback.
+export function trimIntraday(cache,active,limit=32) {
+  for (const [key,value] of cache) {
+    if (cache.size<=limit) break;
+    if (key!==active && !value.loading) cache.delete(key);
+  }
+}

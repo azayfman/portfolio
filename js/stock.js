@@ -15,7 +15,7 @@ import {KINDS, reinvestment, looksSplit, splitLabel, settle, today, cleanTrades}
 import {filingURL, join} from './daily.js';
 import {drawCharts, glow} from './motion.js';
 import {withHistory} from './bars.js';
-import {loadRanges, updateIntraday} from './history.js';
+import {trimIntraday, loadRanges, updateIntraday} from './history.js';
 import {lineChart} from './chart.js';
 import {change, gainText, isHeld, large, maskedPercent, money, percent, position, price, rough, tone, totals, when} from './math.js';
 import {headlines} from './news.js';
@@ -30,6 +30,7 @@ const fact = (name, value) => value === null || value === undefined ? null : el(
 const daily = new Map(); // today's steps, kept while the app is open: id -> {points, at, problem}
 async function loadToday(item, redraw, key, minutes, extended) {
   const saved = daily.get(key);
+  if (saved) { daily.delete(key); daily.set(key,saved); }
   if (saved?.loading) { saved.redraw = redraw; return; }
   if (!online() || Date.now() - (saved?.at ?? 0) < (saved?.problem ? 30_000 : 120_000)) return;
   const pending = {...saved, loading:true, redraw};
@@ -42,6 +43,7 @@ async function loadToday(item, redraw, key, minutes, extended) {
   } catch (error) {
     daily.set(key, {points:saved?.points, at:Date.now(), problem:error.kind ?? 'network'});
   }
+  trimIntraday(daily,key);
   pending.redraw();
 }
 const fetching = new Set(), failedLong = new Set();
@@ -55,6 +57,23 @@ async function loadLong(item, redraw) {
   redraw();
 }
 
+// Reuse matching and classification during zoom, comparison and range changes.
+let chartCache;
+function chartReports(item) {
+  const now=Date.now(), minute=Math.floor(now/60000);
+  const inputs=[item.id,store.nameOf(item),store.news,store.state.free,store.state.outlets,minute];
+  if (chartCache && inputs.every((value,i)=>value===chartCache.inputs[i])) return chartCache.events;
+  const named=companyIndex([{...item,name:store.nameOf(item)}]);
+  const events=[];
+  for (const n of headlines(store,'all',null,{free:store.state.free})) {
+    if (n.at>now || n.at<=now-WEEK || !named({t:n.t}).has(item.symbol)) continue;
+    const kind=phase(n.t);
+    if (kind!=='news') events.push([marketDay(n.at),labels[kind]+' · '+n.t,kind==='rumor'?'R':'U']);
+  }
+  chartCache={inputs,events};
+  return events;
+}
+
 function chartFor(item, redraw, compare) {
   const label = `Past price of ${item.symbol}${item.type === 'crypto' ? ' crypto' : ''}`, format = price, prices = past(item);
   const points = item.type === 'stock' && prices && store.state.range !== '1D'
@@ -64,12 +83,7 @@ function chartFor(item, redraw, compare) {
     .map(i=>({name:i.symbol === 'SPY' ? 'S&P 500' : i.symbol, points:past(i)}));
   const facts = store.facts[item.id];
   const filings = [facts?.forms,facts?.ownership].filter(Array.isArray).flat().filter(filingURL);
-  const named=companyIndex([{...item,name:store.nameOf(item)}]);
-  const now=Date.now();
-  const headlinesForChart=item.type==='stock' && store.state.range!=='1D'
-    ? headlines(store,'all',null,{free:store.state.free}).filter(n=>n.at<=now && n.at>now-WEEK &&
-      phase(n.t)!=='news' && named({t:n.t}).has(item.symbol)).map(n=>[marketDay(n.at),labels[phase(n.t)]+' · '+n.t,phase(n.t)==='rumor'?'R':'U'])
-    : [];
+  const headlinesForChart=item.type==='stock' && store.state.range!=='1D' ? chartReports(item) : [];
   const events = [...headlinesForChart,...(facts?.reports ?? []).map(d=>[d,'Earnings']), ...(facts?.dividends ?? []).map(([d])=>[d,'Ex-dividend']),
     ...filings.map(([form,d])=>[d*DAY,'SEC '+form])].sort((a,b)=>a[0]-b[0]);
   const level = item.cost ? {name: 'Your average cost', value: item.cost} : null;
