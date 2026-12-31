@@ -67,6 +67,7 @@ export function matches(stocks, {query = '', signal = '', sector = '', sort = 's
     if (signal === 'revenueGrowth') return r.revenueGrowth >= .1;
     if (signal === 'positiveCash') return r.cashMargin > 0 && r.netMargin > 0;
     if (signal === 'growth') return r.growth >= 10;
+    if (signal === 'surge') return r.volume>=2 && Number.isFinite(r.medianVolumeRatio) && r.medianVolumeRatio>=2;
     if (signal === 'unusual') return r.volume >= 1.5;
     if (signal === 'near') return !r.checks.breakout && r.close >= .98 * r.high;
     return !signal || r.checks[signal];

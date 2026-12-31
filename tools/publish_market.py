@@ -10,6 +10,7 @@ import json
 import pathlib
 import re
 import sys
+import statistics
 
 import duckdb
 
@@ -103,6 +104,7 @@ def indicators(prices, highs, volumes):
         'closes': prices[-22:],
         'averages': [round(sum(prices[-n:]) / n, 4) for n in (20, 50, 200)],
         'high': max(highs[:-1]), 'level': max(highs[1:]),
+        'medianVolumeRatio': round(volumes[-1] / statistics.median(volumes[:-1]), 4),
         'volume': round(volumes[-1] * 20 / sum(volumes[:-1]), 4),
         'rsi': round(rsi[-1], 2), 'lowRsi': round(min(rsi[:-1]), 2),
         'swing': round(swing, 2),

@@ -485,3 +485,9 @@ test('forecast date balance prevents one busy day from dominating model error',(
   assert.equal(paired.dailyBaseline,.25);
   assert.ok(paired.dailyModel>paired.model);
 });
+
+test('double-volume filter requires both historical references',()=>{
+  const base={symbol:'ABC',volume:2,medianVolumeRatio:2,score:4,close:10};
+  assert.deepEqual(matches([base,{...base,volume:1.9},{...base,medianVolumeRatio:null},
+    {...base,medianVolumeRatio:1.99}],{signal:'surge'}),[base]);
+});

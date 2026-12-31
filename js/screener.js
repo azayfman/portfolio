@@ -96,7 +96,7 @@ function explainScan() {
       'Relative strength — a positive 21-session price return ahead of SPY, excluding dividends.',
       'Momentum — 14-day Wilder RSI between 50 and 70, inclusive.',
     ].map(s => el('li', {}, s))),
-    section('Other filters', 'High volume includes down days. Near highs means within 2% below the prior high. A possible rebound needs RSI below 30 during the previous five sessions, now at least 30, with positive one-day and five-day returns.'),
+    section('Other filters', 'High volume includes down days. The 2× filter requires at least double both the mean and the median volume of the previous 20 sessions. Near highs means within 2% below the prior high. A possible rebound needs RSI below 30 during the previous five sessions, now at least 30, with positive one-day and five-day returns.'),
     section('Annual financials', 'Revenue growth compares fiscal years. Net margin and free cash flow margin divide those annual results by revenue. Only matched USD annual statements ending within 550 days are included. These measures do not affect the price score.'),
     section('Earnings', 'EPS growth compares trailing 12-month earnings per share with a year earlier. It is separate from the score. Missing or dated reports, a nonpositive base, currency differences and splits can prevent a comparison.'),
     section('Risk', 'Daily volatility is the standard deviation of the last 21 daily price changes in percent. Below 1.5% is lower, 1.5% to under 3% is moderate and 3% or more is high. Even a low reading can precede a loss.')));
@@ -227,6 +227,7 @@ function openResult(data, list, index, side = 0) {
     el('h3', {}, 'Beyond the score'),
     el('dl', {class: 'facts'}, metric('5-session return', gain(r.week)), metric('21-session drawdown', gain(r.drawdown)),
       metric('21-session lead over SPY', (r.excess * 100).toFixed(2) + ' pp'), metric('Average daily turnover', rough(r.turnover)),
+      metric('Volume vs 20-session median',Number.isFinite(r.medianVolumeRatio)?r.medianVolumeRatio.toFixed(2)+'×':'Unavailable'),
       metric('EPS growth, year over year', r.eps ? gain(r.growth / 100) : 'Unavailable'),
       r.fiscal ? [metric('Annual revenue growth',r.revenueGrowth===null ? 'Unavailable' : gain(r.revenueGrowth)),
         metric('Net margin',r.netMargin===null ? 'Unavailable' : gain(r.netMargin)),
@@ -238,7 +239,7 @@ function openResult(data, list, index, side = 0) {
 }
 
 const filters = [
-  ['', 'All signals'], ['breakout', 'Breakouts'], ['near', 'Near highs'], ['unusual', 'High volume'],
+  ['', 'All signals'], ['breakout', 'Breakouts'], ['near', 'Near highs'], ['unusual', 'High volume'], ['surge','2× average and median volume'],
   ['volume', 'Up on volume'], ['reversal', 'Rebounds'], ['trend', 'Uptrends'],
   ['leading', 'Ahead of SPY'], ['momentum', 'RSI 50–70'], ['growth', 'EPS up 10%+'], ['revenueGrowth','Revenue up 10%+'], ['positiveCash','Positive income & free cash flow'],
 ];
@@ -495,6 +496,7 @@ export function screenerView() {
     mode==='stocks' ? screenHistory() : null,
     ...(mode === 'rumors' ? [journal(),historicalReplay()] : []),
     query, filtersBox, advanced,
+    options.signal==='surge' && !scan.stocks.some(r=>Number.isFinite(r.medianVolumeRatio)) ? el('p',{class:'notice'},'Median volume unavailable in this scan. Check after the next market update.') : null,
     options.priceMin > options.priceMax ? el('p', {class: 'notice'}, 'Minimum price is above maximum price.') : null,
     list.length > 1 ? button('Compare top ' + Math.min(8, list.length), () => compareResults(list)) : null,
     order.value === 'growth' || signal.value === 'growth' ? el('p', {class: 'fine'}, 'EPS available for ' + scan.stocks.filter(s => s.eps).length + ' of ' + scan.stocks.length + ' stocks in this scan.') : null,
