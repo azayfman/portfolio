@@ -108,7 +108,12 @@ export const large = n => n >= 1e12 ? `$${(n / 1e12).toFixed(2)} trillion` : n >
 const signed = (n, text) => (n > 0 ? '+' : n < 0 ? '\u2212' : '') + text;
 // Decide the sign after rounding, so a hair below zero does not show as "-$0.00".
 const settle = (n, digits) => +n.toFixed(digits) || 0;
-export const change = (n, small = false) => { const d = small ? 6 : 2, r = settle(n, d); return signed(r, usd(Math.abs(r), d)); };
+// Round once, in the same currency formatter as the balance and fill.
+// toFixed can round a half cent differently after conversion to binary.
+export const change = (n, small = false) => {
+  const text = usd(Math.abs(n), small ? 6 : 2);
+  return text === '$0.00' ? text : signed(n, text);
+};
 export const percent = (part, base) => { if (!base) return ''; const r = settle(part / base * 100, 2); return signed(r, Math.abs(r).toFixed(2) + '%'); };
 export const maskedMoney = '$••••', maskedPercent = '••••%';
 export const gainText = (amount, base, hidden) => {

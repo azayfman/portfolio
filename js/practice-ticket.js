@@ -1,6 +1,6 @@
 import {el,button} from './dom.js';
 import {openSheet,closeSheet} from './sheet.js';
-import {money,price,tone} from './math.js';
+import {money,price,tone,change} from './math.js';
 import {actions,tags,priceFor,fillFee,exitProfit,totals,orderSizing,movedBeyondLimit,protect,preview,liquidation,trailing} from './practice-engine.js';
 import {submitOrder,sessionEnd,extendedHours,isExtended} from './practice-account.js';
 import {emotions} from './practice-performance.js';
@@ -17,7 +17,7 @@ export function options(entries,value){
   const pairs=Array.isArray(entries)?entries.map(s=>[s,s]):Object.entries(entries);
   return el('select',{},pairs.map(([key,label])=>el('option',{value:key,selected:key===value},label)));
 }
-export const pnl=n=>el('b',{class:tone(n)},(n>0?'+':'')+money(n));
+export const pnl=n=>el('b',{class:tone(n)},change(n));
 export const errorBox=()=>el('p',{class:'error',role:'alert'});
 export function exitPlan(g){
   if(g?.take) return g.stop||g.trail?'oco':'take';

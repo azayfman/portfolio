@@ -397,7 +397,7 @@ export function workspace(ctx){
     // The clock, other holdings and scanner quotes still refresh the desk.
     // Only redraw the chart for an active print, history load or book change.
     const chartState=[id,b,b.orders.length,b.fills.length,q?.at,q?.price,
-      replay()?run().index:q,!replay()&&priceBars.length&&priceBars];
+      replay()?run().index:q?.depth?q.tradeId:q,!replay()&&priceBars.length&&priceBars];
     if(lastChart.length&&chartState.every((value,i)=>value===lastChart[i])) chart.source(src);
     else chart.update({id,bars:priceBars,seconds:ctx.seconds(),source:src,label:label(id),replay:replay(),
       fills:b.fills,orders:b.orders,position:p,blind:ctx.blind(),onProtect:(guard,original)=>ctx.transact(r=>{

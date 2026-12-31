@@ -34,7 +34,7 @@ function start(){
   const label=id=>blind()?'Mystery':id.split(':')[1];
   let quotes={},status={},history={},prints=[],ohlcError='',feed,subscribed='',controller,player,watcher,failure='',dirty=false,view,scanIds=[],gap='';
   let seconds={},feedKey,feedExtended,sound;
-  let benchmarkBars,paintTimer,queued=false,lastSave=0;
+  let benchmarkBars,paintTimer,queued=false,lastSave=0,lastPaint=0;
   const quote=id=>replay()?replayQuote(run().tape,run().index):quotes[id];
   const liveBooks=()=>accountsOf(state()).map(a=>a.live.book);
   const monitored=b=>[...activeIds(b),...(b.alerts||[]).map(a=>a.id)];
@@ -116,13 +116,14 @@ function start(){
     queueMicrotask(()=>{if(queued) paint();});
   }
   function paint(){
+    lastPaint=performance.now();
     queued=false;
     clearTimeout(paintTimer);paintTimer=null;
     view?.update();
     if(watcher&&!watcher()) watcher=null;
   }
   function paintSoon(){
-    if(view&&!paintTimer) paintTimer=setTimeout(paint,150);
+    if(view&&!paintTimer) paintTimer=setTimeout(paint,Math.max(0,lastPaint+150-performance.now()));
   }
   function pause(){clearInterval(player);player=null;}
   function stop(){

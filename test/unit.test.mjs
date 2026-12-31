@@ -80,6 +80,9 @@ test('totals leave out what they cannot know', () => {
 test('numbers read correctly', () => {
   assert.equal(change(-12.3), '\u2212$12.30');
   assert.equal(change(-0.001), '$0.00');
+  assert.equal(change(44.775), '+$44.78');
+  assert.equal(change(-44.775), '\u2212$44.78');
+  assert.equal(change(-0.000001,true), '\u2212$0.000001');
   assert.equal(percent(5, 200), '+2.50%');
   assert.equal(price(0.012345), '$0.012345');
 });
