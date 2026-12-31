@@ -3,7 +3,7 @@
 // can be forecast fairly well. So the chance of a rise stays near the usual rate, and the useful part is the risk.
 import HOLDOUT from './holdout.js';
 import MODEL from './outlook-model.js';
-import {tradingDay} from './market.js';
+import {isBondFund,tradingDay} from './market.js';
 
 const std = v => { const m = v.reduce((a, b) => a + b, 0) / v.length; return Math.sqrt(v.reduce((a, b) => a + (b - m) ** 2, 0) / v.length); };
 const clip = (v, low, high) => Math.max(low, Math.min(high, v));
@@ -46,8 +46,7 @@ export function kindOf(item, closes) {
 }
 
 // Bond funds behave like neither group the model learned from, so no estimate is honest for them.
-const BONDS = new Set('BND AGG BNDX TLT IEF SHY GOVT LQD HYG JNK MUB TIP SCHP VCIT VCSH VGIT VGSH VGLT BSV BIV BLV SGOV BIL SHV SPAB SCHZ FBND BNDW EMB IGSB USFR JPST MINT USIG IUSB USHY FLOT SHYG MBB VTEB VCLT SCHI SCHO SCHR TLTW TFLO ICSH SPSB'.split(' '));
-export const isBondFund = item => item.type === 'stock' && (BONDS.has(item.symbol) || /\b(?:bond|treasury|fixed income)\b.*\b(?:fund|etf)\b/i.test(item.name ?? ''));
+export {isBondFund};
 
 export function outlook(item, points, marketPoints) {
   if (isBondFund(item)) return null;

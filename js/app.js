@@ -7,8 +7,6 @@ import {followUpdates} from './updates.js';
 import {refreshSheet} from './sheet.js';
 import {portfolioView} from './portfolio.js';
 import {checkTargets, watchlistView} from './watchlist.js';
-import {outlookFor, outlookView} from './forecast.js';
-import {noteEstimate} from './outlook.js';
 import {pulse} from './pulse.js';
 import {newsView} from './stories.js';
 
@@ -16,14 +14,15 @@ import {newsView} from './stories.js';
 // parsers or screener controls. A later click supersedes a pending open.
 const imports = {
   settings:()=>import('./settings.js'), screener:()=>import('./screener.js'),
-  stock:()=>import('./stock.js'), insights:()=>import('./insights.js')
+  stock:()=>import('./stock.js'), insights:()=>import('./insights.js'),
+  strategy:()=>import('./strategy-view.js'), outlook:()=>import('./forecast.js')
 };
 const modules=Object.create(null);
 let request=0;
-async function load(name) {
+async function load(name, quiet=false) {
   try { return modules[name]??=await imports[name](); }
   catch {
-    toast('Could not open this screen. Reconnect and reload the app.');
+    if(!quiet) toast('Could not open this screen. Reconnect and reload the app.');
     return null;
   }
 }
@@ -35,6 +34,7 @@ function openPanel(name,action,...args) {
     if (m&&id===request&&prior===sheet.firstElementChild&&!$('privacy-cover')) m[action](...args);
   });
 }
+app.strategyBoard=scope=>openPanel('strategy','strategyBoard',scope);
 for (const action of ['openItem','openAdd','openCash']) {
   app[action]=(...args)=>openPanel('stock',action,...args);
 }
@@ -58,13 +58,13 @@ function practiceView(){
 const wide = matchMedia('(min-width: 1000px)');
 wide.addEventListener('change', () => app.render());
 const TITLES = {portfolio: 'Portfolio', watchlist: 'Watchlist', screener: 'Screener', trade: 'Trade', outlook: 'Outlook', news: 'News', settings: 'Settings'};
-const VIEWS = {portfolio: portfolioView, watchlist: watchlistView, screener: ()=>modules.screener.screenerView(), trade: practiceView, outlook: outlookView, news: newsView, settings: ()=>modules.settings.settingsView()};
+const VIEWS = {portfolio: portfolioView, watchlist: watchlistView, screener: ()=>modules.screener.screenerView(), trade: practiceView, outlook: ()=>modules.outlook.outlookView(), news: newsView, settings: ()=>modules.settings.settingsView()};
 const bar = $('tabs').firstElementChild, tabButton = name => bar.querySelector(`[data-tab=${name}]`), places = new Map(); // how far down each screen was
 const landing = store.state.landing || store.state.tab;
 let tab = Object.hasOwn(TITLES,landing) ? landing : 'watchlist', drawn = null;
 if (/^#screener/i.test(location.hash) && (await load('screener'))?.readScanLink()) tab='screener';
 if (store.damaged) tab='settings';
-if ((tab==='settings'||tab==='screener')&&!await load(tab)) tab='watchlist';
+if (imports[tab]&&!await load(tab)) tab='watchlist';
 
 // ---- progress and updates ----
 let updating = null, updated = false; // how much of a new version has arrived, and whether one is waiting to be used
@@ -125,7 +125,7 @@ app.render = function render() {
 function markTab() { tabButton(tab).prepend($('tab-thumb')); }
 app.go = function go(next, setting = null) {
   const id=++request;
-  if ((next==='settings'||next==='screener')&&!modules[next]) {
+  if (imports[next]&&!modules[next]) {
     load(next).then(m=>{if(m&&id===request) go(next,setting);});
     return;
   }
@@ -169,11 +169,17 @@ const reopened = () => {
 document.addEventListener('visibilitychange', reopened);
 addEventListener('pageshow', e => { if (e.persisted) reopened(); });
 
-// Keeps this week's estimates, so the Outlook screen can show later how they did.
-function keepEstimates() {
-  let log = store.log;
-  for (const item of store.state.items) { const o = outlookFor(item); if (o) log = noteEstimate(log, item.id, o) ?? log; }
-  if (log !== store.log) store.saveLog(log);
+// Skip background work while hidden, including queued checks from a
+// short visit. Opening Outlook or a stock uses this same module.
+let estimateTimer;
+async function keepEstimates() {
+  if (!visible() || !store.state.items.length) return;
+  const forecast=await load('outlook',true);
+  if (visible()) forecast?.keepEstimates();
+}
+function scheduleEstimates() {
+  clearTimeout(estimateTimer);
+  if (visible()) estimateTimer=setTimeout(keepEstimates,20_000);
 }
 
 function warnConflict() {
@@ -265,15 +271,13 @@ function hasLiveOrders(){
     return true;
   }
 }
-if(tab!=='trade'&&hasLiveOrders()){
+if(hasLiveOrders()){
   import('./practice.js').then(m=>{activePractice=m;m.resumeTrading();}).catch(e=>toast(e.message));
 }
 wake();
-setTimeout(keepEstimates, 20_000);
-setInterval(() => { if (visible()) keepEstimates(); }, 30 * 60_000);
-document.addEventListener('visibilitychange', () => {
-  if (visible()) setTimeout(keepEstimates, 20_000);
-});
+scheduleEstimates();
+setInterval(keepEstimates, 30 * 60_000);
+document.addEventListener('visibilitychange',scheduleEstimates);
 navigator.storage?.persist?.().catch(() => {});
 const checkForUpdate = followUpdates({
   onProgress(part, worked) { updating = part; showProgress(worked); },

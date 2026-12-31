@@ -152,3 +152,6 @@ export function upcomingEarnings(dates=[],now=marketDay(Date.now()),live=null) {
   const at=Math.min(...past.map(d=>d+364*DAY).filter(d=>d>=now));
   return at<=now+90*DAY ? {at,estimated:true} : null;
 }
+
+const BONDS = new Set('BND AGG BNDX TLT IEF SHY GOVT LQD HYG JNK MUB TIP SCHP VCIT VCSH VGIT VGSH VGLT BSV BIV BLV SGOV BIL SHV SPAB SCHZ FBND BNDW EMB IGSB USFR JPST MINT USIG IUSB USHY FLOT SHYG MBB VTEB VCLT SCHI SCHO SCHR TLTW TFLO ICSH SPSB'.split(' '));
+export const isBondFund = item => item.type === 'stock' && (BONDS.has(item.symbol) || /\b(?:bond|treasury|fixed income)\b.*\b(?:fund|etf)\b/i.test(item.name ?? ''));

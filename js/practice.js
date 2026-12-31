@@ -12,6 +12,15 @@ let service;
 export function leavePractice(){service?.detach();}
 export function resumeTrading(){service??=start();}
 export function practiceView(workspace){
+  // An already-open page from the previous release may import its first
+  // Trade screen after the new service worker has taken over.
+  if (!workspace) {
+    const slot=el('div',{role:'status'},'Opening Trade…');
+    import('./practice-view.js').then(m=>{
+      if(slot.isConnected) slot.replaceWith(...practiceView(m.workspace));
+    }).catch(()=>{slot.textContent='Trade could not load. Reconnect and reload the app.';});
+    return [slot];
+  }
   try{resumeTrading();return [service.attach(workspace)];}
   catch(e){return [el('p',{class:'error'},'Unable to open Trade. '+e.message)];}
 }

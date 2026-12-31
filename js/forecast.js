@@ -1,6 +1,6 @@
 // The Outlook screen, and the estimate on each stock's page.
 import {el, app, chips, listed, market, past, store, sync} from './core.js';
-import {holdoutFor, horizonName, isBondFund, outlook, review, trust, verdict} from './outlook.js';
+import {holdoutFor, horizonName, isBondFund, noteEstimate, outlook, review, trust, verdict} from './outlook.js';
 import {bumps, holdingsSeries, isHeld, percent, position, totals} from './math.js';
 
 import {lastClosed} from './market.js';
@@ -24,6 +24,13 @@ export function outlookFor(item) {
   estimates.set(own,{index,through,symbol:item.symbol,name:item.name,type:item.type,result});
   return result;
 }
+// Keeps this week's estimates, so the Outlook screen can show later how they did.
+export function keepEstimates() {
+  let log = store.log;
+  for (const item of store.state.items) { const o = outlookFor(item); if (o) log = noteEstimate(log, item.id, o) ?? log; }
+  if (log !== store.log) store.saveLog(log);
+}
+
 function alignedOutlook(item,own,index,through) {
   const prices = new Map(own.slice(-400).filter(([day]) => day >= through - 400 * DAY));
   const aligned = index.slice(-400).filter(([day]) => day <= through && prices.has(day));

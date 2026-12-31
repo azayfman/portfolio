@@ -9,6 +9,21 @@ const browser = await browsers[engine].launch();
 try {
   const {page,sheet,view,click,fits,errors,root}=await mobileFixture(browser);
   assert.equal(await page.locator('#tabs [aria-current=page]').getAttribute('data-tab'),'portfolio');
+  // A normal portfolio landing should not have to compile any of the
+  // optional screens, even when local history is already populated.
+  const scripts=await page.evaluate(()=>performance.getEntriesByType('resource')
+    .map(entry=>new URL(entry.name).pathname.split('/').at(-1)));
+  for (const screen of ['stock','settings','screener','insights','strategy-view','practice','practice-view','practice-samples'])
+    assert.ok(!scripts.includes(screen+'.js'),'unexpected startup script: '+screen);
+  // Two quick taps while the screener is loading must leave the last tab active.
+  await page.evaluate(async()=>{
+    const {app}=await import('./js/core.js');
+    app.go('screener');
+    app.go('portfolio');
+    await import('./js/screener.js');
+    await new Promise(resolve=>setTimeout(resolve,0));
+  });
+  assert.equal(await page.locator('#tabs [aria-current=page]').getAttribute('data-tab'),'portfolio');
   const balance=view.locator('#sum');
   assert.equal(await balance.innerText(),'$600.00');
   assert.equal(await balance.locator('.cents').innerText(),'.00');

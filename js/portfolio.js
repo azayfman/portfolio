@@ -2,13 +2,12 @@ import {logo} from './logos.js';
 // The Portfolio screen, and the row both lists are made of.
 import {ICONS, el, app, button, chartGap, chips, count, dateName, dayName, icon, listed, market, nudge, own, past, priceLine, rangedChart, store, sync} from './core.js';
 import {glow, roll} from './motion.js';
-import {quoteHealth} from './market.js';
+import {isBondFund, quoteHealth} from './market.js';
 import {MARKET} from './store.js';
 import {sparkline, inRange} from './chart.js';
 import {openActivity} from './activity.js';
 import {tradeAmount, today, looksSplit, sameMoney, spending} from './trades.js';
 import MODEL from './outlook-model.js';
-import {isBondFund} from './outlook.js';
 import {portfolioHistory, change, dayOf, dayReturn, marketValue, gainText, holdingsSeries, isHeld, maskedPercent, money, moved, percent, portfolioQuotes, position, price, rough, allocationMap, slices, sortHeld, tone, totals, when} from './math.js';
 
 export function removeSymbol(item) {
