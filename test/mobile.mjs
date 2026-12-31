@@ -24,6 +24,17 @@ try {
   await view.locator('.position').click();
   await sheet.getByRole('heading',{name:'Your position',exact:true}).waitFor();
   assert.doesNotMatch(await sheet.innerText(),/6 shares/);
+  const {study,rules}=await import('../js/strategies.js');
+  const end=Math.floor(Date.now()/86400000)-1;
+  const sample=study(Array.from({length:320},(_,i)=>[(end-319+i)*86400000,100+i]),true);
+  await page.route('**/_strategies.json',route=>route.fulfill({json:{version:1,labels:rules.map(r=>r[0]),stocks:{},crypto:{BTC:sample}}}));
+  await click('Strategy ratings');
+  await sheet.locator('.pattern-card').waitFor();
+  assert.equal(await sheet.locator('.pattern-row').count(),15);
+  await sheet.getByLabel('Strategy',{exact:true}).selectOption('7');
+  await sheet.getByLabel('Outcome period').selectOption('1');
+  await fits(sheet);
+  await click('Back');
   if (await sheet.getByText('Custom logo').count()) {
     await sheet.getByText('Custom logo').click();
     await sheet.locator('input[accept="image/png,image/jpeg"]').setInputFiles({
@@ -156,6 +167,21 @@ try {
   await fits(sheet);
   await click('Close');
   await click('Watchlist',page);
+  await click('Strategy ratings',view);
+  await sheet.locator('.pattern-row').first().waitFor();
+  await sheet.getByLabel('Asset group').selectOption('crypto');
+  await sheet.getByLabel('Rank by').selectOption('down');
+  await sheet.getByLabel('Search symbols').fill('btc');
+  const coin=sheet.locator('.pattern-row').first();
+  assert.match(await coin.innerText(),/Rise 100.0%/);
+  await coin.click();
+  await sheet.getByText('BTC patterns',{exact:true}).waitFor();
+  await sheet.getByLabel('Strategy',{exact:true}).selectOption('2');
+  assert.match(await sheet.locator('.pattern-card').innerText(),/24 matches/);
+  await fits(sheet);
+  await click('Back');
+  assert.equal(await sheet.getByLabel('Search symbols').inputValue(),'btc');
+  await click('Close');
   await click('Heatmap',view);
   await click('1W');
   await sheet.locator('.heat-cell').first().waitFor();
