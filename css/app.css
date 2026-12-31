@@ -672,3 +672,5 @@ fieldset.stack select { min-width:0; max-width:100%; }
 .rank-entry summary span { flex:1; min-width:0; overflow-wrap:anywhere; }
 .rank-entry b { font-variant-numeric:tabular-nums; white-space:nowrap; }
 .rank-entry .line { flex-wrap:wrap; }
+
+.pattern-controls select[hidden] + select { grid-column:1/-1; }

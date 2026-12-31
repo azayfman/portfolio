@@ -24,9 +24,11 @@ export function catalysts(data){
 export function factorResult(row,kind){
   const {factor,story}=row;
   if(!factor || row.factorExpired) return null;
-  if(kind===1) return row.type==='stock'?score(factor.q,1):null;
+  if(kind===1) return row.type==='stock' && Number.isInteger(factor.filing) && factor.filing>0 &&
+    factor.filing*86400000<row.factorAt ? score(factor.q,1):null;
   const m=factor.m;
-  if(!Array.isArray(m?.parts)||!(m.rank>=0 && m.rank<=1)||typeof m.market!=='boolean') return null;
+  if(!Array.isArray(m?.parts)||![m.rank,m.ratio,m.change].every(Number.isFinite)||
+     !(m.rank>=0 && m.rank<=1 && m.ratio>0)||typeof m.market!=='boolean') return null;
   const parts=[...m.parts];
   if(story && m.ratio>=1.5 && Math.abs(m.delta)===1) parts[5]=5+5*m.delta;
   return score(parts,0,m);
@@ -41,7 +43,7 @@ export function factorGuide(kind,back){
   openSheet('Strategy guide',el('div',{class:'stack patterns'},button('Back',back,'quiet'),el('h3',{},model.title),
     fine(model.period+' · Weighted score out of 100'),
     el('p',{},kind?'Look for profitable businesses trading at reasonable earnings yields. Review changes in debt, cash flow and competitive position before deciding to sell.':'Look for leaders with rising prices and strong participation. Review a position when its relative strength or trend weakens.'),
-    el('p',{},'Buy starts at 75 points. '+(kind?'':'Momentum also requires top-decile relative strength, price above both rising-order averages and SPY above its 200-session average. Coins use BTC and 180 days for peer returns. ')+'Sell applies at 35 or below. Other scored results show Hold.'),
+    el('p',{},'Buy starts at 75 points. '+(kind?'':'Momentum also requires top-decile relative strength, price above the 50-session average, the 50 above the 200, and SPY above its 200-session average. Coins use BTC and 180 days for peer returns. ')+'Sell applies at 35 or below. Other scored results show Hold.'),
     model.parts.map(([title,weight,description])=>el('div',{},el('b',{},title+' · '+weight+' points'),fine(description))),
     fine(kind?'Only US companies with comparable USD accounts qualify. The capital return is an estimate. Banks and other financial companies may not be comparable.':'The earnings and news factors each give five neutral points when unavailable. A named announcement or an open rumor from two source groups within 48 hours can add or remove five points with a rising or falling close on at least 1.5× normal volume. Source groups cannot establish that a rumor is true.'),
     fine('Stocks need 200 trading sessions without a fivefold price change in a day and at least $5 million in median daily turnover over 20 sessions.'),

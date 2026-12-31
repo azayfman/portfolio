@@ -48,12 +48,12 @@ async function download(){
   inflight=(async()=>{
     const parse=data=>{
       const rows=readStudies(data,latest('stock'),latest('crypto'));
-      rows.leaderboard=data.leaderboard;
+      if(data.leaderboard?.version===2) rows.leaderboard=data.leaderboard;
       return rows;
     };
     try{
       const data=await getJSON(url), rows=parse(data);
-      snapshot=rows; until=Date.now()+900000;
+      snapshot=rows; until=Date.now()+(rows.leaderboard?900000:30000);
       try{await (await caches.open('pf-screener-v1')).put(url,new Response(JSON.stringify(data)));}catch{}
       return rows;
     }catch{
@@ -72,11 +72,11 @@ function withWatchlist(data){
     const s=local || old;
     rows.set(id,{symbol,type,s,mine:true,local:!!local});
   }
-  const events=catalysts(data);
+  const events=data.leaderboard?catalysts(data):new Map();
   const cutoff={stock:latest('stock')-3*DAY,crypto:latest('crypto')-3*DAY};
   for(const [id,row] of rows){
     const source=data.get(id)?.s;
-    rows.set(id,{...row,factor:source?.factor,factorAt:source?.at,factorExpired:source?.at<cutoff[row.type],
+    rows.set(id,{...row,factor:data.leaderboard?source?.factor:null,factorAt:source?.at,factorExpired:source?.at<cutoff[row.type],
       story:row.type==='stock'?events.get(row.symbol):null});
   }
   return rows;
@@ -240,6 +240,7 @@ export function strategyBoard(scope='all'){
     const cutoff={stock:latest('stock')-3*DAY,crypto:latest('crypto')-3*DAY};
     rows=[...withWatchlist(data).values()].map(row=>({...row,expired:row.s?.at<cutoff[row.type]}));
     if(!data.size) warning.replaceChildren(fine('Market file unavailable. Showing saved watchlist history.'),button('Retry market file',load));
+    else if(!replay) warning.replaceChildren(fine('The weighted scores and leaderboard are waiting for a newer market file.'));
     else if(![...data.values()].some(r=>r.type==='crypto')) warning.replaceChildren(fine('Crypto feed unavailable. Only watched coins with saved history can be rated.'));
     else warning.replaceChildren();
     render();

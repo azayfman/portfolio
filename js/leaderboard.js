@@ -21,7 +21,7 @@ export function leaderboard(data,back){
       .sort((a,b)=>b[key][field]-a[key][field]);
     list.replaceChildren(fine(rows.length+' ranked · Each period covers 21 trading sessions. Expand a result for details.'),
       ...rows.map((e,i)=>{
-        const r=e[key], shown=field==='sharpe'?r.sharpe.toFixed(2):pct(r[field]);
+        const r=e[key], shown=field==='sharpe'?r.sharpe.toFixed(2):field==='excess'?(r.excess*100).toFixed(2)+' pp':pct(r[field]);
         return el('details',{class:'rank-entry'},el('summary',{},
           el('span',{},(i+1)+'. '+e.name),el('b',{},shown)),
           el('div',{class:'inside stack'},
@@ -45,7 +45,7 @@ export function leaderboard(data,back){
     el('details',{},el('summary',{},'How the replay works'),el('div',{class:'inside stack'},
       fine('Every 21 sessions, select bullish setups for each of the 15 price patterns, or Buy scores for the two weighted strategies. Enter equal amounts at the next close, hold 21 sessions and exit. Technical rows test the raw setup without the separate historical-rate filter.'),
       fine('Require $5 million median daily turnover over the last 20 sessions and 200 sessions without a fivefold daily move. Positions with missing endpoints or a fivefold jump before exit are omitted. This can exclude genuine moves and bias returns.'),
-      fine('Momentum assumes five neutral news points because dated source coverage is incomplete. Filings must precede the signal day. The latest 12 periods are a chronological test of fixed rules, not live forward results.'),
+      fine('Momentum assumes five neutral news points because dated source coverage is incomplete. Filings must precede the signal day. The final 12 periods test the fixed rules on later historical dates. The universe and account revisions still reflect present information.'),
       fine('Charge 0.10% on entry and exit. SPY uses gross price returns. Both exclude dividends and taxes. Win rate uses invested periods. Other returns include zero for periods in cash. Net advantage is the mean difference in percentage points.'),
       fine('Drawdown uses period-end balances. Sharpe uses the sample standard deviation, a zero cash rate and 12 periods per year, with at least six observations. Market filters use SPY at the signal date and join only matching periods.'),
       fine('Full history also shows six-month and three-year holds from the same entry baskets. Their windows overlap, so they are not independent samples. Short histories and restatements limit the comparison.'))),list);
