@@ -1,5 +1,6 @@
 // Runs the real app in a browser with made-up prices: load, lose the connection, reopen, reconnect.
 // Needs Playwright. SHOTS=<folder> also saves screenshots.
+import {lastClosed,closeOf} from '../js/market.js';
 import assert from 'node:assert/strict';
 import {createServer} from 'node:http';
 import {cp, mkdtemp, readFile, rm, writeFile} from 'node:fs/promises';
@@ -54,7 +55,7 @@ await context.route('https://api.exchange.coinbase.com/**', r => {
   return r.fulfill({headers: cors, json: {open: '46000', high: '48000', low: '45000', last: String(btc)}});
 });
 await context.route('https://api.twelvedata.com/**', r => { calls++;
-  if (new URL(r.request().url()).searchParams.get('interval') === '15min') return r.fulfill({headers: cors, json: {values: Array.from({length: 26}, (_, i) => ({datetime: new Date(Date.now() - i * 900_000).toISOString().slice(0, 19).replace('T', ' '), close: String(500 + i % 5)}))}});
+  if (new URL(r.request().url()).searchParams.get('interval') === '15min') return r.fulfill({headers: cors, json: {values: Array.from({length: 26}, (_, i) => ({datetime: new Date(closeOf(lastClosed()) - (i+1) * 900_000).toISOString().slice(0, 19).replace('T', ' '), close: String(500 + i % 5)}))}});
   return r.fulfill({headers: cors, json: new URL(r.request().url()).searchParams.get('apikey') === 'charts'
   ? {values: days(253).map((t, i) => ({datetime: new Date(t).toISOString().slice(0, 10), close: String(505 * wave(i + 9))}))} : {status: 'error', code: 401}}); });
 await context.route('https://finnhub.io/**', r => { calls++; const u = new URL(r.request().url());
