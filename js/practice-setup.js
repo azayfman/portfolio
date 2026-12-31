@@ -33,7 +33,7 @@ export function choose(ctx){
     el('h3',{},'Crypto'),chips(['BTC','ETH','SOL','XRP','DOGE','ADA'].map(s=>'crypto:'+s)),hint('Coinbase USD markets · 24/7 · no key needed.'),
     watch.length>0&&[el('h3',{},'From your tracker'),chips(watch)]));
 }
-const fields={leverage:'Leverage (×)',maintenance:'Maintenance (%)',commission:'Fee per fill ($)',spread:'Full spread (bps)',
+const fields={leverage:'Leverage (×)',maintenance:'Maintenance (%)',makerFee:'Maker (%)',takerFee:'Taker (%)',commission:'Extra fee per fill ($)',spread:'Full spread (bps)',
   slip:'Slippage (bps)',impact:'Size impact (bps)',borrow:'Loan APR (%)',shortRate:'Short APR (%)',
   latency:'Order delay (ms)',participation:'Volume cap (%)',maxAge:'Max price age (s)',buffer:'Max buffer (%)',
   maxTradeLoss:'Position loss ($)',maxDayLoss:'Daily loss ($)',maxDrawdown:'Drawdown (%)',
@@ -119,6 +119,14 @@ export function setup(ctx){
     quick=el('input',{value:values.quickDollars.join(', '),placeholder:'100, 500, 1000',maxlength:64});
   const toggle=k=>el('label',{class:'pt-check'},toggles[k],checks[k]);
   const inputs=(...keys)=>pair(...keys.map(k=>field(fields[k],controls[k])));
+  const fees={standard:[.02,.05],low:[.01,.03],zero:[0,0]};
+  const selected=Object.keys(fees).find(k=>fees[k][0]===values.makerFee&&fees[k][1]===values.takerFee);
+  const presetFees=options({standard:'Standard · 0.02 / 0.05%',low:'Low · 0.01 / 0.03%',zero:'No percentage fees',custom:'Custom rates'},selected||'custom');
+  presetFees.onchange=()=>{
+    const pair=fees[presetFees.value];
+    if(pair) [controls.makerFee.value,controls.takerFee.value]=pair;
+  };
+  controls.makerFee.oninput=controls.takerFee.oninput=()=>{presetFees.value='custom';};
   function restrictions(){
     info.textContent=exercise[goal.value];
     controls.leverage.disabled=toggles.cashOnly.checked;
@@ -127,7 +135,7 @@ export function setup(ctx){
     calc();
   }
   const margin=hint('');
-  const calc=()=>margin.textContent=controls.leverage.valueAsNumber>=1?'Initial margin '+(100/controls.leverage.valueAsNumber).toFixed(2)+'%. Keep maintenance at or below this level.':'Enter leverage from 1× to 10×.';
+  const calc=()=>margin.textContent=controls.leverage.valueAsNumber>=1?'Initial margin '+(100/controls.leverage.valueAsNumber).toFixed(2)+'%. Maintenance starts at 0.5%. Below maintenance, all positions close with a 0.5% liquidation fee plus taker fees.':'Enter leverage from 1× to 10×.';
   controls.leverage.oninput=calc;goal.onchange=toggles.cashOnly.onchange=restrictions;restrictions();
   const history=ctx.state().history;
   function apply(reset){
@@ -178,8 +186,10 @@ export function setup(ctx){
       hint('Use commas for up to five presets. Max leaves a percentage unused. Market orders ask for a second review if the estimated fill moves beyond your threshold since the last displayed estimate. Zero disables each setting.'),
       toggle('compactTicket'),toggle('confirmClose'),toggle('sounds'),toggle('shortcuts'),
       hint('B buys, S sells, Shift+S shorts and C covers. X closes the current position. Order shortcuts open the ticket.')),
-    group('Fees, spread & interest',inputs('commission','spread','slip','borrow','shortRate'),
-      hint('1 bp = 0.01%. Spread applies when bid and ask are missing. Slippage applies on every fill. Interest accrues overnight on loans and short positions.')),
+    group('Fees, spread & interest',field('Fee preset',presetFees),inputs('makerFee','takerFee'),
+      hint('Both rates apply to the full trade value on entry and exit. Limits and take-profits pay maker fees. Market orders and stop exits pay taker fees.'),
+      inputs('commission','spread','slip','borrow','shortRate'),
+      hint('1 bp = 0.01%. Live crypto market orders walk Coinbase depth. Spread, slippage and impact estimates apply to other markets and historical bars. Interest accrues overnight on loans and short positions.')),
     error,button('Apply settings',()=>apply(false),'primary'),group('Reset account',
       hint('Reset to change starting capital or trading mode after placing orders. This clears trades, positions, alerts and orders for '+(ctx.replay()?'this replay':'the live account')+'.'),
       button('Reset account',()=>apply(true),'secondary wide')),

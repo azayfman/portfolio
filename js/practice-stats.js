@@ -38,9 +38,9 @@ export function practiceCSV({book,blind}){
     return '"'+safe.replaceAll('"','""')+'"';
   }
   const utc=at=>at==null?'':new Date(at).toISOString();
-  const header='Time UTC,Asset,Symbol,Side,Quantity,Fill USD,Reference USD,Execution cost incl fee USD,Fee USD,Realized P&L USD,Entry UTC,Reason,Trade ID,Order number,Submitted UTC,Quote UTC,Partial fill,Closed position,Ambiguous bar,Best open P&L USD,Worst open P&L USD,Leverage limit,Emotion,Reflection,Strategy,Note';
+  const header='Time UTC,Asset,Symbol,Side,Quantity,Fill USD,Reference USD,Execution cost incl fee USD,Fee USD,Gross P&L USD,Net fill P&L USD,Liquidity,Liquidation fee USD,Candle estimate,Realized P&L USD,Entry UTC,Reason,Trade ID,Order number,Submitted UTC,Quote UTC,Partial fill,Closed position,Ambiguous bar,Best open P&L USD,Worst open P&L USD,Leverage limit,Emotion,Reflection,Strategy,Note';
   return [header,...book.fills.map(f=>[
-    new Date(f.at).toISOString(),...f.id.split(':'),actions[f.side],f.qty,f.price,f.reference,f.cost,f.fee??0,
+    new Date(f.at).toISOString(),...f.id.split(':'),actions[f.side],f.qty,f.price,f.reference,f.cost,f.fee??0,f.gross,f.net,f.liquidity,f.liquidationFee,f.catchUp,
     f.profit,utc(f.since),f.reason,f.tradeId,f.orderNum,utc(f.submittedAt),utc(f.quoteAt),f.partial,f.closed,f.ambiguous,
     f.mfe,f.mae,f.leverage,f.emotion,f.reflection,f.tag,f.note
   ].map(quote).join(','))].join('\r\n')+'\r\n';
@@ -329,17 +329,21 @@ function fillItem(f,data){
   return el('details',{class:'ps-fill'},el('summary',{},
     el('span',{},label,el('small',{},time(f.at,blind))),
     f.profit==null?el('b',{},price(f.price)):pnl(f.profit)),
-    fine([f.reason,f.tag,f.partial?'Partial fill':'',f.closed===false?'Partial exit':'',f.closed?'Position closed':''].filter(Boolean).join(' · ')),
+    fine([f.reason,f.liquidity,f.catchUp?'1m catch-up estimate':'',f.tag,f.partial?'Partial fill':'',f.closed===false?'Partial exit':'',f.closed?'Position closed':''].filter(Boolean).join(' · ')),
     f.ambiguous?fine('The order of prices within this bar could change the execution.'):null,
     grid(
       metric('Quantity',qty(f.qty)),metric('Fill',price(f.price)),
       metric('Reference',price(f.reference)),metric('Cost incl. fee',money(f.cost)),
-      metric('Notional',money(f.price*f.qty)),metric('Fee',money(f.fee??0)),
+      metric('Notional',money(f.price*f.qty)),metric('Fees',price(f.fee??0)),
+      f.gross!=null?[metric('Gross P&L',pnl(f.gross)),metric('Net P&L',pnl(f.net))]:null,
+      f.liquidationFee?metric('Liquidation fee included',price(f.liquidationFee)):null,
+      f.entryFee!=null?[metric('Entry fees allocated',price(f.entryFee)),metric('Realized P&L',pnl(f.profit))]:null,
       f.since!=null?[metric('Held',duration(f.at-f.since)),metric('Exit return',f.basis>0?percent(f.profit,f.basis):'—')]:null,
       f.submittedAt!=null?metric('Order to fill',elapsed(f.at-f.submittedAt)):null,
       f.quoteAt!=null?metric('Quote age at fill',elapsed(f.at-f.quoteAt)):null,
       excursions(f),
       f.leverage?metric('Leverage limit',f.leverage+'×'):null),
+    f.net!=null?fine('Net P&L deducts this fill’s fees. Realized P&L also deducts the entry fees for the units closed.'):null,
     notes(f,data));
 }
 

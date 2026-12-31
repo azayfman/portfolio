@@ -71,7 +71,7 @@ function account(ctx){
     'Maintenance required':v.required,'Equity cushion':v.value-v.required,'Overnight costs':b.financing,'Realized P&L':b.realized,'Open P&L':v.open};
   openSheet('Margin & balances',el('div',{class:'pt-form'},Object.entries(entries).map(([k,n])=>row(k,el('b',{},money(n)))),
     hint('Buying power uses '+b.leverage+'× equity less gross exposure and reservations. Gaps can still prevent a fill. A margin call cancels orders and sells or covers enough to restore margin as prices arrive. Losses can exceed capital.'),
-    hint('Opening commissions are included in average cost. Marks use the last eligible trade and can be stale. Margin call estimates hold other positions fixed and exclude exit costs. Keep this app visible and connected.'),
+    hint('Opening fees are included in average cost. Marks use the last eligible trade and can be stale. Margin call estimates hold other positions fixed and exclude exit costs. Keep this app visible and connected.'),
     button('Trading settings',()=>setup(ctx))));
 }
 function replayControls(ctx){
@@ -319,7 +319,8 @@ export function workspace(ctx){
       fillKey=fills;
       recent.replaceChildren(...(b.fills.length?b.fills.slice(-4).reverse().map(f=>el('div',{class:'pt-record'},
         row(el('b',{},actions[f.side]+' '+f.qty+' '+label(f.id)),f.profit!=null?pnl(f.profit):price(f.price)),
-        hint(time(f.at)+' · '+f.reason+' · '+price(f.price)+(f.partial?' · Partial':'')+(f.ambiguous?' · Path dependent':'')))):[hint('No fills yet.')]));
+        hint(time(f.at)+' · '+f.reason+' · '+price(f.price)+(f.partial?' · Partial':'')+(f.ambiguous?' · Path dependent':'')+(f.catchUp?' · 1m estimate':'')),
+        f.gross!=null&&hint('Gross '+money(f.gross)+' · Fees '+price(f.fee)+' · Net P&L '+money(f.net)))):[hint('No fills yet.')]));
     }
   }
   function update(){
@@ -345,7 +346,7 @@ export function workspace(ctx){
     }
     const lock=riskLock(b,v);
     set(risk,'hidden',!v.exposure&&!v.reserved&&!lock);
-    text(risk,[lock,v.marginCall&&'Margin call',b.leverage+'×',v.exposure&&'Exposure '+money(v.exposure),
+    text(risk,[lock,b.liquidating?'Liquidation pending':v.marginCall&&'Margin call',b.leverage+'×',v.exposure&&'Exposure '+money(v.exposure),
       v.reserved&&'Reserved '+money(v.reserved),'Cushion '+money(v.value-v.required)].filter(Boolean).join(' · '));
     risk.classList.toggle('down',!!lock||v.marginCall);
     text(title,label(id)+' ⌄');text(last,q?price(q.price):'—');

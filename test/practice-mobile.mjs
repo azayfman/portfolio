@@ -23,6 +23,7 @@ function exchange() {
   };
   window.exchange={
     get connections(){return listeners.size;},
+    heartbeat(){for(const ws of listeners) ws.onmessage({data:JSON.stringify({channel:"heartbeats",sequence_num:++sequence,timestamp:new Date(),events:[]})});},
     trade(price,age=0){
       if(listeners.size!==1) throw Error('Expected one BTC subscription');
       const timestamp=new Date(Date.now()-age).toISOString(),product_id='BTC-USD';
@@ -51,6 +52,10 @@ try {
   const requested=new Set();
   page.on('request',r=>requested.add(new URL(r.url()).pathname.split('/').at(-1)));
   const connections=n=>page.waitForFunction(count=>window.exchange.connections===count,n);
+  async function advanceTo(offset){
+    await page.clock.setFixedTime(new Date(start+offset));
+    await page.evaluate(()=>window.exchange.heartbeat());
+  }
   const emit=(...prices)=>page.evaluate(values=>values.forEach(p=>window.exchange.trade(p)),prices);
   const tab=async name=>{
     const button=page.locator('#tabs button[data-tab='+name+']');
@@ -105,7 +110,7 @@ try {
   await submitBuy(false);
   await checkLabels();
   const initial=await book();
-  await page.clock.setFixedTime(new Date(start+20000));
+  await advanceTo(20000);
   await submitBuy(true);
   await page.evaluate(()=>window.exchange.trade(7000,16000));
   await sheet.getByText(/Price stale/).waitFor();
@@ -144,7 +149,7 @@ try {
   await connections(1);
   assert.equal(requested.has('practice-view.js'),false);
   assert.equal(requested.has('practice-samples.js'),false);
-  await page.clock.setFixedTime(new Date(start+30000));
+  await advanceTo(30000);
   await tab('trade');
   assert.deepEqual(await book(),bought);
   await view.getByRole('button',{name:'Sell',exact:true,disabled:true}).waitFor();
@@ -167,6 +172,7 @@ try {
   await sheet.getByLabel('Filter fills').selectOption('Entries');
   await sheet.locator('summary').filter({hasText:'Buy BTC'}).click();
   await sheet.getByText('Follow the breakout').waitFor();
+  for(const label of ['Gross P&L','Fees','Net P&L']) await sheet.getByText(label,{exact:true}).first().waitFor();
   await fits(sheet);
   await click('Close');
 
@@ -179,7 +185,7 @@ try {
   await click('Place buy limit');
   await close();
   assert.equal((await book()).orders.length,1);
-  await page.clock.setFixedTime(new Date(start+31000));
+  await advanceTo(31000);
   await emit(10490,11000);
   const filled=await book();
   assert.equal(filled.orders.length,0);
@@ -248,7 +254,7 @@ try {
   await sheet.getByLabel('Price ($)',{exact:true}).fill('11100');
   await click('Add alert');await close();
   await tab('portfolio');
-  await page.clock.setFixedTime(new Date(start+32000));
+  await advanceTo(32000);
   await emit(10700,11200);
   assert.equal((await book()).fills.at(-1).reason,'Stop-loss');
   assert.deepEqual((await book()).positions,{});
@@ -263,6 +269,13 @@ try {
   await click('Create account');await close();await emit(10000);
   assert.equal((await book()).fills.length,0);
   await settings();
+  await group('Fees, spread & interest');
+  assert.equal(await sheet.getByLabel('Fee preset').inputValue(),'standard');
+  await sheet.getByLabel('Fee preset').selectOption('low');
+  assert.equal(await sheet.getByLabel('Maker (%)').inputValue(),'0.01');
+  assert.equal(await sheet.getByLabel('Taker (%)').inputValue(),'0.03');
+  await sheet.getByLabel('Maker (%)').fill('0.04');
+  assert.equal(await sheet.getByLabel('Fee preset').inputValue(),'custom');
   await sheet.getByLabel('Leverage (×)').fill('10');
   await sheet.getByLabel('Maintenance (%)').fill('10');
   await group('Ticket & shortcuts');
@@ -282,8 +295,10 @@ try {
   await fits(sheet);
   await click('Place buy order');await close();
   const leveraged=await book();
+  assert.equal(leveraged.makerFee,.04);
+  assert.equal(leveraged.takerFee,.03);
   assert.ok(leveraged.positions['crypto:BTC'].qty>9&&leveraged.positions['crypto:BTC'].qty<9.5);
-  await page.clock.setFixedTime(new Date(start+33000));await emit(9999.99);
+  await advanceTo(33000);await emit(9999.99);
   await view.getByRole('button',{name:'Close BTC position'}).waitFor();
   await page.keyboard.press('x');
   assert.equal((await book()).fills.at(-1).reason,'Quick exit');
@@ -319,9 +334,9 @@ try {
   await view.getByRole('button',{name:'Short',exact:true}).waitFor({state:'hidden'});
   await click('Buy',view);await amount.fill('0.01');await click('Place buy order');await close();
   assert.equal((await book()).orders[0].qty,.01);
-  await page.clock.setFixedTime(new Date(start+33250));await emit(10000);
+  await advanceTo(33250);await emit(10000);
   assert.deepEqual((await book()).positions,{});
-  await page.clock.setFixedTime(new Date(start+33750));await emit(10000);
+  await advanceTo(33750);await emit(10000);
   assert.equal((await book()).orders[0].qty,.005);
   await view.getByRole('button',{name:'Close BTC position'}).waitFor();
   await click('Close BTC position',view);
@@ -367,7 +382,7 @@ try {
   assert.equal(await sheet.getByLabel('Take-profit ($)').inputValue(),'10500');
   await sheet.getByLabel('Take-profit ($)').fill('10600');
   await click('Replace order');await close();
-  await page.clock.setFixedTime(new Date(start+34750));await emit(9850);
+  await advanceTo(34750);await emit(9850);
   await orders.getByText('OCO · BTC',{exact:true}).waitFor();
   await fits(view);
   assert.equal((await book()).positions['crypto:BTC'].guard.take,10600);
@@ -386,9 +401,9 @@ try {
   await click('Save OCO exits');await close();
   assert.equal((await book()).positions['crypto:BTC'].guard.stop,9700);
   await click('Exit fullscreen',full);
-  await page.clock.setFixedTime(new Date(start+35750));await emit(10600);
+  await advanceTo(35750);await emit(10600);
   assert.equal((await book()).positions['crypto:BTC'].qty,.25,'a print at the target does not trade through');
-  await page.clock.setFixedTime(new Date(start+36750));await emit(10610,9500);
+  await advanceTo(36750);await emit(10610,9500);
   assert.deepEqual((await book()).positions,{});
   assert.equal((await book()).fills.at(-1).reason,'Take-profit');
   await orders.getByText('No pending orders.').waitFor();
@@ -396,7 +411,7 @@ try {
   await sheet.getByLabel('Stop price ($)').fill('9600');
   await amount.fill('0.1');
   await click('Place buy stop market');await close();
-  await page.clock.setFixedTime(new Date(start+37750));await emit(9700);
+  await advanceTo(37750);await emit(9700);
   await click('OCO',view);
   await sheet.getByLabel('Stop-loss ($)').fill('9500');
   await sheet.getByLabel('Take-profit ($)').fill('10000');
@@ -410,7 +425,7 @@ try {
   await click('Place sell limit');await close();
   // A partial fill while entering protection must invalidate the old size.
   await click('OCO',view);
-  await page.clock.setFixedTime(new Date(start+38750));await emit(9900);
+  await advanceTo(38750);await emit(9900);
   assert.equal((await book()).fills.at(-1).reason,'Limit');
   await sheet.getByRole('button',{name:'Save OCO exits',disabled:true}).waitFor();
   await click('Close');await close();
@@ -418,7 +433,7 @@ try {
   assert.equal(await amount.inputValue(),'0.05');
   await sheet.getByLabel('Stop price ($)').fill('9750');
   await click('Place sell stop market');await close();
-  await page.clock.setFixedTime(new Date(start+39750));await emit(9700);
+  await advanceTo(39750);await emit(9700);
   assert.equal((await book()).fills.at(-1).reason,'Stop');
   assert.ok((await book()).fills.at(-1).price<9700);
   assert.deepEqual((await book()).positions,{});

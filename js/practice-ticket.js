@@ -1,7 +1,7 @@
 import {el,button} from './dom.js';
 import {openSheet,closeSheet} from './sheet.js';
 import {money,price,tone} from './math.js';
-import {actions,tags,priceFor,exitProfit,totals,orderSizing,movedBeyondLimit,protect,preview,liquidation,trailing} from './practice-engine.js';
+import {actions,tags,priceFor,fillFee,exitProfit,totals,orderSizing,movedBeyondLimit,protect,preview,liquidation,trailing} from './practice-engine.js';
 import {submitOrder,sessionEnd,extendedHours,isExtended} from './practice-account.js';
 import {emotions} from './practice-performance.js';
 
@@ -132,8 +132,9 @@ function riskRows(b,id,open){
     const g=p.guard,side=p.qty>0?'sell':'cover',sign=Math.sign(p.qty);
     if(g){
       const stop=[g.stop,g.trail&&trailing(p)].filter(Boolean).sort((a,b)=>sign*(b-a))[0];
-      const profitAt=x=>exitProfit(p,Math.abs(p.qty),priceFor(b,side,x),b.commission);
-      const loss=stop&&-profitAt(stop),gain=g.take&&exitProfit(p,Math.abs(p.qty),g.take,b.commission);
+      const units=Math.abs(p.qty);
+      const profitAt=(x,kind)=>exitProfit(p,units,x,fillFee(b,kind,units*x));
+      const loss=stop&&-profitAt(priceFor(b,side,stop),'Market'),gain=g.take&&profitAt(g.take,'Limit');
       if(stop) items.push(row('At stop',pnl(-loss)));
       if(g.take) items.push(row('At target',pnl(gain)));
       if(loss>0&&gain>0) items.push(row('Risk / reward',el('b',{},'1 to '+(gain/loss).toFixed(2))));
@@ -204,7 +205,7 @@ export function ticket(ctx,side,id,existing,shortcut=''){
       const linked=g?.mode()==='oco';
       labelText(heading,(existing?'Edit · ':'')+(linked?'Bracket · '+name:type)+' '+ctx.label(id));
       labelText(submit,existing?'Replace order':linked?'Place bracket order':conditions.hidden?'Place '+side+' order':'Place '+type.toLowerCase());
-      labelText(guidance,isLimit?(open?'':'Take profit · ')+(buy?'Buy at your limit or lower.':'Sell at your limit or higher.')+' A marketable limit can fill now.':
+      labelText(guidance,isLimit?(open?'':'Take profit · ')+(buy?'Buy at your limit or lower.':'Sell at your limit or higher.')+(!stock&&!ctx.replay()?' Fills at your limit only after a Coinbase trade '+(buy?'below':'above')+' it.':' A marketable limit can fill now.'):
         stop?(open?'':'Stop loss · ')+'Triggers '+(buy?'at or above':'at or below')+' your stop, then fills at market. The fill can differ from the stop.':'');
       labelText(planNote,open&&g.mode()!=='none'?'Exits activate on the first fill and cover the whole position.'+(b.positions[id]?.guard?' Replaces existing exits.':''):'');
       if(compact) labelText(summary,kind.value+' order · '+method.value+(!conditions.hidden&&target.value?' at '+price(target.valueAsNumber):''));
@@ -217,11 +218,14 @@ export function ticket(ctx,side,id,existing,shortcut=''){
       if(outside()&&!spec.extended) lines.push(el('b',{class:'down'},'Only limit orders outside regular hours.'));
       if(spec.extended) lines.push(hint('Includes extended hours. Linked exits operate during regular hours.'));
       submit.disabled=!!block||outside()&&!spec.extended;
+      if(!block&&qty>0&&q?.depth&&!Number.isFinite(px)){
+        lines.push(el('b',{class:'down'},'Insufficient Coinbase depth for this size.'));submit.disabled=true;
+      }
       if(!block&&qty>0&&px>0){
         try{
           const after=preview(b,spec,q,now),f=after.fills.at(-1),sell=side==='short'||side==='sell';
-          lines.push(row('Est. '+(sell?'credit':'debit'),el('b',{},money(qty*f.price+(sell?-1:1)*b.commission))),
-            hint(qty+' × '+price(f.price)+' · '+money(f.cost)+' estimated costs'));
+          lines.push(row('Est. '+(sell?'credit':'debit'),el('b',{},money(qty*f.price+(sell?-1:1)*f.fee))),
+            hint(qty+' × '+price(f.price)+(q.depth&&spec.kind==='Market'?' VWAP':'')+' · '+f.liquidity+' fee '+price(f.fee)));
           if(f.profit!=null) lines.push(row('Est. realized P&L',pnl(f.profit)));
           lines.push(...riskRows(after,id,open));
         }catch(e){lines.push(el('b',{class:'down'},e.message));}
