@@ -22,10 +22,10 @@ function practiceView(){
   const slot=document.createElement('div');
   slot.textContent='Opening Trade…';
   slot.setAttribute('role','status');
-  import('./practice.js').then(module=>{
+  Promise.all([import('./practice.js'),import('./practice-view.js')]).then(([module,{workspace}])=>{
     if(!slot.isConnected||tab!=='trade') return;
     activePractice=module;
-    slot.replaceWith(...module.practiceView());
+    slot.replaceWith(...module.practiceView(workspace));
   }).catch(()=>{
     slot.textContent='Trade could not load. Reconnect and reload the app.';
   });
@@ -216,7 +216,19 @@ drawCharts();
 app.render(); // saved prices first, before any network
 markTab();
 // Restore open orders even when the first screen is Portfolio.
-if(tab!=='trade'&&disk.getItem('pf:practice')){
+function hasLiveOrders(){
+  try{
+    const saved=disk.getItem('pf:practice');
+    if(!saved) return false;
+    const root=JSON.parse(saved);
+    return [root,...(root.others??[])].some(({live:{book}})=>
+      book.orders.length||book.alerts?.length||Object.keys(book.positions).length);
+  }catch{
+    // Let the account reader report damage, without overwriting the original.
+    return true;
+  }
+}
+if(tab!=='trade'&&hasLiveOrders()){
   import('./practice.js').then(m=>{activePractice=m;m.resumeTrading();}).catch(e=>toast(e.message));
 }
 wake();
