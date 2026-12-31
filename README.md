@@ -16,6 +16,8 @@ A personal stock and crypto tracker for the Home Screen. It opens without a conn
 date,symbol,asset,action,quantity,price,fee
 ```
 
+**Settings → Backup → Update from Robinhood** accepts overlapping nine-column CSV reports for one account. Keep only USD equity Buy, Sell, CDIV and filled DRIP records, including matching payments within seven days. Keep same-day trades in execution order. The app checks the report locally, skips matching saved activity and previews new entries before saving. Identical fills within a file and ambiguous fee matches stop the update. The file has no unique fill IDs. Compare totals with the statement, especially for separate identical trades or corrections. This workflow does not sign in to Robinhood, detect deletions or synchronize automatically.
+
 Schwab USD equity files use the following header and US dates. Include only Buy, Sell, Cash Dividend, Qualified Dividend, Reinvest Dividend and Reinvest Shares. Keep same-day transactions in execution order. Each reinvestment requires one matching payment within seven days. Check the amounts against your statement before confirming.
 
 ```csv

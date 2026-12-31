@@ -395,3 +395,28 @@ test('Fidelity equity history verifies net amounts, negative sale quantities and
   for(const bad of [sale.replace('63.90','64.00'),sale.replace('YOU SOLD','TRANSFER'),
     sale.replace('Cash','Options'),sale.replace('0.10,,','0.10,5,')]) assert.throws(()=>parse(bad));
 });
+
+test('Robinhood update skips only saved matches and previews only new rows',()=>{
+  const s=createStore(memory());
+  const header='Activity Date,Process Date,Settle Date,Instrument,Description,Trans Code,Quantity,Price,Amount\n';
+  const buy='1/2/2025,,,AAPL,Apple,Buy,5,$200,($1000)';
+  const payment='1/3/2025,,,AAPL,Apple,CDIV,,,$2';
+  const drip='1/4/2025,,,AAPL,Apple,DRIP,0.01,$200,($2)';
+  const report=header+buy+'\n'+payment;
+  assert.ok(s.restoreBackup(importTrades(report,s.state,s.facts)));
+  const update=text=>importTrades(text,s.state,s.facts,{updateRobinhood:true});
+  assert.throws(()=>update(report),/All Robinhood/);
+  assert.throws(()=>importTrades(report,s.state,s.facts),/duplicate/);
+  assert.throws(()=>update(report+'\n'+buy),/Identical/);
+  assert.throws(()=>update(report.replace('$1000','$1000.004')),/Ambiguous/);
+  assert.throws(()=>update(report.replace('$1000','$1001')),/Ambiguous/);
+  assert.throws(()=>update(header+buy+'\n'+drip),/matching dividend/);
+  assert.throws(()=>update('date,symbol,asset,action,quantity,price,fee\n2025-01-01,AAPL,stock,buy,2,3,0'),/nine-column/);
+  const result=update(report+'\n'+drip);
+  assert.equal(result.count,1);
+  assert.equal(result.matched,2);
+  assert.equal(result.preview.buy,2);
+  assert.equal(result.preview.dividend,0);
+  assert.ok(s.restoreBackup(result));
+  assert.throws(()=>update(report+'\n'+drip),/All Robinhood/);
+});

@@ -93,7 +93,7 @@ function brokerRow(row, index) {
   return {net, drip, cells:[day,ticker,'stock',type,quantity,String(unit),String(fee)]};
 }
 
-export function importTrades(text, state, facts) {
+export function importTrades(text, state, facts, {updateRobinhood=false}={}) {
   const [names=[],...lines] = csv(text.trim().replace(/\r\n?/g,'\n'));
   const header = names.join(',').toLowerCase(), schwab = header===schwabHeader.toLowerCase();
   const fidelity=header===fidelityHeader.toLowerCase();
@@ -101,6 +101,9 @@ export function importTrades(text, state, facts) {
   const details = header === native+',fee usd'+detailsHeader.toLowerCase();
   const activity = details || header === native || header === native+',fee usd';
   if ((!broker && !activity && header !== columns) || names.length !== header.split(',').length || !lines.length) throw Error('Use a supported CSV header shown in Settings.');
+  if (updateRobinhood && header !== robinhood) throw Error('Choose a nine-column Robinhood activity CSV.');
+  const matched = [], seen = new Set(), saved = new Map();
+  const fillKey = (id,t) => JSON.stringify([id,t.d,t.k,t.n,t.p]);
   let ignored = 0, payments = 0, reinvested = 0;
   const entries = [];
   const file = JSON.parse(makeBackup(state)), touched = new Set();
@@ -109,6 +112,12 @@ export function importTrades(text, state, facts) {
   // otherwise create duplicate positions for trades before a conversion.
   const converted = new Map(), signatures = new Map();
   for (const item of file.items) {
+    if (updateRobinhood) {
+      for (const t of item.trades) {
+        const key = fillKey(item.type+':'+item.symbol,t);
+        saved.set(key,saved.has(key) ? null : t);
+      }
+    }
     for (const c of item.conversions ?? []) {
       for (const symbol of [c.from,item.symbol])
         converted.set(symbol,Math.max(converted.get(symbol) ?? -Infinity,c.d));
@@ -147,6 +156,18 @@ export function importTrades(text, state, facts) {
     const item = map.get(id);
     if (!signatures.has(id)) signatures.set(id, new Set(item.trades.map(signature)));
     const known = signatures.get(id), key = signature({d,k,n,p,fee});
+    if (updateRobinhood) {
+      const identity = fillKey(id,{d,k,n,p});
+      if (seen.has(identity)) throw Error('Identical fills in this report on row '+(index+2)+'. Review them manually. Nothing imported.');
+      seen.add(identity);
+      if (saved.has(identity)) {
+        const old = saved.get(identity);
+        if (!old || signature(old)!==key || old.net!==net || !!old.drip!==!!drip || old.matchDate || old.fx)
+          throw Error('Ambiguous Robinhood match on row '+(index+2)+'. Compare the saved activity before importing.');
+        matched.push({id,entry:old});
+        continue;
+      }
+    }
     if (known.has(key)) throw Error('Possible duplicate on row ' + (index+2) + '. Nothing imported.');
     known.add(key);
     if (broker && k === 'dividend') payments++;
@@ -172,17 +193,19 @@ export function importTrades(text, state, facts) {
   }
   // Only pair explicit, completed reinvestment buys, never similarly sized
   // ordinary buys or market dividend estimates. File order can be newest first.
-  if (broker && reinvested) {
+  if (broker && (reinvested || matched.some(r=>r.entry.drip))) {
+    const report = entries.concat(matched);
     const used = new Set();
-    for (const {id,entry} of entries) {
+    for (const {id,entry} of report) {
       if (!entry.drip) continue;
-      const matches = entries.filter(r => r.id === id && r.entry.k === 'dividend' &&
+      const matches = report.filter(r => r.id === id && r.entry.k === 'dividend' &&
         r.entry.d <= entry.d && entry.d - r.entry.d <= 7 * 86400000 &&
         Math.abs(r.entry.n - tradeAmount(entry)) < .005 && !used.has(r.entry));
       if (matches.length !== 1) throw Error('Each reinvestment needs a single matching dividend payment for the same ticker in the preceding seven days. Nothing imported.');
       used.add(matches[0].entry);
     }
   }
+  if (!touched.size && matched.length) throw Error('All Robinhood rows match saved activity. Nothing changed.');
   if (!touched.size) throw Error('No entered transactions in this export.');
   const result = readBackup(JSON.stringify({...file,items:[...map.values()]}));
   if (!result || result.items.some(i => {
@@ -196,5 +219,5 @@ export function importTrades(text, state, facts) {
     preview[entry.k] += tradeAmount(entry);
     preview.fees += entry.fee || 0;
   }
-  return {...result, preview, count:lines.length-ignored,ignored,broker,schwab,fidelity,payments,reinvested};
+  return {...result, preview, count:entries.length,matched:matched.length,ignored,broker,schwab,fidelity,payments,reinvested};
 }

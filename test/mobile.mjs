@@ -228,6 +228,16 @@ try {
     await page.locator('#set-backup input[type=file]').setInputFiles({name:'holding.json',mimeType:'application/json',
       buffer:Buffer.from(JSON.stringify({app:'portfolio',v:4,items:[{symbol:'PRIVTEST',type:'stock',trades:[]}]}))});
     await page.getByText(/Restored 1 symbol/).waitFor();
+    await page.getByText('Update from Robinhood',{exact:true}).click();
+    const [chooser]=await Promise.all([page.waitForEvent('filechooser'),click('Choose Robinhood CSV',page)]);
+    const beforeUpdate=await page.evaluate(()=>localStorage['pf:state']);
+    let updatePrompt='';
+    page.once('dialog',async d=>{updatePrompt=d.message();await d.dismiss();});
+    await chooser.setFiles({name:'activity.csv',mimeType:'text/csv',buffer:Buffer.from(
+      'Activity Date,Process Date,Settle Date,Instrument,Description,Trans Code,Quantity,Price,Amount\n1/2/2025,,,AAPL,Apple,Buy,1,$20,($20)')});
+    await page.waitForFunction(()=>document.querySelector('#set-backup input[type=file]').value==='');
+    assert.match(updatePrompt,/Robinhood USD activity/);
+    assert.equal(await page.evaluate(()=>localStorage['pf:state']),beforeUpdate);
     await page.getByText('Protected backup',{exact:true}).click();
     await page.getByText('Use a synced folder',{exact:true}).click();
     await click('Choose synced folder',page);

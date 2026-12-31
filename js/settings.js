@@ -111,7 +111,7 @@ function restore(found, said) {
     'Fees already included '+money(totals.fees),
     'Net cash flow '+money(totals.sell + totals.dividend - totals.buy), '', ''
   ].join('\n') : '';
-  const prompt = found.count ? preview + (found.ignored ? 'Skipped '+found.ignored+' estimates or market events. ' : '') +
+  const prompt = found.count ? preview + (found.matched ? 'Skipping '+found.matched+' matching Robinhood rows. Identical fills can be separate trades. Check the report before accepting. ' : '') + (found.ignored ? 'Skipped '+found.ignored+' estimates or market events. ' : '') +
       (found.schwab || found.fidelity ? (found.fidelity?'Fidelity':'Schwab')+' USD activity. Check same-day execution order. Fees checked against net amounts. ' : found.broker ? 'Robinhood USD activity. Check same-day execution order. Fees inferred from net amounts. ' : '') +
       (found.payments ? 'A recorded cash dividend uses the payment date and turns off dividend estimates for each affected symbol. ' : '') +
       (found.reinvested ? 'Includes completed reinvestments. ' : '') + 'Append ' + found.count + ' transactions in file order? ' + (store.state.cashLedger ? 'Automatic cash will update. ' : 'Cash stays separate. ') + 'A recovery copy will be kept.' : 'Replace ' + list(store.state.items.length) + ' and settings with ' + list(found.items.length) +
@@ -193,17 +193,19 @@ function folderSync(password,again,said) {
 function backupControls(said) {
   const password = el('input', {type: 'password', autocomplete: 'new-password', placeholder: 'At least 12 characters', 'aria-label': 'Backup password'});
   const again = el('input', {type: 'password', autocomplete: 'new-password', placeholder: 'Repeat to export', 'aria-label': 'Confirm backup password'});
+  let updateRobinhood = false;
   const picker = el('input', {type: 'file', accept: '.json,application/json,.csv,text/csv', hidden: true, onchange: async () => {
-    const file = picker.files[0];
+    const file = picker.files[0], update = updateRobinhood;
     picker.value = '';
     if (!file) return;
     try {
       const text = await file.text();
       if (/\.csv$/i.test(file.name)) {
-        try { restore(importTrades(text, store.state, store.facts), said); }
+        try { restore(importTrades(text, store.state, store.facts, {updateRobinhood:update}), said); }
         catch (error) { said.textContent = error.message; }
         return;
       }
+      if (update) { said.textContent='Choose a Robinhood CSV file.'; return; }
       const raw = JSON.parse(text);
       if (raw?.format === 'pf-encrypted-v1') {
         const key = password.value;
@@ -213,8 +215,18 @@ function backupControls(said) {
       } else restore(readBackup(text), said);
     } catch { said.textContent = 'Unreadable file or incorrect password. Nothing was changed.'; }
   }});
+  function choose(update=false) {
+    updateRobinhood=update;
+    picker.accept=update ? '.csv,text/csv' : '.json,application/json,.csv,text/csv';
+    picker.click();
+  }
   const action = (text, onclick) => el('button', {type: 'button', class: 'secondary', onclick}, text);
-  return [el('div', {class: 'pair-buttons'}, action('Save a backup', () => saveBackup(said)), action('Restore a backup', () => picker.click())),
+  return [el('div', {class: 'pair-buttons'}, action('Save a backup', () => saveBackup(said)), action('Restore a backup', () => choose())),
+    el('details', {}, el('summary', {}, 'Update from Robinhood'), el('div', {class:'inside'},
+      el('p',{class:'fine'},'In Robinhood, request an account activity report under Reports and statements. Download the CSV for one account. This update runs on your device without signing in here.'),
+      el('p',{class:'fine'},'Keep the nine original columns and only USD stock buys, sales, CDIV payments and completed reinvestments with their matching payments. Put same-day trades in execution order.'),
+      el('p',{class:'fine'},'Matching rows are skipped. Check the preview against your report. Identical fills can look alike and corrections need manual review.'),
+      action('Choose Robinhood CSV',()=>choose(true)))),
     el('details', {}, el('summary', {}, 'Import trade CSV'), el('div', {class:'inside'},
       el('p',{class:'fine'},'Use these seven columns in order. Enter transactions oldest first, with YYYY-MM-DD dates, stock or crypto, buy or sell, and USD prices. For dividend enter the amount as quantity and leave price and fee blank.'),
       el('code',{class:'csv-example'},columns+'\n2025-03-10,AAPL,stock,buy,2,210,0'),
@@ -223,7 +235,7 @@ function backupControls(said) {
       el('code',{class:'csv-example'},schwabHeader),
       el('p',{class:'fine'},'Fidelity USD stock history · Use one account, execution order within each day and only You Bought, You Sold, Dividend Received or Reinvestment rows. Remove footers and settlement fund activity.'),
       el('code',{class:'csv-example'},fidelityHeader),
-      action('Choose trade CSV',()=>picker.click()))),
+      action('Choose trade CSV',()=>choose()))),
     el('details', {}, el('summary', {}, 'Protected backup'), el('div', {class: 'inside'},
       el('p', {class: 'fine'}, 'Enter a password twice to encrypt a new file. To open a protected file, enter it once and tap Restore a backup. Lost passwords cannot be recovered.'),
       password, again, action('Export encrypted file', () => {
