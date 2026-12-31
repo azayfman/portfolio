@@ -70,6 +70,7 @@ function execution(b,o,q){
   check(positive(px),'Invalid fill price.');
   return px;
 }
+export const exitProfit=(p,qty,price,fee)=>round((price-p.avg)*qty*Math.sign(p.qty)-fee);
 function fill(b,o,q,reason=o.kind){
   const {id,side,qty}=o, px=execution(b,o,q);
   capacity(b,o,px,q.price);
@@ -82,7 +83,7 @@ function fill(b,o,q,reason=o.kind){
       tag:p && p.tag!==o.tag?'Mixed':o.tag,guard:p?.guard??null};
     if(o.bracket) b.positions[id].guard={...o.bracket,best:q.price};
   }else{
-    f.profit=round((px-p.avg)*qty*Math.sign(p.qty)-b.commission);
+    f.profit=exitProfit(p,qty,px,b.commission);
     f.basis=p.avg*qty;
     f.since=p.at;
     f.tag=p.tag;

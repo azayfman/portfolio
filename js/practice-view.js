@@ -1,4 +1,4 @@
-import {el,button,store,toast,link,app} from './core.js';
+import {$,el,button,icon,store,toast,link,app} from './core.js';
 import {price,money,percent,tone,change} from './math.js';
 import {openSheet} from './sheet.js';
 import {actions,totals,trailing,flatten} from './practice-engine.js';
@@ -71,7 +71,9 @@ export function workspace(ctx){
   const {run,replay,edit,quote,block,label}=ctx;
   const chart=practiceChart(),player=replayControls(ctx);
   const accountLine=div('account'),equity=div('amount'),gain=div('gain'),power=el('b'),today=el('b'),risk=div('risk');
-  const settings=small('Settings',()=>setup(ctx)),results=small('Results',()=>{
+  const tool=(label,path,fn)=>button([icon(path),el('span',{},label)],fn,'pt-tool',{'aria-label':label,title:label});
+  const settings=tool('Settings','M3 7h9m5 0h4M3 17h4m5 0h9M12 7a2.5 2.5 0 1 0 5 0 2.5 2.5 0 1 0-5 0M7 17a2.5 2.5 0 1 0 5 0 2.5 2.5 0 1 0-5 0',()=>setup(ctx));
+  const results=tool('Results','M3 3v18h18M8 16v-4m5 4V8m5 8V4',()=>{
     const {id,book}=run();
     openSheet('Results',practiceStats({book,blind:ctx.blind(),bars:ctx.bars(),id,mode:ctx.state().mode,benchmark:ctx.benchmark()}));
   });
@@ -82,7 +84,7 @@ export function workspace(ctx){
   }
   const live=button('Live',()=>switchTo('live'),'pt-chip'),past=button('Replay',()=>switchTo('replay'),'pt-chip');
   const mode=el('div',{class:'pt-mode'},live,past);
-  const bar=row(mode,el('div',{class:'pt-tools'},results,settings));
+  const bar=el('div',{class:'pt-toolbar'},mode,el('div',{class:'pt-tools'},results,settings));
   const title=button('Market',()=>replay()?replaySetup(ctx):choose(ctx),'pt-symbol');
   const last=div('price'),spread=div('spread'),source=div('source'),notice=div('notice');
   const goal=div('goal'),desc=hint(''),goalText=el('b');
@@ -127,7 +129,7 @@ export function workspace(ctx){
   const sidebar=el('section',{class:'pt-side'},goal,row(el('h3',{},'Positions'),close),positions,
     el('h3',{},'Open orders'),pending,el('h3',{},'Latest fills'),recent,blurb);
   const error=el('p',{class:'error',role:'alert'});
-  const node=el('div',{class:'practice'},bar,error,accountLine,risk,el('div',{class:'pt-desk'},market,sidebar));
+  const node=el('div',{class:'practice'},error,accountLine,risk,el('div',{class:'pt-desk'},market,sidebar));
   let listKey='',orderKey='',fillKey='',marks=[];
   function reset(){listKey=orderKey=fillKey='';lastPrint=null;prints.replaceChildren();}
   function focus(id){
@@ -186,7 +188,10 @@ export function workspace(ctx){
     gain.className='pt-gain '+tone(gainValue);text(gain,change(gainValue)+' ('+percent(gainValue,b.initial)+')');
     text(power,money(v.available));today.className=tone(day);text(today,change(day));
     goal.hidden=b.challenge==='Standard';
-    text(goalText,b.challenge+' · '+challenge(b,ctx.benchmark(),Date.now(),replay()));text(desc,exercise[b.challenge]);
+    if(!goal.hidden){
+      text(goalText,b.challenge+' · '+challenge(b,ctx.benchmark(),Date.now(),replay()));
+      text(desc,exercise[b.challenge]);
+    }
     risk.hidden=!v.exposure;
     text(risk,(v.marginCall?'Margin call · ':'')+b.leverage+'× · Exposure '+money(v.exposure)+' · Cushion '+money(v.value-v.required));
     risk.classList.toggle('down',v.marginCall);
@@ -221,5 +226,6 @@ export function workspace(ctx){
     if(replay()) text(blurb,'Replay uses one-minute bars. The exact price path within each bar is unknown. Positions close on the final bar.');
     else text(blurb,'Keep Trade open and connected. Orders require a price from the last 15 seconds. US regular hours · Crypto 24/7.');
   }
-  return {node,update,reset,destroy:()=>chart.destroy()};
+  $('bar').append(bar);
+  return {node,update,reset,destroy:()=>{bar.remove();chart.destroy();}};
 }

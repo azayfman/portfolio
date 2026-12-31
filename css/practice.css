@@ -12,7 +12,16 @@
 .practice :is(button,div,section),.pt-form :is(button,label,input,select) { min-width:0 }
 .practice button:disabled,.pt-form button:disabled { opacity:.48; cursor:default }
 .pt-row,.pt-account,.pt-tools,.pt-wrap { display:flex; align-items:center; gap:10px }
-.pt-tools { gap:17px }
+#bar:has(.pt-toolbar) { grid-template-columns:auto 1fr; column-gap:clamp(8px,4vw,32px) }
+.pt-toolbar { display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:4px }
+.pt-toolbar .pt-tools { gap:0; margin-left:auto }
+.pt-tool { min-width:44px; padding:0 10px; border-radius:20px; display:flex; gap:7px; align-items:center; justify-content:center; font-size:.86rem; font-weight:620 }
+.pt-tool:hover,.pt-tool:active { background:var(--sunk) }
+@media (max-width:539px) {
+  .pt-tool span { display:none }
+  .pt-tools { margin-right:-8px }
+  #bar:has(.pt-toolbar) h1 { font-size:clamp(1.4rem,7.5vw,1.9rem) }
+}
 .pt-row,.pt-account { justify-content:space-between }
 .pt-row>:last-child,.pt-account>:last-child { text-align:right }
 .pt-mode,.pt-quick { display:flex; gap:4px; padding:3px; border-radius:24px; background:var(--sunk) }
@@ -26,6 +35,7 @@
 .pt-wrap .pt-chip { background:var(--sunk); color:var(--ink) }
 .pt-account { padding:12px 0 16px; line-height:1.25 }
 .pt-account .pt-link { font-size:.81rem; color:var(--soft); min-height:30px }
+.pt-account .pt-link::after { content:''; display:inline-block; height:5px; width:5px; border:solid currentColor; border-width:1.5px 1.5px 0 0; transform:translateY(-1px) rotate(45deg); margin-left:5px }
 .pt-account p { margin:8px 0 2px }
 .pt-amount,.pt-price { font-family:Manrope,"DM Sans",sans-serif; font-weight:720; letter-spacing:-.048em; font-size:clamp(1.56rem,7.8vw,2.4rem) }
 .pt-amount small { font-size:.62em; letter-spacing:-.02em }
@@ -58,7 +68,7 @@
 .pt-form .pt-quick .pt-chip { background:transparent; color:var(--accent) }
 .pt-form input[type=date] { appearance:none; max-width:100% }
 @media (max-width:365px) {
-  .pt-tools { gap:10px }
+  #bar:has(.pt-toolbar) { column-gap:8px }
   .pt-chip,.pt-link,.pt-quick select,.pt-player { font-size:.76rem }
   .pt-mode .pt-chip { padding-inline:9px }
   .pt-account .pt-hint,.pt-gain { font-size:.74rem }
@@ -82,10 +92,6 @@
 .pt-prints .pt-row>* { text-align:right }
 .pt-prints .pt-row+.pt-row { border-top:1px solid var(--line) }
 @media (min-width:1000px) {
-  .practice { display:grid; grid-template-columns:minmax(0,1fr) minmax(310px,31%); column-gap:36px }
-  .practice>.pt-row { grid-column:2; grid-row:1 }
-  .pt-account { grid-column:1; grid-row:1; padding-top:0 }
-  .practice>:is(.error,.pt-risk,.pt-desk) { grid-column:1 / -1 }
   .pt-quote { grid-template-columns:minmax(0,1fr) minmax(225px,34%); align-items:center; column-gap:28px }
   .pt-quote button { padding-inline:10px }
   .pt-quote .pt-symbol { padding:0 }

@@ -65,10 +65,25 @@ try {
   const amount=sheet.getByLabel('Amount',{exact:true});
   const submitBuy=disabled=>sheet.getByRole('button',{name:'Place buy order',exact:true,disabled}).waitFor();
   const close=()=>sheet.waitFor({state:'hidden'});
+  const header=page.locator('#bar');
+  async function checkLabels(){
+    const text=await page.locator('#bar,#view,#sheet').evaluateAll(nodes=>nodes.flatMap(node=>[
+      node.textContent,getComputedStyle(node,'::after').content,
+      ...Array.from(node.querySelectorAll('[aria-label],[title]'),el=>[el.getAttribute('aria-label'),el.title].join(' '))
+    ]).join(' '));
+    assert.doesNotMatch(text,/\b(practice|paper|simulated|simulator|mock)\b/i);
+  }
   const saved=await ledger();
   assert.equal(await view.locator('#sum').innerText(),'$600.00');
   await tab('trade');
   await emit(10500);
+  await fits(header);
+  await checkLabels();
+  await click('Equity',view);
+  await sheet.getByText('Margin & balances').waitFor();
+  await checkLabels();
+  await click('Close');
+  await close();
   const plot=view.locator('canvas[role=slider]');
   await view.locator('canvas[aria-valuemax="61"]').waitFor();
   assert.match(await plot.getAttribute('aria-valuetext'),/close 10500\.00/);
@@ -85,6 +100,7 @@ try {
   await click('Buy',view);
   await amount.fill('0.125');
   await submitBuy(false);
+  await checkLabels();
   const initial=await book();
   await page.clock.setFixedTime(new Date(start+20000));
   await submitBuy(true);
@@ -115,6 +131,7 @@ try {
   assert.deepEqual(await ledger(),saved);
 
   await tab('portfolio');
+  assert.equal(await header.locator('.pt-toolbar').count(),0);
   assert.equal(await view.locator('#sum').innerText(),'$600.00');
   assert.deepEqual(await ledger(),saved);
   // mobileFixture only seeds the regular portfolio on reload. Practice
@@ -127,6 +144,7 @@ try {
   await emit(11000);
   await click('Sell',view);
   assert.equal(await amount.inputValue(),'0.125');
+  await sheet.getByText('+$49.48',{exact:true}).waitFor();
   await click('Place sell order');
   await close();
   const sold=await book();
@@ -135,8 +153,10 @@ try {
   assert.deepEqual(sold.positions,{});
   assert.equal(sold.realized,49.48);
   assert.equal(sold.cash,sold.initial+sold.realized);
-  await click('Results',view);
+  await click('Results',header);
+  await checkLabels();
   await click('Journal');
+  await checkLabels();
   await sheet.getByLabel('Filter fills').selectOption('Entries');
   await sheet.locator('summary').filter({hasText:'Buy BTC'}).click();
   await sheet.getByText('Follow the breakout').waitFor();
@@ -147,7 +167,7 @@ try {
   // but a resting limit order must still execute at the intermediate price.
   await click('Buy',view);
   await sheet.getByLabel('Order type').selectOption('Limit');
-  await sheet.getByLabel('Trigger ($)').fill('10500');
+  await sheet.getByLabel('Limit price ($)').fill('10500');
   await amount.fill('0.1');
   await click('Place buy order');
   await close();
@@ -165,7 +185,7 @@ try {
   // Replay must pause the live feed and keep separate settings, positions
   // and fills. A blind session reveals its identity only at close.
   const replay=()=>page.evaluate(()=>JSON.parse(localStorage['pf:practice']).replay);
-  await click('Replay',view);
+  await click('Replay',header);
   await click('Start replay');
   await connections(0);
   const liveBeforeReplay=await book();
@@ -174,7 +194,9 @@ try {
   const {id,tape}=await replay();
   assert.ok(!(await view.innerText()).includes(tape.date));
   assert.ok(!(await view.innerText()).includes(id.split(':')[1]));
-  await click('Settings',view);
+  await click('Settings',header);
+  await checkLabels();
+  assert.equal(await sheet.getByLabel('Trading mode').inputValue(),'Standard');
   await sheet.getByLabel('Starting capital ($)').fill('15000');
   await sheet.getByLabel('Trading mode').selectOption('Day trading');
   await sheet.getByLabel('Leverage (×)').fill('2');
@@ -199,10 +221,11 @@ try {
   assert.equal(finished.book.fills.at(-1).reason,'Session close');
   assert.ok((await view.innerText()).includes(tape.date));
   assert.deepEqual(await book(),liveBeforeReplay);
-  await click('Live',view);
+  await click('Live',header);
   await connections(1);
   await emit(11000);
   await tab('portfolio');
+  assert.equal(await header.locator('.pt-toolbar').count(),0);
   assert.equal((await book()).positions['crypto:BTC'].mark,11000);
   assert.deepEqual(await ledger(),saved);
   assert.equal(await view.locator('#sum').innerText(),'$600.00');

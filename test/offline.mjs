@@ -600,7 +600,7 @@ await shot('6-reopened-offline');
 // This is the first time the simulator module is requested by this page.
 // Neither a server nor a previously loaded practice session is available.
 await page.locator('#tabs [data-tab=trade]').click();
-await page.locator('#view').getByRole('button',{name:'Replay',exact:true}).click();
+await page.locator('#bar').getByRole('button',{name:'Replay',exact:true}).click();
 await page.locator('#sheet').getByRole('button',{name:'Start replay'}).click();
 await page.locator('#view').getByRole('button',{name:'+5m',exact:true}).click();
 await page.locator('canvas[aria-valuemax="35"]').waitFor();

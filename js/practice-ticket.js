@@ -1,7 +1,7 @@
 import {el,button} from './dom.js';
 import {openSheet,closeSheet} from './sheet.js';
 import {money,price,tone} from './math.js';
-import {actions,tags,priceFor,totals,order,protect} from './practice-engine.js';
+import {actions,tags,priceFor,exitProfit,totals,order,protect} from './practice-engine.js';
 import {activeIds,sessionEnd} from './practice-account.js';
 
 export const row=(...nodes)=>el('div',{class:'pt-row'},nodes);
@@ -37,7 +37,7 @@ export function ticket(ctx,side,id){
   const size=number(),method=options([units,'Dollars']),kind=options(['Market','Limit','Stop']),target=number(),
     duration=options(['Day','Good till canceled']), tag=options(tags),note=el('input',{maxlength:160,placeholder:'What’s your thesis?'}),
     alert=errorBox(),estimate=el('div',{class:'pt-receipt'}),g=guards(),
-    conditions=pair(field('Trigger ($)',target),field('Duration',duration));
+    trigger=el('span'),conditions=pair(field(trigger,target),field('Duration',duration));
   const current=()=>ctx.run().book;
   const held=()=>Math.abs(current().positions[id]?.qty??0);
   if(!open) size.value=held();
@@ -62,11 +62,17 @@ export function ticket(ctx,side,id){
   function refresh(){
     const {b,q,px,qty,v}=preview(),block=ctx.block(id);
     conditions.hidden=kind.value==='Market';
+    if(!conditions.hidden) trigger.textContent=kind.value+' price ($)';
+    const position=b.positions[id];
+    const profit=!open&&position&&!block&&qty>0&&qty<=held()&&px>0?
+      exitProfit(position,qty,px,b.commission):null;
     submit.disabled=!!block;
     estimate.replaceChildren(row('Last price',el('b',{},q?price(q.price):'—')),
       row(open?'Buying power':'Position',el('b',{},open?money(v.available):held()+' '+units.toLowerCase())),
       row('Est. '+(side==='short'||side==='sell'?'credit':'debit'),el('b',{},qty>0&&px?money(qty*px+(side==='short'||side==='sell'?-1:1)*b.commission):'—')),
-      hint(block||((qty>0&&px?qty+' × '+price(px)+' · ':'')+money(b.commission)+' fee · '+(conditions.hidden?'Market order':'Buying power checked at fill'))));
+      ...(profit==null?[]:[row('Est. realized P&L',pnl(profit))]),
+      hint(block||((qty>0&&px?qty+' × '+price(px)+' · ':'')+money(b.commission)+' fee'+
+        (!conditions.hidden&&open?' · Buying power checked at fill':''))));
   }
   function place(){
     try{

@@ -31,13 +31,13 @@ try {
     await page.locator('[data-tab='+name+']').click()
     if(name==='settings') await view.evaluate(n=>n.querySelectorAll('details').forEach(d=>d.open=true))
     if(name==='trade'){
-      await click('Replay',view)
+      await click('Replay',page.locator('#bar'))
       await audit('replay setup')
       await click('Start replay')
       await click('Buy',view)
       await audit('order ticket')
       await click('Close')
-      await click('Settings',view)
+      await click('Settings',page.locator('#bar'))
       await audit('practice settings')
       await click('Close')
     }
