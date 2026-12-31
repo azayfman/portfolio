@@ -147,3 +147,11 @@ export function searchBox(label, onChange) {
   input.addEventListener('keydown', e => { if (e.key === 'Enter') input.blur(); });
   return el('div', {class: 'search'}, input, icon('M17 17l4 4M18.5 10.5a8 8 0 1 1-16 0 8 8 0 1 1 16 0'));
 }
+
+// auto follows the device.
+export function applyTheme() {
+  const {theme} = store.state, root = document.documentElement;
+  root.classList.toggle('compact', !!store.state.compact);
+  if (theme === 'auto') delete root.dataset.theme; else root.dataset.theme = theme;
+  for (const m of document.querySelectorAll('meta[name=theme-color]')) m.content = (theme === 'auto' ? m.media.includes('dark') : theme === 'dark') ? '#080a09' : '#ffffff';
+}

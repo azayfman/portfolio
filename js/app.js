@@ -1,20 +1,43 @@
 import {hasLock,screenLock,watchLock} from './lock.js';
 import {account, accountKey, disk} from './accounts.js';
-import {openInsights} from './insights.js';
 // Starts the app: the frame around the screens, moving between them, and catching up when a connection returns.
-import {$, app, backfill, line, news, online, statusText, store, sync, toast, visible, wake} from './core.js';
+import {$, app, applyTheme, backfill, line, news, online, statusText, store, sync, toast, visible, wake} from './core.js';
 import {drawCharts, enter, glide, pullToRefresh, spot} from './motion.js';
 import {followUpdates} from './updates.js';
 import {refreshSheet} from './sheet.js';
-import {openAdd} from './stock.js';
 import {portfolioView} from './portfolio.js';
 import {checkTargets, watchlistView} from './watchlist.js';
-import {readScanLink, refreshScan, scanStatus, screenerView} from './screener.js';
 import {outlookFor, outlookView} from './forecast.js';
 import {noteEstimate} from './outlook.js';
 import {pulse} from './pulse.js';
 import {newsView} from './stories.js';
-import {applyTheme, settingsView, unfold} from './settings.js';
+
+// The visible page should not wait on statements, stock research, import
+// parsers or screener controls. A later click supersedes a pending open.
+const imports = {
+  settings:()=>import('./settings.js'), screener:()=>import('./screener.js'),
+  stock:()=>import('./stock.js'), insights:()=>import('./insights.js')
+};
+const modules=Object.create(null);
+let request=0;
+async function load(name) {
+  try { return modules[name]??=await imports[name](); }
+  catch {
+    toast('Could not open this screen. Reconnect and reload the app.');
+    return null;
+  }
+}
+function openPanel(name,action,...args) {
+  const id=++request;
+  if (modules[name]) return modules[name][action](...args);
+  const sheet=$('sheet'), prior=sheet.firstElementChild;
+  load(name).then(m=>{
+    if (m&&id===request&&prior===sheet.firstElementChild&&!$('privacy-cover')) m[action](...args);
+  });
+}
+for (const action of ['openItem','openAdd','openCash']) {
+  app[action]=(...args)=>openPanel('stock',action,...args);
+}
 
 // Keep the simulator and its minute-bar pack off the portfolio startup path.
 let activePractice;
@@ -35,10 +58,13 @@ function practiceView(){
 const wide = matchMedia('(min-width: 1000px)');
 wide.addEventListener('change', () => app.render());
 const TITLES = {portfolio: 'Portfolio', watchlist: 'Watchlist', screener: 'Screener', trade: 'Trade', outlook: 'Outlook', news: 'News', settings: 'Settings'};
-const VIEWS = {portfolio: portfolioView, watchlist: watchlistView, screener: screenerView, trade: practiceView, outlook: outlookView, news: newsView, settings: settingsView};
+const VIEWS = {portfolio: portfolioView, watchlist: watchlistView, screener: ()=>modules.screener.screenerView(), trade: practiceView, outlook: outlookView, news: newsView, settings: ()=>modules.settings.settingsView()};
 const bar = $('tabs').firstElementChild, tabButton = name => bar.querySelector(`[data-tab=${name}]`), places = new Map(); // how far down each screen was
 const landing = store.state.landing || store.state.tab;
-let tab = readScanLink() ? 'screener' : Object.hasOwn(TITLES,landing) ? landing : 'watchlist', drawn = null;
+let tab = Object.hasOwn(TITLES,landing) ? landing : 'watchlist', drawn = null;
+if (/^#screener/i.test(location.hash) && (await load('screener'))?.readScanLink()) tab='screener';
+if (store.damaged) tab='settings';
+if ((tab==='settings'||tab==='screener')&&!await load(tab)) tab='watchlist';
 
 // ---- progress and updates ----
 let updating = null, updated = false; // how much of a new version has arrived, and whether one is waiting to be used
@@ -58,9 +84,9 @@ function place(root, nodes) {
 
 app.render = function render() {
   showProgress();
-  const status = tab === 'screener' && !store.saveFailed && !store.damaged && !store.conflict ? scanStatus()
+  const status = tab === 'screener' && !store.saveFailed && !store.damaged && !store.conflict ? modules.screener.scanStatus()
     : {tone: store.saveFailed ? 'unreachable' : sync.status, text: statusText()};
-  $('status').dataset.tone = status.tone;
+  if ($('status').dataset.tone!==status.tone) $('status').dataset.tone = status.tone;
   if ($('status-text').textContent !== status.text) $('status-text').textContent = status.text;
   checkTargets();
   if (wide.matches && tab !== 'trade') place($('pulse'), pulse(tab));
@@ -70,21 +96,23 @@ app.render = function render() {
   if ((tab === 'settings'||tab === 'trade') && drawn === tab) return;
   const view = $('view'), same = drawn === tab;
   if (view.querySelector('[data-busy], .viewer.expanded')) return; // a chart is being read or a row moved; it asks for a redraw when done
-  const focus = same ? [...view.querySelectorAll('button, a')].indexOf(document.activeElement) : -1;
+  const focus = same && view.contains(document.activeElement) ? [...view.querySelectorAll('button, a')].indexOf(document.activeElement) : -1;
   const slid = new Map([...view.querySelectorAll('.chips')].map(g => [g.getAttribute('aria-label'), g.scrollLeft])), unfolded = same ? [...view.querySelectorAll('details[id][open]')].map(d => d.id) : [];
-  $('title').textContent = account && tab === 'portfolio' ? account.name : TITLES[tab];
-  $('add').hidden = tab === 'trade' || tab === 'settings' || tab === 'news' || tab === 'screener';
-  for (const b of bar.children) {
-    if (b.dataset.tab===tab) b.setAttribute('aria-current','page');
-    else b.removeAttribute('aria-current');
+  if (!same) {
+    $('title').textContent = account && tab === 'portfolio' ? account.name : TITLES[tab];
+    $('add').hidden = tab === 'trade' || tab === 'settings' || tab === 'news' || tab === 'screener';
+    for (const b of bar.children) {
+      if (b.dataset.tab===tab) b.setAttribute('aria-current','page');
+      else b.removeAttribute('aria-current');
+    }
+    view.dataset.screen = tab;
   }
-  view.dataset.screen = tab;
   place(view, VIEWS[tab]().filter(Boolean));
   if (tab === "portfolio") {
     const tools = document.createElement("button");
     tools.className = "secondary wide";
     tools.textContent = "Performance, cash & goals";
-    tools.onclick = openInsights;
+    tools.onclick = ()=>openPanel('insights','openInsights');
     view.append(tools);
   }
   if (tab === 'screener') refreshSheet();
@@ -96,13 +124,18 @@ app.render = function render() {
 
 function markTab() { tabButton(tab).prepend($('tab-thumb')); }
 app.go = function go(next, setting = null) {
+  const id=++request;
+  if ((next==='settings'||next==='screener')&&!modules[next]) {
+    load(next).then(m=>{if(m&&id===request) go(next,setting);});
+    return;
+  }
   if (next === tab) { scrollTo({top: 0, behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth'}); return; }
   const order = Object.keys(TITLES), side = Math.sign(order.indexOf(next) - order.indexOf(tab)), from = spot(tabButton(tab));
   places.set(tab, scrollY);
   if (tab === 'screener' && location.hash.startsWith('#screener')) history.replaceState(null, '', location.pathname + location.search);
   if (tab === 'trade') activePractice?.leavePractice();
   tab = next;
-  unfold(setting);
+  modules.settings?.unfold(setting);
   store.set({tab});
   drawCharts();
   app.render();
@@ -113,11 +146,11 @@ app.go = function go(next, setting = null) {
   enter($('view'), $('title'), side);
 };
 
-$('add').addEventListener('click', openAdd);
+$('add').addEventListener('click', ()=>app.openAdd());
 function refresh() {
   if (tab !== 'screener') return wake();
   if (online()) news.run(true);
-  return refreshScan(true);
+  return modules.screener.refreshScan(true);
 }
 $('status').addEventListener('click', refresh);
 $('tabs').addEventListener('click', e => { const b = e.target.closest('button'); if (b) app.go(b.dataset.tab); });
@@ -213,7 +246,7 @@ document.addEventListener('visibilitychange',()=>{ if (!visible()) hide(); });
 addEventListener('pagehide',hide);
 if (!disk.verify) watchLock(cover);
 else if (!visible()) cover();
-if (store.damaged) { tab = 'settings'; unfold('backup'); }
+if (store.damaged) modules.settings?.unfold('backup');
 if (store.state.autoHide && !store.damaged) store.set({hidden: 'all'});
 applyTheme();
 drawCharts();

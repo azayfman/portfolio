@@ -3,7 +3,7 @@ import {readSnapshot,writeSnapshot,snapshots} from './snapshots.js';
 import {rumorAlerts} from './background.js';
 import {lockSettings} from './lock.js';
 // The Settings screen.
-import {$, el, button, app, backfill, chips, dayName, link, online, store, sync, wake} from './core.js';
+import {$, applyTheme, el, button, app, backfill, chips, dayName, link, online, store, sync, wake} from './core.js';
 import {columns, importTrades, fidelityHeader, schwabHeader} from './import.js';
 import {accounts, account, switchTo, addPortfolio, addEncryptedPortfolio} from './accounts.js';
 import {protect, unlock} from './vault.js';
@@ -273,14 +273,6 @@ function outletPicker() {
   }
   draw();
   return box;
-}
-
-// auto follows the device.
-export function applyTheme() {
-  const {theme} = store.state, root = document.documentElement;
-  root.classList.toggle('compact', !!store.state.compact);
-  if (theme === 'auto') delete root.dataset.theme; else root.dataset.theme = theme;
-  for (const m of document.querySelectorAll('meta[name=theme-color]')) m.content = (theme === 'auto' ? m.media.includes('dark') : theme === 'dark') ? '#080a09' : '#ffffff';
 }
 
 const outletsOn = () => `${OUTLETS.filter(o => outletOn(store.state.outlets, o.id)).length} of ${OUTLETS.length} on`;
