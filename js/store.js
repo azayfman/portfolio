@@ -306,17 +306,32 @@ export function createStore(storage) {
     get recovery() { return read('pf:recovery'); },
     restoreBackup(found) {
       if (store.outdated() || !found) return false;
-      const backup = makeBackup(store.state);
-      try { storage.setItem('pf:recovery', damaged && store.damaged ? last : backup); } catch { return false; }
       const items = found.items.map(i => work(i, store.facts[i.id]));
       if (found.count && items.some(i=>i.sum.lotProblem)) return false;
       const changed = store.state.changed + 1;
       const next = {...store.state, screens: [], goal: null, flows: [], cash: null, cashLedger: null, ...found.settings, items, changed, backedUp: found.count ? store.state.backedUp : {at: Date.now(), changed}};
+      // Stage recovery only after validation. On a quota failure during
+      // the second write keep the previous undo point if it is still ours.
+      const recoveryKey='pf:recovery';
+      let previous, backup, staged=false;
       try {
         const serialized = JSON.stringify(next);
+        backup = damaged && store.damaged ? last : makeBackup(store.state);
+        previous = storage.getItem(recoveryKey);
+        storage.setItem(recoveryKey, backup);
+        staged=true;
+        if (store.outdated() || storage.getItem(recoveryKey)!==backup) throw Error('Concurrent edit');
         storage.setItem(STATE, serialized);
         last = serialized;
-      } catch { return false; }
+      } catch {
+        try {
+          if (staged && storage.getItem(recoveryKey)===backup && !store.outdated()) {
+            if (previous==null) storage.removeItem(recoveryKey);
+            else storage.setItem(recoveryKey,previous);
+          }
+        } catch { /* The staged backup still describes the current portfolio. */ }
+        return false;
+      }
       store.state = next;
       store.damaged = false;
       failed.delete(STATE);

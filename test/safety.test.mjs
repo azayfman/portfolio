@@ -339,3 +339,17 @@ test('batch read status persists once, stays bounded and survives a failed write
   assert.equal(s.markSeen('another'), false);
   assert.deepEqual(s.seen, createStore(disk).seen);
 });
+
+test('a failed portfolio write keeps the previous recovery point and active holdings',()=>{
+  const disk=memory(), s=createStore(disk);
+  const initial=readBackup(makeBackup(s.state));
+  s.set({cash:123});
+  assert.ok(s.restoreBackup(initial));
+  const recovery=disk.data['pf:recovery'], state=disk.data['pf:state'];
+  const write=disk.setItem;
+  disk.setItem=(k,v)=>{if(k==='pf:state') throw Error('quota');write(k,v);};
+  assert.equal(s.restoreBackup(readBackup(recovery)),false);
+  assert.equal(disk.data['pf:state'],state);
+  assert.equal(disk.data['pf:recovery'],recovery);
+  assert.equal(s.recovery.cash ?? s.recovery.settings?.cash,123);
+});
