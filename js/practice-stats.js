@@ -45,7 +45,7 @@ export function practiceCSV({book,blind}){
 function download(data){
   const csv=new Blob([practiceCSV(data)],{type:'text/csv;charset=utf-8'});
   const href=URL.createObjectURL(csv);
-  const a=el('a',{href,download:'practice-'+data.mode+'-fills.csv'});
+  const a=el('a',{href,download:'trades-'+data.mode+'-fills.csv'});
   document.body.append(a);
   a.click();
   a.remove();
@@ -98,7 +98,7 @@ function results({book,benchmark}){
   const losses=exits.filter(f=>f.profit<0).length;
   const fee=book.fills.reduce((n,f)=>n+(f.fee??0),0);
   const hero=el('div',{class:'ps-hero'},
-    fine('Practice P&L'),el('div',{class:'ps-amount'},pnl(net),el('small',{},percent(net,book.initial))),
+    fine('Total P&L'),el('div',{class:'ps-amount'},pnl(net),el('small',{},percent(net,book.initial))),
     grid(metric('Equity',money(value)),metric('Starting cash',money(book.initial)),
       metric('Realized',pnl(book.realized)),metric('Open P&L',pnl(open)),
       Number.isFinite(benchmark)?[metric('SPY return',percent(benchmark,1)),
@@ -106,7 +106,7 @@ function results({book,benchmark}){
   const costs=el('details',{},el('summary',{},'Trading costs'),grid(
     metric('Fill difference',money(s.cost-fee)),metric('Fees',money(fee)),metric('Financing',money(book.financing??0))),
     fine('Fill difference is the absolute gap between the fill and reference prices times quantity. Realized and open P&L include fees. Total P&L also deducts financing.'));
-  if(!s.count) return [hero,fine('Close a practice trade to see your win rate, payoff ratio and performance by strategy and entry hour.'),costs];
+  if(!s.count) return [hero,fine('Close a position to see win rate, payoff ratio and performance by strategy and entry hour.'),costs];
   const tags=s.byTag.filter(r=>!['Rumor','News'].includes(r.title));
   const paired=['Rumor','News'].map(name=>s.byTag.find(r=>r.title===name));
   const netExits=exits.reduce((sum,f)=>sum+f.profit,0);
@@ -146,8 +146,8 @@ function fillItem(f,blind){
 
 function journal(data){
   const {book,blind}=data;
-  if(!book.fills.length) return [fine('Your first simulated fill will appear here. Pending orders are separate.')];
-  const select=el('select',{'aria-label':'Filter practice fills'},
+  if(!book.fills.length) return [fine('No fills yet.')];
+  const select=el('select',{'aria-label':'Filter fills'},
     ['All fills','Entries','Exits',...new Set(book.fills.map(f=>f.tag))].map(t=>el('option',{value:t},t)));
   const list=el('div',{}), count=el('p',{class:'fine',role:'status'});
   const more=button('Show more fills',append,'secondary');
@@ -201,7 +201,7 @@ function exits({book,blind,id,bars}){
 export function practiceStats({book,blind=false,bars=[],id,mode,benchmark}){
   const data=structuredClone({book,blind,bars,id,mode,benchmark});
   const body=el('div',{class:'ps-panel'});
-  const tabs=el('div',{class:'ps-tabs',role:'group','aria-label':'Practice reports'});
+  const tabs=el('div',{class:'ps-tabs',role:'group','aria-label':'Trading reports'});
   const views=[['Results',results],['Journal',journal],['Exit review',exits]];
   function show(index){
     [...tabs.children].forEach((b,i)=>b.setAttribute('aria-pressed',String(i===index)));
@@ -209,5 +209,5 @@ export function practiceStats({book,blind=false,bars=[],id,mode,benchmark}){
   }
   views.forEach(([label],i)=>tabs.append(button(label,()=>show(i),'ps-tab')));
   show(0);
-  return el('div',{class:'practice-stats'},fine((mode==='replay'?'Replay':'Live practice')+' · Snapshot when opened'),tabs,body);
+  return el('div',{class:'practice-stats'},fine((mode==='replay'?'Replay':'Live')+' · Snapshot when opened'),tabs,body);
 }

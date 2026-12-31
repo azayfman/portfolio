@@ -14,7 +14,7 @@ export function leavePractice(){leave?.();leave=null;}
 export function practiceView(){
   leavePractice();
   try{return [start()];}
-  catch(e){return [el('p',{class:'error'},'Unable to load practice. '+e.message)];}
+  catch(e){return [el('p',{class:'error'},'Unable to open Trade. '+e.message)];}
 }
 function start(){
   const spy='stock:SPY',account=openPractice(disk,store.state.key&&tradable(spy,Date.now())?spy:'crypto:BTC');
@@ -38,7 +38,7 @@ function start(){
     const now=Date.now();
     if(id.startsWith('stock:')&&!store.state.key) return 'Add a Finnhub key in Settings for live stocks.';
     if(!tradable(id,now)) return 'US market closed · regular hours only';
-    if(run().book.challenge==='Day trading'&&sessionEnd(id,now)-now<=60000) return 'Day challenge closing out';
+    if(run().book.challenge==='Day trading'&&sessionEnd(id,now)-now<=60000) return 'Closing positions for the day';
     if(!fresh(quotes[id],now)||!tradable(id,quotes[id].at)) return quotes[id]?'Price stale · waiting for a new trade':status[id]||'Waiting for a fresh price';
     return '';
   }
@@ -50,7 +50,7 @@ function start(){
       f.kind+' order #'+f.num+' placed');
   }
   function edit(change){
-    if(ended||failure) throw Error(failure||'Practice closed.');
+    if(ended||failure) throw Error(failure||'Trading is closed.');
     const result=account.edit((d,r)=>{
       if(d.mode==='live') rollover(r.book,Date.now());
       return change(d,r);
@@ -127,7 +127,7 @@ function start(){
   }
   function clock(){
     if(ended||failure||document.hidden) return;
-    if(account.conflict()) return halt(Error('Practice changed in another tab. Reload to continue.'));
+    if(account.conflict()) return halt(Error('Trading account changed in another tab. Reload to continue.'));
     if(replay()) return;
     const b=run().book,n=b.orders.length,day=b.day,missed=b.missed;
     rollover(b,Date.now());

@@ -2,7 +2,7 @@ import {newBook,totals,overnight,tick,flatten,fresh} from './practice-engine.js'
 import {marketDay,tradingDay,closeOf,stockSession} from './market.js';
 const DAY=86400000;
 export const exercise={
-  'Free practice':'Trade at your own pace. Live positions may stay open overnight.',
+  'Standard':'Positions can stay open overnight.',
   'Day trading':'Finish profitable and flat. Live exits start in the final minute of each session. Missing a close fails the challenge.',
   'Momentum':'Log three profitable exits tagged Momentum.',
   'Breakout':'Log three profitable exits tagged Breakout.',
@@ -79,12 +79,16 @@ export function openPractice(disk,focus='crypto:BTC'){
   let saved=disk.getItem(key);
   const blank=()=>({version:1,mode:'live',live:{book:newBook(),id:focus},replay:null,history:[]});
   let state=saved?JSON.parse(saved):blank();
-  if(state?.version!==1||!state[state.mode]?.book||!Array.isArray(state.history)) throw Error('The practice file cannot be read.');
+  if(state?.version!==1||!state[state.mode]?.book||!Array.isArray(state.history)) throw Error('Unable to read the trading account.');
+  // Preserve existing live, replay and archived accounts under the new mode name.
+  for(const entry of [state.live?.book,state.replay?.book,...state.history]){
+    if(entry?.challenge==='Free practice') entry.challenge='Standard';
+  }
   function save(next=state){
-    if(disk.getItem(key)!==saved) throw Error('Practice changed in another tab. Reload to continue.');
+    if(disk.getItem(key)!==saved) throw Error('Trading account changed in another tab. Reload to continue.');
     const raw=JSON.stringify(next);
     if(raw!==saved){
-      try{disk.setItem(key,raw);}catch{throw Error('Practice could not save. Check device storage.');}
+      try{disk.setItem(key,raw);}catch{throw Error('Unable to save trades. Check device storage.');}
       saved=raw;
     }
     state=next;

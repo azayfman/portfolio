@@ -18,7 +18,7 @@ export function newBook(initial=10000){
   check(positive(initial) && initial>=1,'Enter a starting balance from $1 to $10 billion.');
   return {initial,cash:initial,positions:{},orders:[],fills:[],next:1,realized:0,
     leverage:1,maintenance:25,commission:0,borrow:8,shortRate:3,financing:0,
-    spread:4,slip:1,peak:initial,drawdown:0,challenge:'Free practice',start:null,baseline:null};
+    spread:4,slip:1,peak:initial,drawdown:0,challenge:'Standard',start:null,baseline:null};
 }
 export function totals(b){
   let value=b.cash, exposure=0;
@@ -59,15 +59,15 @@ function capacity(b,o,px,mid=px){
   if(opening(side)){
     check(!p || (p.qty>0)===(side==='buy'),'Close the opposite position first.');
     const need=qty*mid+(Math.max(0,(px-mid)*(side==='buy'?1:-1))*qty+b.commission)*b.leverage;
-    check(need<=totals(b).available+1e-8,'Not enough practice buying power.');
+    check(need<=totals(b).available+1e-8,'Insufficient buying power.');
   }else{
     check(p && (p.qty>0)===(side==='sell'),'There is no matching position to close.');
-    check(qty<=Math.abs(p.qty),'Quantity exceeds your practice position.');
+    check(qty<=Math.abs(p.qty),'Quantity exceeds your position.');
   }
 }
 function execution(b,o,q){
   const px=priceFor(b,o.side,q.price,q);
-  check(positive(px),'Invalid simulated fill.');
+  check(positive(px),'Invalid fill price.');
   return px;
 }
 function fill(b,o,q,reason=o.kind){
@@ -128,7 +128,7 @@ export function order(b,ticket,q,now){
     o.bracket=test.positions[id].guard;
   }
   const px=execution(b,o,q);
-  check(o.qty*px>=.01 || (!opening(side)&&Math.abs(b.positions[id]?.qty)===o.qty),'Minimum practice trade is one cent.');
+  check(o.qty*px>=.01 || (!opening(side)&&Math.abs(b.positions[id]?.qty)===o.qty),'Minimum order is $0.01.');
   if(kind==='Stop') check(!triggered(b,o,q),'Place the stop beyond the current price.');
   if(triggered(b,o,q)){
     const f=fill(b,o,q); b.next++; return f;

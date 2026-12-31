@@ -41,7 +41,7 @@ function account(ctx){
   openSheet('Margin & balances',el('div',{class:'pt-form'},Object.entries(entries).map(([k,n])=>row(k,el('b',{},money(n)))),
     hint('Buying power uses '+b.leverage+'× equity less gross exposure. Pending orders use available power at fill. A maintenance breach cancels orders and liquidates marked positions as fresh quotes arrive. Losses can exceed capital.'),
     hint('Opening commissions are included in average cost. Marks use the last eligible trade and can be stale. Equity updates while this tab is visible.'),
-    button('Practice settings',()=>setup(ctx))));
+    button('Trading settings',()=>setup(ctx))));
 }
 function replayControls(ctx){
   const {step,play,playing,pause,run}=ctx;
@@ -73,7 +73,7 @@ export function workspace(ctx){
   const accountLine=div('account'),equity=div('amount'),gain=div('gain'),power=el('b'),today=el('b'),risk=div('risk');
   const settings=small('Settings',()=>setup(ctx)),results=small('Results',()=>{
     const {id,book}=run();
-    openSheet('Practice results',practiceStats({book,blind:ctx.blind(),bars:ctx.bars(),id,mode:ctx.state().mode,benchmark:ctx.benchmark()}));
+    openSheet('Results',practiceStats({book,blind:ctx.blind(),bars:ctx.bars(),id,mode:ctx.state().mode,benchmark:ctx.benchmark()}));
   });
   function switchTo(mode){
     if(mode===ctx.state().mode) return;
@@ -87,7 +87,7 @@ export function workspace(ctx){
   const last=div('price'),spread=div('spread'),source=div('source'),notice=div('notice');
   const goal=div('goal'),desc=hint(''),goalText=el('b');
   goal.append(goalText,desc);
-  accountLine.append(el('div',{},small('Practice equity ↗',()=>account(ctx)),equity,gain),
+  accountLine.append(el('div',{},small('Equity',()=>account(ctx)),equity,gain),
     el('div',{},hint('Buying power'),power,hint('Session P&L'),today));
   const sides=Object.fromEntries(Object.keys(actions).map(s=>[s,button(actions[s],()=>ticket(ctx,s,run().id),s==='buy'||s==='cover'?'primary':'secondary pt-sell')]));
   const action=pair(...Object.values(sides));
@@ -110,7 +110,7 @@ export function workspace(ctx){
   tapeList.ontoggle=updatePrints;
   const positions=div('positions'),pending=div('orders'),recent=div('recent');
   function exitAll(){
-    if(!confirm('Cancel all orders and exit every practice position at market?')) return;
+    if(!confirm('Cancel all orders and close all positions at market?')) return;
     try{
       const events=edit((data,{book:b})=>{
         b.orders=[];
@@ -172,7 +172,7 @@ export function workspace(ctx){
       fillKey=fills;
       recent.replaceChildren(...(b.fills.length?b.fills.slice(-4).reverse().map(f=>el('div',{class:'pt-record'},
         row(el('b',{},actions[f.side]+' '+f.qty+' '+label(f.id)),f.profit!=null?pnl(f.profit):price(f.price)),
-        hint(time(f.at)+' · '+f.reason+' · '+price(f.price)))):[hint('Simulated fills will appear here. See Results for your journal.')]));
+        hint(time(f.at)+' · '+f.reason+' · '+price(f.price)))):[hint('No fills yet.')]));
     }
   }
   function update(){
@@ -185,7 +185,7 @@ export function workspace(ctx){
     if(equity.textContent!==amount) equity.replaceChildren(amount.slice(0,-3),el('small',{},amount.slice(-3)));
     gain.className='pt-gain '+tone(gainValue);text(gain,change(gainValue)+' ('+percent(gainValue,b.initial)+')');
     text(power,money(v.available));today.className=tone(day);text(today,change(day));
-    goal.hidden=b.challenge==='Free practice';
+    goal.hidden=b.challenge==='Standard';
     text(goalText,b.challenge+' · '+challenge(b,ctx.benchmark(),Date.now(),replay()));text(desc,exercise[b.challenge]);
     risk.hidden=!v.exposure;
     text(risk,(v.marginCall?'Margin call · ':'')+b.leverage+'× · Exposure '+money(v.exposure)+' · Cushion '+money(v.value-v.required));
@@ -218,8 +218,8 @@ export function workspace(ctx){
     }
     chart.update({id,bars:priceBars,fills:b.fills,orders:b.orders,position:p,blind:ctx.blind()});
     updateLists(b);
-    if(replay()) text(blurb,'Playback uses completed 1-minute bars. Prices between open, high, low and close are simulated. Linked exits may fill at a gap. All positions close at the end.');
-    else text(blurb,'Live orders run only while Trade is visible and connected. US regular hours only. Crypto trades 24/7. Quotes over 15 seconds old block fills.');
+    if(replay()) text(blurb,'Replay uses one-minute bars. The exact price path within each bar is unknown. Positions close on the final bar.');
+    else text(blurb,'Keep Trade open and connected. Orders require a price from the last 15 seconds. US regular hours · Crypto 24/7.');
   }
   return {node,update,reset,destroy:()=>chart.destroy()};
 }

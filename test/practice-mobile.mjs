@@ -63,7 +63,7 @@ try {
   });
   const book=()=>page.evaluate(()=>JSON.parse(localStorage['pf:practice']).live.book);
   const amount=sheet.getByLabel('Amount',{exact:true});
-  const submitBuy=disabled=>sheet.getByRole('button',{name:'Paper buy',exact:true,disabled}).waitFor();
+  const submitBuy=disabled=>sheet.getByRole('button',{name:'Place buy order',exact:true,disabled}).waitFor();
   const close=()=>sheet.waitFor({state:'hidden'});
   const saved=await ledger();
   assert.equal(await view.locator('#sum').innerText(),'$600.00');
@@ -95,15 +95,15 @@ try {
   await submitBuy(false);
   assert.equal(await amount.inputValue(),'0.125');
   await amount.fill('10');
-  await click('Paper buy');
-  await sheet.getByText(/Not enough practice buying power/).waitFor();
+  await click('Place buy order');
+  await sheet.getByText(/Insufficient buying power/).waitFor();
   assert.deepEqual(await book(),initial);
   await amount.fill('0.125');
   await sheet.getByText('Trade journal',{exact:true}).click();
   await sheet.getByRole('combobox',{name:'Strategy'}).selectOption('Momentum');
   await sheet.getByLabel('Note',{exact:true}).fill('Follow the breakout');
   await fits(sheet);
-  await click('Paper buy');
+  await click('Place buy order');
   await close();
   const bought=await book();
   assert.equal(bought.fills.length,1);
@@ -127,7 +127,7 @@ try {
   await emit(11000);
   await click('Sell',view);
   assert.equal(await amount.inputValue(),'0.125');
-  await click('Paper sell');
+  await click('Place sell order');
   await close();
   const sold=await book();
   assert.equal(sold.fills.length,2);
@@ -137,7 +137,7 @@ try {
   assert.equal(sold.cash,sold.initial+sold.realized);
   await click('Results',view);
   await click('Journal');
-  await sheet.getByLabel('Filter practice fills').selectOption('Entries');
+  await sheet.getByLabel('Filter fills').selectOption('Entries');
   await sheet.locator('summary').filter({hasText:'Buy BTC'}).click();
   await sheet.getByText('Follow the breakout').waitFor();
   await fits(sheet);
@@ -149,7 +149,7 @@ try {
   await sheet.getByLabel('Order type').selectOption('Limit');
   await sheet.getByLabel('Trigger ($)').fill('10500');
   await amount.fill('0.1');
-  await click('Paper buy');
+  await click('Place buy order');
   await close();
   assert.equal((await book()).orders.length,1);
   await page.clock.setFixedTime(new Date(start+31000));
@@ -176,7 +176,7 @@ try {
   assert.ok(!(await view.innerText()).includes(id.split(':')[1]));
   await click('Settings',view);
   await sheet.getByLabel('Starting capital ($)').fill('15000');
-  await sheet.getByLabel('Challenge').selectOption('Day trading');
+  await sheet.getByLabel('Trading mode').selectOption('Day trading');
   await sheet.getByLabel('Leverage (×)').fill('2');
   await click('Apply settings');
   await close();
@@ -186,7 +186,7 @@ try {
   assert.equal(configured.challenge,'Day trading');
   await click('Buy',view);
   await amount.fill('1');
-  await click('Paper buy');
+  await click('Place buy order');
   await close();
   await click('+5m',view);
   await view.locator('canvas[aria-valuemax="35"]').waitFor();

@@ -43,7 +43,7 @@ export function ticket(ctx,side,id){
   if(!open) size.value=held();
   const suggested=current().challenge==='Buy the rumor'?'Rumor':current().challenge;
   if(tags.includes(suggested)) tag.value=suggested;
-  const submit=button('Paper '+side,place,'primary');
+  const submit=button('Place '+side+' order',place,'primary');
   const quick=[.25,.5,.75,1].map(f=>button(f===1?'Max':f*100+'%',()=>{
     const {max}=preview();
     method.value=units;size.value=Math.floor(max*f*1e8)/1e8;
@@ -66,7 +66,7 @@ export function ticket(ctx,side,id){
     estimate.replaceChildren(row('Last price',el('b',{},q?price(q.price):'—')),
       row(open?'Buying power':'Position',el('b',{},open?money(v.available):held()+' '+units.toLowerCase())),
       row('Est. '+(side==='short'||side==='sell'?'credit':'debit'),el('b',{},qty>0&&px?money(qty*px+(side==='short'||side==='sell'?-1:1)*b.commission):'—')),
-      hint(block||((qty>0&&px?qty+' × '+price(px)+' · ':'')+money(b.commission)+' fee · '+(conditions.hidden?'Fills at submission':'Power checked again at fill'))));
+      hint(block||((qty>0&&px?qty+' × '+price(px)+' · ':'')+money(b.commission)+' fee · '+(conditions.hidden?'Market order':'Buying power checked at fill'))));
   }
   function place(){
     try{
@@ -91,7 +91,7 @@ export function ticket(ctx,side,id){
     field('Amount',size),el('div',{class:'pt-quick'},quick),estimate,
     open&&el('details',{},el('summary',{},'Stop-loss & take-profit'),g.nodes),
     el('details',{},el('summary',{},'Trade journal'),open&&field('Strategy',tag),field('Note',note)),
-    alert,submit,hint('Practice only. No money or broker is involved.'));
+    alert,submit);
   refresh();
   openSheet(name+' '+ctx.label(id),form);
   ctx.watch(()=>{if(!form.isConnected) return false;refresh();return true;});

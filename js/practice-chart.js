@@ -49,14 +49,14 @@ export function practiceChart(){
   let nextFrame=0,dead=false,geometry=null,pinch=null;
   const held=new Map();
   const flags={volume:true,ema:false,vwap:false,trades:true};
-  const canvas=el('canvas',{role:'slider',tabindex:0,'aria-label':'Practice price chart, Eastern time',
+  const canvas=el('canvas',{role:'slider',tabindex:0,'aria-label':'Price chart, Eastern time',
     'aria-valuemin':1,'aria-valuemax':1,'aria-valuenow':1,'aria-valuetext':'Waiting for prices'});
   const ctx=canvas.getContext('2d');
   const stamp=el('strong'),volume=el('span'),study=el('span');
   const fields=['O','H','L','C'].map(label=>el('span',{},label,el('b')));
   const details=el('div',{class:'pc-details'},stamp,volume,study);
   const candle=el('div',{class:'pc-candle'},fields);
-  const pan=el('input',{type:'range',step:1,min:0,'aria-label':'Pan practice chart'});
+  const pan=el('input',{type:'range',step:1,min:0,'aria-label':'Pan price chart'});
   const control=(text,label,fn)=>button(text,fn,'pc-control',{'aria-label':label,title:label});
   const latest=control('Latest','Follow latest price',()=>{end=cursor=null;schedule();});
   const scroll=el('div',{class:'pc-pan',hidden:true},pan,latest);
@@ -65,7 +65,7 @@ export function practiceChart(){
     toggle('Volume','Show volume bars','volume'),
     toggle('EMA 9','EMA 9, nine-bar exponential moving average','ema'),
     toggle('VWAP','VWAP, volume-weighted typical price over loaded minutes','vwap'),
-    toggle('Trades','Trades, show fills and practice order levels','trades')
+    toggle('Trades','Trades, show fills and order levels','trades')
   ];
   const intervals=[1,5].map(n=>control(n+'m',n===1?'One-minute bars':'Five-minute bars',()=>setMinutes(n)));
   const types=[control(icon('M7 3v4m0 8v6M4 7h6v8H4zM17 3v7m0 8v3m-3-11h6v8h-6z'),'Candles',()=>{mode='candles';schedule();}),
@@ -75,7 +75,7 @@ export function practiceChart(){
   const fit=control('Fit','Fit all visible history',()=>{windowSize=Infinity;end=cursor=null;schedule();});
   const group=(label,...controls)=>el('div',{class:'pc-group',role:'group','aria-label':label},controls);
   const toolbar=el('div',{class:'pc-tools'},group('Chart interval',intervals),group('Chart style',types),group('Chart zoom',out,fit,into));
-  const node=el('section',{class:'practice-chart','aria-label':'Practice chart'},toolbar,details,candle,canvas,
+  const node=el('section',{class:'practice-chart','aria-label':'Price history'},toolbar,details,candle,canvas,
     scroll,group('Indicators',studies));
   const pressed=(b,on)=>b.setAttribute('aria-pressed',String(on));
 

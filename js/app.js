@@ -20,14 +20,14 @@ import {applyTheme, settingsView, unfold} from './settings.js';
 let activePractice;
 function practiceView(){
   const slot=document.createElement('div');
-  slot.textContent='Opening practice…';
+  slot.textContent='Opening Trade…';
   slot.setAttribute('role','status');
   import('./practice.js').then(module=>{
     if(!slot.isConnected||tab!=='trade') return;
     activePractice=module;
     slot.replaceWith(...module.practiceView());
   }).catch(()=>{
-    slot.textContent='Practice could not load. Reconnect and reload the app.';
+    slot.textContent='Trade could not load. Reconnect and reload the app.';
   });
   return [slot];
 }

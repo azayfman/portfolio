@@ -7,10 +7,6 @@
 }
 .workspace:has([data-screen=trade]) { display:block; padding-right:0 }
 .workspace:has([data-screen=trade]) :is(#pulse,#status,#load) { display:none }
-.workspace:has([data-screen=trade]) #bar::after {
-  content:'Paper trading'; color:var(--accent); background:var(--mint); border-radius:20px;
-  font-size:.75rem; padding:5px 12px; font-weight:700
-}
 #view[data-screen=trade] { padding-top:4px }
 .practice,.pt-form { min-width:0; font-variant-numeric:tabular-nums; overflow-wrap:anywhere }
 .practice :is(button,div,section),.pt-form :is(button,label,input,select) { min-width:0 }

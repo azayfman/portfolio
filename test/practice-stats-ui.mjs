@@ -19,7 +19,7 @@ try{
           note:i===33?'AAPL <img>'+('longNote_'.repeat(20)):'my note'},{id,price,at},at);
         bars.push([at,price,price,price,price,at,2]);
       }
-      window.showPractice=blind=>openSheet('Practice results',practiceStats({book,mode:'replay',id,bars,blind,benchmark:0.015}));
+      window.showPractice=blind=>openSheet('Results',practiceStats({book,mode:'replay',id,bars,blind,benchmark:0.015}));
       window.showPractice(true);
     });
     const report=sheet.locator('.ps-panel');
@@ -43,7 +43,7 @@ try{
     await fits(sheet);
     const downloaded=page.waitForEvent('download');
     await click('Download all fills as CSV');
-    assert.equal((await downloaded).suggestedFilename(),'practice-replay-fills.csv');
+    assert.equal((await downloaded).suggestedFilename(),'trades-replay-fills.csv');
     await click('Exit review');
     assert.equal(await report.locator('.ps-review').count(),16);
     await fits(sheet);

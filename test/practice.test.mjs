@@ -151,3 +151,20 @@ test('a disconnected day challenge cannot roll GTC orders into the next session'
   assert.equal(b.orders.length,0);
   assert.equal(b.positions[id].qty,1);
 });
+test('renaming Standard preserves active books, orders, other modes and old history',()=>{
+  const disk={getItem:()=>raw,setItem:(key,value)=>{raw=value;}};
+  const old=newBook(4500);
+  old.challenge='Free practice';
+  submit(old,'buy',2,105);
+  submit(old,'sell',1,105,{kind:'Limit',target:110});
+  const data={version:1,mode:'live',live:{id,book:old},replay:{id,book:old,index:78},
+    history:[{challenge:'Free practice',value:5200},{challenge:'Day trading',value:3900}]};
+  let raw=JSON.stringify(data);
+  const account=openPractice(disk);
+  assert.equal(raw,JSON.stringify(data));
+  old.challenge='Standard';
+  data.history[0].challenge='Standard';
+  assert.deepEqual(account.state,JSON.parse(JSON.stringify(data)));
+  account.save();
+  assert.deepEqual(openPractice(disk).state,account.state);
+});
