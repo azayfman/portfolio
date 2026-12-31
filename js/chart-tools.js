@@ -60,3 +60,14 @@ export function pointIndex(points,time,nearest=false) {
   if (nearest && lo<points.length && (!lo || points[lo][0]-time<time-points[lo-1][0])) return lo;
   return lo-1;
 }
+
+// First observation at or after a date, or the length for an empty window.
+export function pointStart(points,time) {
+  let lo=0, hi=points.length;
+  while (lo<hi) {
+    const mid=Math.floor((lo+hi)/2);
+    if (points[mid][0]<time) lo=mid+1;
+    else hi=mid;
+  }
+  return lo;
+}

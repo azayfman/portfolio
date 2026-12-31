@@ -1,6 +1,7 @@
 import {actionFacts} from './corporate.js';
 import {reconcileCash} from './cash.js';
 import {candle} from './bars.js';
+import {pointIndex, pointStart} from './chart-tools.js';
 import {marketDay} from './market.js';
 import {tradeAmount, settle as settleTrades} from './trades.js';
 
@@ -46,9 +47,14 @@ function session(item, quote, value) {
   return {day: value + sold - dayBase, dayBase};
 }
 
-export function position(item, quote) {
+export function marketValue(item, quote) {
   if (!quote || (item.sum?.marketFrom != null && (!Number.isFinite(quote.at) || dayOf(item.type,quote.at)<item.sum.marketFrom))) return null;
-  const value = item.shares * quote.price;
+  return item.shares * quote.price;
+}
+
+export function position(item, quote) {
+  const value = marketValue(item, quote);
+  if (value === null) return null;
   return {
     value, ...session(item, quote, value),
     gain: item.cost === null ? null : value - item.shares * item.cost,
@@ -88,11 +94,15 @@ export function totals(items, quotes, cash = 0) {
   return t;
 }
 
-const usd = (n, digits) => n.toLocaleString('en-US', {style: 'currency', currency: 'USD', minimumFractionDigits: 2, maximumFractionDigits: digits});
+// Reuse formatter instances while rows, animated balances and chart labels update.
+const currency = digits => new Intl.NumberFormat('en-US', {style:'currency', currency:'USD',
+  minimumFractionDigits:Math.min(2,digits), maximumFractionDigits:digits}).format;
+const dollars = currency(0), cents = currency(2), smallPrice = currency(6);
+const usd = (n, digits) => digits===6 ? smallPrice(n) : cents(n);
 export const money = n => usd(n, 2);
 export const price = n => usd(n, Math.abs(n) < 1 ? 6 : 2);
 // For chart labels, where cents on a large number only take up room.
-export const rough = n => Math.abs(n) >= 1000 ? n.toLocaleString('en-US', {style: 'currency', currency: 'USD', maximumFractionDigits: 0}) : price(n);
+export const rough = n => Math.abs(n) >= 1000 ? dollars(n) : price(n);
 // Company sizes: $4.97 trillion.
 export const large = n => n >= 1e12 ? `$${(n / 1e12).toFixed(2)} trillion` : n >= 1e9 ? `$${(n / 1e9).toFixed(n >= 1e11 ? 0 : 1)} billion` : `$${Math.round(n / 1e6).toLocaleString('en-US')} million`;
 const signed = (n, text) => (n > 0 ? '+' : n < 0 ? '\u2212' : '') + text;
@@ -109,10 +119,13 @@ export const gainText = (amount, base, hidden) => {
 };
 export const tone = n => settle(n, 6) > 0 ? 'up' : settle(n, 6) < 0 ? 'down' : 'flat';
 
+const timeLabel = new Intl.DateTimeFormat([], {hour:'numeric',minute:'2-digit'}).format;
+const shortDate = new Intl.DateTimeFormat([], {month:'short',day:'numeric'}).format;
 export function when(ms, now = Date.now()) {
   const d = new Date(ms), today = new Date(now).toDateString() === d.toDateString();
-  const time = d.toLocaleTimeString([], {hour: 'numeric', minute: '2-digit'});
-  return today ? time : `${d.toLocaleDateString([], {month: 'short', day: 'numeric'})}, ${time}`;
+  if (!Number.isFinite(+d)) return d.toString();
+  const time = timeLabel(d);
+  return today ? time : `${shortDate(d)}, ${time}`;
 }
 
 // ---- series for charts ----
@@ -122,17 +135,20 @@ export const dayOf = (type, ms) => !Number.isFinite(ms) ? null : type === 'crypt
 // Saved daily closes with the latest price as the final point. Null when there is nothing worth drawing.
 export function series(item, history, quote) {
   let points = history?.points ?? [];
-  if (item.sum?.marketFrom != null) points=points.filter(([d])=>d>=item.sum.marketFrom);
+  if (item.sum?.marketFrom != null) points=points.slice(pointStart(points,item.sum.marketFrom));
   if (points.length && Number.isFinite(quote?.at)) {
     const today = dayOf(item.type, quote.at);
-    if (today < points.at(-1)[0]) points = points.filter(p => p[0] <= today);
+    if (today < points.at(-1)[0]) points = points.slice(0,pointIndex(points,today)+1);
     if (!points.length) return null;
     const last = points.at(-1);
     if (today >= last[0]) {
       // A rolling 24 h crypto quote is not a UTC candle.
       const point = item.type === 'stock' ? candle(today, quote.price, quote.open, quote.high, quote.low)
         : today === last[0] && last.length >= 5 ? candle(today, quote.price, last[2], Math.max(last[3], quote.price), Math.min(last[4], quote.price)) : [today, quote.price];
-      if (today !== last[0] || last[1] !== quote.price || point.length > last.length) points = [...points.filter(p => p[0] < today), point];
+      if (today !== last[0] || last[1] !== quote.price || point.length > last.length) {
+        points = points.slice(0,today===last[0] ? pointStart(points,today) : points.length);
+        points.push(point);
+      }
     }
   }
   return points.length > 1 ? points : null;
@@ -247,7 +263,10 @@ export function accountSeries(state, history, quotes, facts, end) {
 
 // Today's change as a share of the price before. Null when it isn't known, which sorts last either way.
 export const moved = q => q?.prev ? q.price / q.prev - 1 : null;
-const by = (items, score, down) => [...items].sort((a, b) => { const x = score(a), y = score(b); return x === null ? (y === null ? 0 : 1) : y === null ? -1 : down ? y - x : x - y; });
+// Compute session-adjusted scores once, rather than for each sort comparison.
+const by = (items, score, down) => items.map(item=>({item,score:score(item)}))
+  .sort(({score:x},{score:y})=>x===null ? (y===null ? 0 : 1) : y===null ? -1 : down ? y-x : x-y)
+  .map(row=>row.item);
 export function sorted(items, quotes, how) {
   const move = i => moved(quotes[i.id]);
   if (how === 'up') return by(items, move, true);
@@ -266,7 +285,13 @@ export const sortHeld = (items, quotes, how) => by(items, i => {
 // Slices of what is owned: [{name, value, share}], largest first.
 export function slices(items, quotes, nameOf, cash = 0) {
   const sums = new Map();
-  for (const i of items.filter(isHeld)) { const p = position(i, quotes[i.id]); if (p) sums.set(nameOf(i), (sums.get(nameOf(i)) ?? 0) + p.value); }
+  for (const i of items) {
+    if (!isHeld(i)) continue;
+    const value=marketValue(i,quotes[i.id]);
+    if (value===null) continue;
+    const name=nameOf(i);
+    sums.set(name,(sums.get(name) ?? 0)+value);
+  }
   if (cash > 0) sums.set('Cash', (sums.get('Cash') ?? 0) + cash);
   const total = [...sums.values()].reduce((a, b) => a + b, 0);
   return total ? [...sums].map(([name, value]) => ({name, value, share: value / total})).sort((a, b) => b.value - a.value) : [];

@@ -3,26 +3,28 @@ import {splitLabel} from './trades.js';
 import {aggregate, validBar, hasVolume, weightedPrices} from './bars.js';
 import {alongside, percent, price, tone} from './math.js';
 import {draw} from './motion.js';
-import {indicators,pointIndex} from './chart-tools.js';
+import {indicators,pointIndex,pointStart} from './chart-tools.js';
 
 const SVG = 'http://www.w3.org/2000/svg', W = 300, H = 120, PAD = 6, DAY = 86_400_000;
 const svg = (tag, props) => { const n = document.createElementNS(SVG, tag); for (const [k, v] of Object.entries(props)) n.setAttribute(k, v); return n; };
 const html = (tag, cls, text = '') => { const n = document.createElement(tag); n.className = cls; n.textContent = text; return n; };
-const day = (ms, year = false) => new Date(ms).toLocaleDateString([], {month: 'short', day: 'numeric', ...(year && {year: 'numeric'}), timeZone: 'UTC'});
-const clock = ms => new Date(ms).toLocaleTimeString([], {hour: 'numeric', minute: '2-digit'});
+const dateLabel = year => new Intl.DateTimeFormat([], {month:'short', day:'numeric', ...(year && {year:'numeric'}), timeZone:'UTC'}).format;
+const fullDay=dateLabel(true), shortDay=dateLabel(false);
+const day = (ms,year=false) => year ? fullDay(ms) : shortDay(ms);
+const clock = new Intl.DateTimeFormat([], {hour:'numeric', minute:'2-digit'}).format;
 
 export const RANGES = {'1W': 7, '1M': 31, '3M': 92, '6M': 183, YTD: 0, '1Y': 366, '5Y': 1827, All: Infinity};
 export function inRange(points, range) {
   if (range === 'YTD') {
     // Include the last close before January, so the first trading day's move counts.
     const start = Date.UTC(new Date(points.at(-1)[0]).getUTCFullYear(), 0, 1);
-    const i = points.findIndex(p => p[0] >= start);
+    const i = pointStart(points,start);
     if (!i || start - points[i - 1][0] <= 7 * DAY) return points.slice(Math.max(0, i - 1));
     // A closed position can sit unchanged for years before the next purchase.
     return [[start - DAY, points[i - 1][1]], ...points.slice(i)];
   }
-  const from = points.at(-1)[0] - (RANGES[range] ?? 366) * DAY, list = points.filter(p => p[0] >= from);
-  return list;
+  const from = points.at(-1)[0] - (RANGES[range] ?? 366) * DAY;
+  return points.slice(pointStart(points,from));
 }
 
 function plot(points, w, h, pad, more = [], log = false) {
@@ -79,7 +81,8 @@ export function lineChart(points, options) {
     button.addEventListener('click', action);
     return button;
   };
-  const hasBars = !portfolio && history.filter(validBar).length >= 2;
+  let completeBars = 0;
+  const hasBars = !portfolio && history.some(p=>validBar(p) && ++completeBars===2);
   const types = hasBars ? [['line', 'Line'], ['bars', 'Bars'], ['candles', 'Candles']] : [['line', 'Line'], ['changes', 'Changes']];
   for (const [id, name] of types) {
     const b = control(name, name, () => { state.type = id; paint(); });
@@ -428,7 +431,8 @@ function volumePlot(points, x) {
   });
   return bars;
 }
-const volumeLabel = p => 'Volume ' + (hasVolume(p) ? p[6].toLocaleString('en-US',{maximumFractionDigits:4}) : 'unavailable');
+const volumeNumber = new Intl.NumberFormat('en-US',{maximumFractionDigits:4}).format;
+const volumeLabel = p => 'Volume ' + (hasVolume(p) ? volumeNumber(p[6]) : 'unavailable');
 
 function drawColumns(points, {type, label, hours, short = price, format, onIdle, state, haptics}) {
   const delta = type === 'changes';
@@ -640,10 +644,13 @@ function drawPlot(points, options) {
 
 function track(root, area, length, label, onIdle, read, locate, haptics) {
   let lastPulse = -Infinity;
-  let at = length - 1;
+  let at = length - 1, reading;
   for (const [k, v] of Object.entries({role: 'slider', tabindex: 0, 'aria-label': label, 'aria-valuemin': 0, 'aria-valuemax': length - 1})) area.setAttribute(k, v);
   function show(i, active) {
-    at = Math.max(0, Math.min(length - 1, i));
+    const next = Math.max(0, Math.min(length - 1, i));
+    if (next===at && reading===active) return;
+    at = next;
+    reading = active;
     area.setAttribute('aria-valuenow', at);
     read(at, active);
   }
@@ -670,7 +677,7 @@ function track(root, area, length, label, onIdle, read, locate, haptics) {
     root.dataset.busy = '';
     follow(e);
   });
-  area.addEventListener('pointermove', e => { root.dataset.busy = ''; follow(e); });
+  area.addEventListener('pointermove', e => { if (!('busy' in root.dataset)) root.dataset.busy = ''; follow(e); });
   for (const type of ['pointerup', 'pointercancel', 'pointerleave']) area.addEventListener(type, rest);
   area.addEventListener('lostpointercapture', e => { if (e.target === area) rest(); });
   area.addEventListener('keydown', e => {

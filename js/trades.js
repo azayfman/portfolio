@@ -107,7 +107,7 @@ export function settle(trades, facts, record) {
 // A live price that suddenly sits at a neat fraction of the last close is usually a split the daily files don't have yet.
 export function looksSplit(quote, points) {
   if (!quote || quote.closing || !points?.length) return null;
-  const before = points.filter(p => p[0] < quote.at - DAY / 2).at(-1)?.[1], ratio = before / quote.price;
+  const before = points.findLast(p => p[0] < quote.at - DAY / 2)?.[1], ratio = before / quote.price;
   if (!(ratio > 1.8 || ratio < 1 / 1.8)) return null;
   // The source's own "previous close" is adjusted, so a real fall shows up in the day's change and a split does not.
   if (quote.prev && Math.abs(quote.price / quote.prev - 1) > .25) return null;
@@ -119,11 +119,13 @@ export function looksSplit(quote, points) {
 // Only for holdings whose every trade has a date and a price. Null when prices don't reach back that far.
 export function sameMoney(lists, market) {
   if (!market?.length) return null;
-  let units = 0, put = 0;
+  let units = 0, put = 0, index = 0;
   for (const t of lists.flat().sort((a, b) => a.d - b.d)) {
     if (t.k === 'dividend') continue;
     if (t.open || t.p === null || t.d > market.at(-1)[0] || t.d < market[0][0]) return null;
-    const prior = market.findLast(p => p[0] <= t.d);
+    // Both dates advance in order. Reuse the prior close for same-day fills.
+    while (index+1<market.length && market[index+1][0]<=t.d) index++;
+    const prior = market[index];
     if (!prior || t.d - prior[0] > 5 * DAY) return null;
     const at = prior[1], money = tradeAmount(t) * (t.k === 'buy' ? 1 : -1);
     units += money / at;
