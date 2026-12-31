@@ -1,0 +1,22 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {study,rating,rules} from '../js/strategies.js';
+const bars=Array.from({length:301},(_,i)=>[86400000*i,100+i,99+i,102+i,98+i,86400000*i,123]);
+test('daily patterns count completed non-overlapping outcomes including ties',()=>{
+  const s=study(bars);
+  assert.equal(s[1].length,rules.length+1);
+  assert.deepEqual(s[5][0],[1,60,0,60]);
+  assert.deepEqual(s[5][2],[1,20,0,20]);
+  assert.deepEqual(s[1][2],[1,101,0,101]);
+  assert.equal(rating(s[5]).up,1);
+  assert.equal(rating(study(bars.slice(3))[5],2),null);
+  assert.deepEqual(study(bars.map(([t])=>[t,1]))[5][0],[1,0,0,60]);
+  assert.equal(study(bars.map(([t,p])=>[t,p]))[1][15][0],null);
+});
+test('equal weight excludes baseline, inactive and thin samples',()=>{
+  assert.deepEqual(rating([[1,50,0,50],[1,20,0,20],[-1,0,100,100],[1,10,0,10],[0,0,0,0]]),{up:.5,down:.5,count:2});
+  assert.equal(study([...bars.slice(0,-2),bars.at(-1)],true),null);
+  const crash=study([...bars.slice(0,-1),[300*86400000,1]]);
+  assert.deepEqual(crash[5][0],[1,59,1,60]);
+  assert.equal(crash[5][8][0],-1);
+});
