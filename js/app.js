@@ -1,3 +1,4 @@
+import {practiceView,leavePractice} from './practice.js';
 import {hasLock,screenLock,watchLock} from './lock.js';
 import {account, accountKey, disk} from './accounts.js';
 import {openInsights} from './insights.js';
@@ -18,8 +19,8 @@ import {applyTheme, settingsView, unfold} from './settings.js';
 
 const wide = matchMedia('(min-width: 1000px)');
 wide.addEventListener('change', () => app.render());
-const TITLES = {portfolio: 'Portfolio', watchlist: 'Watchlist', screener: 'Screener', outlook: 'Outlook', news: 'News', settings: 'Settings'};
-const VIEWS = {portfolio: portfolioView, watchlist: watchlistView, screener: screenerView, outlook: outlookView, news: newsView, settings: settingsView};
+const TITLES = {portfolio: 'Portfolio', watchlist: 'Watchlist', screener: 'Screener', trade: 'Trade', outlook: 'Outlook', news: 'News', settings: 'Settings'};
+const VIEWS = {portfolio: portfolioView, watchlist: watchlistView, screener: screenerView, trade: practiceView, outlook: outlookView, news: newsView, settings: settingsView};
 const bar = $('tabs').firstElementChild, tabButton = name => bar.querySelector(`[data-tab=${name}]`), places = new Map(); // how far down each screen was
 const landing = store.state.landing || store.state.tab;
 let tab = readScanLink() ? 'screener' : Object.hasOwn(TITLES,landing) ? landing : 'watchlist', drawn = null;
@@ -47,17 +48,17 @@ app.render = function render() {
   $('status').dataset.tone = status.tone;
   if ($('status-text').textContent !== status.text) $('status-text').textContent = status.text;
   checkTargets();
-  if (wide.matches) place($('pulse'), pulse(tab));
+  if (wide.matches && tab !== 'trade') place($('pulse'), pulse(tab));
   else if ($('pulse').childNodes.length) $('pulse').replaceChildren();
   if (tab !== 'screener') refreshSheet();
   // Settings holds a text box, so a price arriving must not redraw it.
-  if (tab === 'settings' && drawn === 'settings') return;
+  if ((tab === 'settings'||tab === 'trade') && drawn === tab) return;
   const view = $('view'), same = drawn === tab;
   if (view.querySelector('[data-busy], .viewer.expanded')) return; // a chart is being read or a row moved; it asks for a redraw when done
   const focus = same ? [...view.querySelectorAll('button, a')].indexOf(document.activeElement) : -1;
   const slid = new Map([...view.querySelectorAll('.chips')].map(g => [g.getAttribute('aria-label'), g.scrollLeft])), unfolded = same ? [...view.querySelectorAll('details[id][open]')].map(d => d.id) : [];
   $('title').textContent = account && tab === 'portfolio' ? account.name : TITLES[tab];
-  $('add').hidden = tab === 'settings' || tab === 'news' || tab === 'screener';
+  $('add').hidden = tab === 'trade' || tab === 'settings' || tab === 'news' || tab === 'screener';
   for (const b of bar.children) {
     if (b.dataset.tab===tab) b.setAttribute('aria-current','page');
     else b.removeAttribute('aria-current');
@@ -84,6 +85,7 @@ app.go = function go(next, setting = null) {
   const order = Object.keys(TITLES), side = Math.sign(order.indexOf(next) - order.indexOf(tab)), from = spot(tabButton(tab));
   places.set(tab, scrollY);
   if (tab === 'screener' && location.hash.startsWith('#screener')) history.replaceState(null, '', location.pathname + location.search);
+  if (tab === 'trade') leavePractice();
   tab = next;
   unfold(setting);
   store.set({tab});

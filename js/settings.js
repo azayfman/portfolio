@@ -339,7 +339,7 @@ export function settingsView() {
     group('Layout',
       setting('dashboard','Dashboard','Customize',
         el('label',{},'Open on launch',el('select',{onchange:e=>store.set({landing:e.target.value})},
-          [['','Last screen'],['portfolio','Portfolio'],['watchlist','Watchlist'],['screener','Screener'],['news','News'],['outlook','Outlook']].map(([value,label])=>el('option',{value,selected:value===store.state.landing},label)))),
+          [['','Last screen'],['portfolio','Portfolio'],['watchlist','Watchlist'],['screener','Screener'],['trade','Trade'],['news','News'],['outlook','Outlook']].map(([value,label])=>el('option',{value,selected:value===store.state.landing},label)))),
         preference('Show holdings above the portfolio chart','holdingsFirst'),
         preference('Hide portfolio comparison with SPY','hideIndexCard'),
         preference('Show chart before purchase totals','chartFirst'),

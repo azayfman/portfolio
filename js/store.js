@@ -122,7 +122,7 @@ function cleanItems(list, day) {
 const record = v => v !== null && typeof v === 'object' && !Array.isArray(v);
 const story = n => typeof n?.t === 'string' && typeof n.s === 'string' && typeof n.u === 'string' &&
   /^https:\/\//i.test(n.u) && Number.isFinite(n.at) && (!n.tags || Array.isArray(n.tags)) && (n.check == null || validCheck(n.check));
-const choices = {chartMode:['mix','account','gain','invested'], landing:['','portfolio','watchlist','screener','news','outlook'], theme: ['auto','dark','light'], sort: ['added','up','down','name','move'],
+const choices = {chartMode:['mix','account','gain','invested'], landing:['','portfolio','watchlist','screener','trade','news','outlook'], theme: ['auto','dark','light'], sort: ['added','up','down','name','move'],
   range: ['1D','1W','1M','3M','6M','YTD','1Y','5Y','All'], horizon: [0,1,2],
   holdSort: ['value','today','gain'], split: ['company','type','sector'], oddsSort: ['added','calm','risky']};
 

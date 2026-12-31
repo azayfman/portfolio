@@ -145,7 +145,7 @@ export function pullToRefresh(sign, refresh) {
     sign.textContent = ready ? 'Release to update' : 'Pull to update';
     sign.style.opacity = Math.min(1, by / FAR);
   };
-  addEventListener('touchstart', e => { start = scrollY <= 0 && e.touches.length === 1 && !e.target.closest('dialog, #tabs, .plot, .grip') ? {x: e.touches[0].clientX, y: e.touches[0].clientY} : null; }, {passive: true});
+  addEventListener('touchstart', e => { start = scrollY <= 0 && e.touches.length === 1 && !e.target.closest('dialog, #tabs, .plot, .practice-chart, .grip') ? {x: e.touches[0].clientX, y: e.touches[0].clientY} : null; }, {passive: true});
   addEventListener('touchmove', e => {
     if (!start) return;
     const by = e.touches[0].clientY - start.y;

@@ -1,0 +1,77 @@
+/* Preserve all seven navigation targets at phone widths. */
+@media (max-width:999px) {
+  #tabs button { font-size:min(.69rem,2.62vw,14px) }
+}
+@media (min-width:1000px) and (max-width:1110px) {
+  #tabs button { padding-inline:7px }
+}
+.workspace:has([data-screen=trade]) { display:block; padding-right:0 }
+.workspace:has([data-screen=trade]) :is(#pulse,#status,#load) { display:none }
+.workspace:has([data-screen=trade]) #bar::after {
+  content:'Paper trading'; color:var(--accent); background:var(--mint); border-radius:20px;
+  font-size:.75rem; padding:5px 12px; font-weight:700
+}
+#view[data-screen=trade] { padding-top:4px }
+.practice,.pt-form { min-width:0; font-variant-numeric:tabular-nums; overflow-wrap:anywhere }
+.practice :is(button,div,section),.pt-form :is(button,label,input,select) { min-width:0 }
+.practice button:disabled,.pt-form button:disabled { opacity:.48; cursor:default }
+.pt-row,.pt-account,.pt-tools,.pt-wrap { display:flex; align-items:center; gap:10px }
+.pt-tools { gap:17px }
+.pt-row,.pt-account { justify-content:space-between }
+.pt-row>:last-child,.pt-account>:last-child { text-align:right }
+.pt-mode,.pt-quick { display:flex; gap:4px; padding:3px; border-radius:24px; background:var(--sunk) }
+.pt-chip,.pt-link,.pt-quick select { color:var(--soft); font-size:.84rem; font-weight:650; padding-inline:12px; min-height:40px; border-radius:24px }
+.pt-link { color:var(--accent); padding-inline:0; min-height:42px }
+.pt-mode .pt-chip[aria-pressed=true] { background:var(--surface); color:var(--ink); box-shadow:0 1px 3px #0002 }
+.pt-quick>* { flex:1; padding-inline:4px; text-align:center; color:var(--ink) }
+.pt-quick select,.pt-form select { appearance:auto; margin:0; min-height:42px }
+.pt-quick .pt-chip:first-child { background:var(--surface); color:var(--accent) }
+.pt-wrap { gap:6px; flex-wrap:wrap }
+.pt-wrap .pt-chip { background:var(--sunk); color:var(--ink) }
+.pt-account { padding:12px 0 16px; line-height:1.25 }
+.pt-account .pt-link { font-size:.81rem; color:var(--soft); min-height:30px }
+.pt-account p { margin:8px 0 2px }
+.pt-amount,.pt-price { font-family:Manrope,"DM Sans",sans-serif; font-weight:720; letter-spacing:-.048em; font-size:clamp(1.56rem,7.8vw,2.4rem) }
+.pt-amount small { font-size:.62em; letter-spacing:-.02em }
+.pt-gain { font-size:.86rem; font-weight:600; margin-top:3px }
+.pt-risk,.pt-goal,.pt-receipt { padding:12px 14px; border-radius:14px; margin:0 0 10px; background:var(--sunk); font-size:.86rem }
+.pt-hint,.pt-source,.pt-spread,.pt-notice { font-size:.78rem; color:var(--soft); line-height:1.42 }
+.pt-hint:empty,.pt-form .error:empty { display:none }
+.pt-source,.pt-spread { font-size:.74rem }
+.pt-source::before { content:''; display:inline-block; width:7px; height:7px; margin-right:6px; border-radius:100%; background:var(--soft) }
+.pt-ready::before { background:var(--positive) }
+.pt-symbol { font-size:1.48rem; letter-spacing:-.04em; font-weight:730; text-align:left }
+.pt-price { font-size:1.44rem }
+.pt-pair { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:10px }
+.pt-sell { background:var(--coral); color:var(--down) }
+.pt-market,.pt-side { border-top:1px solid var(--line); padding-top:10px }
+.pt-market .practice-chart { margin:14px 0 }
+.pt-side h3 { font-size:1.05rem; margin-block:16px 6px }
+.pt-side>.pt-row h3 { margin:0 }
+.pt-side>.pt-hint { margin-top:20px; padding-top:16px; border-top:1px solid var(--line) }
+.pt-record { padding:10px 0; font-size:.9rem }
+.pt-record:first-child { padding-top:0 }
+.pt-record+.pt-record { border-top:1px solid var(--line) }
+.pt-player { padding-bottom:10px; border-bottom:1px solid var(--line); margin-bottom:6px; font-size:.8rem }
+.pt-player progress { display:block; width:100%; accent-color:var(--graph); height:6px; margin-bottom:10px }
+.pt-form { display:grid; grid-template-columns:minmax(0,1fr); gap:12px; padding-block:8px 20px }
+.pt-form label { display:grid; grid-template-columns:minmax(0,1fr); align-content:start; gap:5px; font-size:.82rem }
+.pt-form summary { padding:10px 0; font-weight:620; cursor:pointer }
+.pt-form details { border-top:1px solid var(--line) }
+.pt-form .pt-receipt { display:grid; gap:6px; margin:0 }
+.pt-form .pt-quick .pt-chip { background:transparent; color:var(--accent) }
+.pt-form input[type=date] { appearance:none; max-width:100% }
+@media (max-width:365px) {
+  .pt-tools { gap:10px }
+  .pt-chip,.pt-link,.pt-quick select,.pt-player { font-size:.76rem }
+  .pt-mode .pt-chip { padding-inline:9px }
+  .pt-account .pt-hint,.pt-gain { font-size:.74rem }
+  .pt-player .pt-row { gap:4px }
+}
+@media (min-width:1000px) {
+  .pt-desk { display:grid; grid-template-columns:minmax(0,1fr) minmax(310px,31%); gap:36px }
+  .pt-side { border:1px solid var(--line); padding:16px 20px; border-radius:20px; align-self:start; background:var(--surface) }
+  .pt-account { gap:70px; justify-content:start }
+  .pt-market .practice-chart canvas { height:clamp(250px,35vh,420px) }
+  .pt-side h3 { margin-top:24px }
+}
