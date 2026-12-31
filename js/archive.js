@@ -1,6 +1,6 @@
-import {companyIndex,phase} from './events.js';
+import {companyIndex} from './events.js';
 import {citation} from './journal.js';
-import {cleanNews,feedURL,outletOn,outletOf,isPaid} from './news.js';
+import {cleanNews,feedURL,articleFilter,articlePhase} from './news.js';
 import {getJSON} from './providers.js';
 const DAY=86400000;
 
@@ -13,17 +13,15 @@ export function readArchive(input, now=Date.now()) {
   return {made,items,limited:input.limited===true};
 }
 export function searchArchive(archive, state, {query='',kind='',age=180,now=Date.now()}={}) {
-  const terms=query.trim().toLowerCase().split(/\s+/);
+  const include=articleFilter(state.outlets,state.free,query.trim().toLowerCase());
   const watch=kind==='mine' ? companyIndex(state.items) : null;
   return archive.items.filter(n=>{
-    if (n.at<now-age*DAY || !outletOn(state.outlets,outletOf(n.s)) || (state.free && isPaid(n))) return false;
-    if (watch && !watch(n).size) return false;
-    if (kind==='rumor' && phase(n.t)!=='rumor') return false;
-    if (kind==='updates' && ['rumor','news'].includes(phase(n.t))) return false;
-    if (kind==='adverse' && !['denial','ended'].includes(phase(n.t))) return false;
-    if (!query) return true;
-    const text=[n.t,n.s,...n.tags,new Date(n.at).toISOString().slice(0,10)].join(' ').toLowerCase();
-    return terms.every(t=>text.includes(t));
+    if (n.at<now-age*DAY || !include(n)) return false;
+    if (watch) return watch(n).size>0;
+    if (kind==='rumor') return articlePhase(n)==='rumor';
+    if (kind==='updates') return !['rumor','news'].includes(articlePhase(n));
+    if (kind==='adverse') return ['denial','ended'].includes(articlePhase(n));
+    return true;
   });
 }
 

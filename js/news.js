@@ -2,7 +2,7 @@ import {observations} from './journal.js';
 // Headlines. Most news sites do not let another web page read their feeds, so tools/publish_news.mjs gathers them on
 // GitHub every half hour. With a Finnhub key, the phone also asks for news about the stocks on the list. That request goes
 // straight from the phone, so the list itself is never published.
-import {companyIndex, citedPublisher, phase} from './events.js';
+import {companyIndex, citedPublisher, eventKey, phase, WEEK} from './events.js';
 import {getJSON, companyNews} from './providers.js';
 
 export const KINDS = [['all', 'All'], ['rumors', 'Rumors'], ['updates', 'Updates'], ['archive', 'Archive'], ['mine', 'My list'], ['news', 'News'], ['video', 'Video'], ['community', 'Community'], ['official', 'Official'], ['saved', 'Saved']];
@@ -95,11 +95,34 @@ export const OUTLETS = [
 ].map(([id, name, on, test]) => ({id, name, on, test: test ?? new RegExp(`^${name.replace(/[.]/g, '\\.').replace("'", "['\u2019]")}`, 'i')}));
 export const outletOf = source => (OUTLETS.find(o => o.test.test(source)) ?? OUTLETS.at(-1)).id;
 // Only choices that differ from the starting ones are saved, so later improvements to those still arrive.
-export const outletOn = (chosen, id) => chosen?.[id] ?? OUTLETS.find(o => o.id === id).on;
+const defaults = new Map(OUTLETS.map(o=>[o.id,o.on]));
+export const outletOn = (chosen, id) => chosen?.[id] ?? defaults.get(id);
 
 // These usually ask for a subscription. Their videos are mostly free.
 const PAID = new Set(['nikkei','information','bloomberg', 'wsj', 'ft', 'nyt', 'barrons', 'economist']);
-export const isPaid = n => n.k !== 'video' && PAID.has(outletOf(n.s));
+// Cache only derived article fields, never a user's filters, bookmarks
+// or matches. Records become collectible with the feed that owns them.
+const metadata = new WeakMap();
+function info(n) {
+  let data = metadata.get(n);
+  if (!data || data.title !== n.t || data.source !== n.s || data.at !== n.at) {
+    data = {title:n.t, source:n.s, at:n.at, outlet:outletOf(n.s)};
+    metadata.set(n,data);
+  }
+  return data;
+}
+export const isPaid = n => n.k !== 'video' && PAID.has(info(n).outlet);
+export function articlePhase(n) {
+  return info(n).type ??= phase(n.t);
+}
+export function articleFilter(outlets,free,query='') {
+  const terms = query ? query.split(/\s+/) : [];
+  return n => {
+    const data = info(n);
+    if (!outletOn(outlets,data.outlet) || (free && n.k!=='video' && PAID.has(data.outlet))) return false;
+    return !terms.length || searchable(n,terms);
+  };
+}
 
 export function mentions(item) {
   const index = companyIndex([item]);
@@ -107,28 +130,77 @@ export function mentions(item) {
 }
 
 const plain = t => t.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '');
-const searchable = (n, query) => query.split(/\s+/).every(w =>
-  (n.t + ' ' + n.s + ' ' + (n.tags ?? []).join(' ') + ' ' + new Date(n.at).toISOString().slice(0, 10)).toLowerCase().includes(w));
+function searchable(n,terms) {
+  const data=info(n), tags=(n.tags ?? []).join(' ');
+  if (data.tags !== tags) {
+    data.tags=tags;
+    data.text=(n.t + ' ' + n.s + ' ' + tags + ' ' + new Date(n.at).toISOString().slice(0,10)).toLowerCase();
+  }
+  return terms.every(w=>data.text.includes(w));
+}
+
+function feedItems(store,free,query) {
+  const own = [];
+  if (store.state.key && store.news?.own) {
+    const current=new Set(store.state.items.map(i=>i.id));
+    for (const [id,batch] of Object.entries(store.news.own)) {
+      if (current.has(id)) for (const n of batch.items) own.push(n);
+    }
+  }
+  return own.concat(store.news?.items ?? []).filter(articleFilter(store.state.outlets,free,query));
+}
+const normalized = n => info(n).plain ??= plain(n.t);
 export function headlines(store, kind = 'all', only = null, {query = '', free = false, sources = false} = {}) {
-  if (kind === 'saved') return cleanNews(store.state.saved).filter(n => searchable(n, query)).sort((a, b) => b.at - a.at);
-  const own = store.state.key ? Object.entries(store.news?.own ?? {}).filter(([id]) =>
-    store.state.items.some(i => i.id === id)).flatMap(([, o]) => o.items) : [];
-  let list = [...own, ...(store.news?.items ?? [])].filter(n => outletOn(store.state.outlets, outletOf(n.s)));
+  if (kind === 'saved') {
+    const terms=query.split(/\s+/);
+    return cleanNews(store.state.saved).filter(n => !query || searchable(n, terms)).sort((a,b) => b.at-a.at);
+  }
+  let list = feedItems(store,free,query);
   if (only) { const about = mentions(only); list = list.filter(about); }
   else if (kind === 'mine') {
     const index = companyIndex(store.state.items.map(i => ({...i, name: store.nameOf(i)})));
     list = list.filter(n => index(n).size);
   }
-  else if (kind === 'rumors') list = list.filter(n => phase(n.t) === 'rumor');
-  else if (kind === 'updates') list = list.filter(n => !['news', 'rumor'].includes(phase(n.t)));
+  else if (kind === 'rumors') list = list.filter(n => articlePhase(n) === 'rumor');
+  else if (kind === 'updates') list = list.filter(n => !['news', 'rumor'].includes(articlePhase(n)));
   else if (kind !== 'all') list = list.filter(n => n.k === kind);
-  if (free) list = list.filter(n => !isPaid(n));
-  if (query) list = list.filter(n => searchable(n, query));
   const seen = new Set();
   return list.sort((a, b) => b.at - a.at).filter(n => {
-    const k = (sources ? n.s.toLowerCase() + ':' : '') + plain(n.t);
+    const k = (sources ? n.s.toLowerCase() + ':' : '') + normalized(n);
     return !seen.has(k) && seen.add(k);
   });
+}
+
+// Classify the feed once, then check only the requested topics against
+// each saved company. Retain earlier duplicates because per-company title
+// deduplication precedes the named-company and event checks in headlines.
+export function followedUpdates(store,tracked,now=Date.now()) {
+  const active=tracked.filter(n=>n.at>=now-WEEK).map(n=>({original:n, topic:eventKey(n.t)}));
+  if (!active.length) return [];
+  const byTopic=new Map(active.map(a=>[a.topic,[]])), copies=new Map();
+  const updates=new Map(), read=new Set(store.seen);
+  for (const n of feedItems(store,store.state.free).sort((a,b)=>b.at-a.at)) {
+    if (n.at<=now-WEEK) break;
+    const key=normalized(n);
+    if (!copies.has(key)) copies.set(key,[]);
+    const prior=copies.get(key);
+    if (n.at<=now && !read.has(n.u) && articlePhase(n)!=='news') {
+      byTopic.get(eventKey(n.t))?.push({n,prior,count:prior.length});
+    }
+    prior.push(n);
+  }
+  for (const {original,topic} of active) {
+    const list=byTopic.get(topic);
+    if (!list.length) continue;
+    const symbol=original.follow, name=original.followName||store.find('stock:'+symbol)?.name;
+    const named=mentions({symbol,name});
+    for (const {n,prior,count} of list) {
+      if (n.at<=original.at) break;
+      if (n.u===original.u || !named({t:n.t})) continue;
+      if (!count || !prior.slice(0,count).some(named)) updates.set(n.u,n);
+    }
+  }
+  return [...updates.values()].sort((a,b)=>b.at-a.at);
 }
 
 // The same story from several outlets becomes one entry, led by one that is free to read, with the others under "more".
@@ -144,7 +216,7 @@ export function bundle(list) {
       out.push({all:[n]});
       continue;
     }
-    const type = phase(n.t);
+    const type = articlePhase(n);
     if (!byType.has(type)) byType.set(type, new Map());
     const index = byType.get(type);
     // Count shared terms only for plausible matches. Index just the first

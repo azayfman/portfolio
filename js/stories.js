@@ -2,10 +2,10 @@ import {reviewHistory} from './attention.js';
 import {archiveReader,searchArchive} from './archive.js';
 // The News screen.
 import {ICONS, dateName, el, link, app, button, chips, icon, news, online, searchBox, store, toast} from './core.js';
-import {evidenceKey,lateBulletin, KINDS, ago, bundle, headlines, isPaid, officialSource} from './news.js';
+import {evidenceKey,followedUpdates,lateBulletin, KINDS, ago, bundle, headlines, isPaid, officialSource} from './news.js';
 import {openSheet, closeSheet} from './sheet.js';
 import {filingURL} from './daily.js';
-import {companyIndex, checks, validCheck, citedPublisher, eventKey, labels, phase, wording, WEEK} from './events.js';
+import {checks, validCheck, citedPublisher, eventKey, labels, phase, wording} from './events.js';
 import {when} from './math.js';
 import {upcomingEarnings,marketDay} from './market.js';
 
@@ -98,18 +98,7 @@ function reviewSummary() {
 function alerts() {
   const tracked = store.state.saved.filter(n => typeof n.follow === 'string' && typeof n.followName === 'string' && eventKey(n.t));
   if (!tracked.length) return null;
-  const updates = new Map(), now = Date.now();
-  for (const original of tracked) {
-    if (original.at < now - WEEK) continue;
-    const only = {symbol: original.follow, name: original.followName || store.find('stock:' + original.follow)?.name};
-    const named = companyIndex([only]);
-    for (const n of headlines(store, 'all', only, {free: store.state.free})) {
-      if (!named({t:n.t}).has(only.symbol)) continue;
-      if (n.at <= original.at || n.at > now || n.u === original.u || phase(n.t) === 'news' || eventKey(n.t) !== eventKey(original.t)) continue;
-      if (!store.seen.includes(n.u)) updates.set(n.u, n);
-    }
-  }
-  const list = [...updates.values()].sort((a, b) => b.at - a.at);
+  const list = followedUpdates(store,tracked);
   return el('details', {id: 'news-alerts', class: 'card'},
     el('summary', {}, list.length + ' unread possible follow-ups'),
     el('p', {class: 'fine'}, 'Followed for seven days while the app is open. Same ticker and topic can still mean a different event. Saved originals remain bookmarked.'),
@@ -208,7 +197,7 @@ function archived(query) {
 export function newsView() {
   const {newsKind, free} = store.state, query = search.firstChild.value.trim().toLowerCase(), saved = store.news?.items?.length;
   const events = newsKind === 'rumors' || newsKind === 'updates';
-  const articles = headlines(store, newsKind, null, {query, free: free && newsKind !== 'saved'});
+  const articles = newsKind === 'archive' ? [] : headlines(store, newsKind, null, {query, free: free && newsKind !== 'saved'});
   const list = events || newsKind === 'saved' ? articles : grouped(articles), age = Date.now() - (store.news?.made ?? 0);
   const note = saved ? `Gathered ${when(store.news.made)}${age > 4 * 3_600_000 && online() ? ', later than usual. New ones will appear once the source catches up.' : '. Full stories need a connection.'}` : null;
   const none = newsKind === 'saved' ? (query ? 'No saved story matches.' : 'Tap the bookmark next to a story to keep it here.')
