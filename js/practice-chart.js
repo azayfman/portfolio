@@ -1,0 +1,369 @@
+import {el,button} from './dom.js';
+import {combineMinutes} from './practice-replay.js';
+import {trailing} from './practice-engine.js';
+
+const et = new Intl.DateTimeFormat('en-US',{timeZone:'America/New_York',hour:'2-digit',minute:'2-digit',hourCycle:'h23'});
+const compact = new Intl.NumberFormat('en-US',{notation:'compact',maximumFractionDigits:1});
+const clamp = (n,lo,hi) => Math.max(lo,Math.min(hi,n));
+const clock = t => et.format(t);
+const price = n => n >= 1e7 ? compact.format(n) : n > 0 && n < .0001 ? n.toExponential(2) :
+  n.toFixed(n < .01 ? 7 : n < 1 ? 5 : n < 10 ? 3 : 2);
+
+// Both overlays use only the bars supplied to the chart. VWAP uses one-minute
+// typical prices even on the five-minute view, so changing intervals can't
+// change the price-volume estimate for a given instant.
+function indicators(raw,bars,minutes) {
+  let ema,weighted=0,volume=0,i=0;
+  return bars.map(([time,close])=>{
+    ema=ema==null ? close : ema+(close-ema)*.2;
+    while(i<raw.length && raw[i][0]<time+minutes*60000){
+      const [,c,,h,l,,v]=raw[i++];
+      if(v>0){weighted+=(h+l+c)/3*v; volume+=v;}
+    }
+    return [ema,volume ? weighted/volume : null];
+  });
+}
+
+function tradingLevels(position,orders,id) {
+  const result=[];
+  if(position){
+    result.push(['Avg',position.avg,'ink'],['Stop',position.guard?.stop,'down'],
+      ['TP',position.guard?.take,'up'],['Trail',trailing(position),'down']);
+  }
+  for(const o of orders) if(o.id===id) result.push([o.kind,o.target,'wait']);
+  return result.filter(([,value])=>Number.isFinite(value));
+}
+
+function icon(path){
+  const svg=document.createElementNS('http://www.w3.org/2000/svg','svg');
+  svg.setAttribute('viewBox','0 0 24 24');
+  svg.setAttribute('aria-hidden','true');
+  const p=document.createElementNS(svg.namespaceURI,'path');
+  p.setAttribute('d',path);
+  svg.append(p);
+  return svg;
+}
+
+export function practiceChart(){
+  let data={bars:[]},bars=[],minutes=1,mode='candles',windowSize=null,end=null,cursor=null;
+  let nextFrame=0,dead=false,geometry=null,pinch=null;
+  const held=new Map();
+  const flags={volume:true,ema:false,vwap:false,trades:true};
+  const canvas=el('canvas',{role:'slider',tabindex:0,'aria-label':'Practice price chart, Eastern time',
+    'aria-valuemin':1,'aria-valuemax':1,'aria-valuenow':1,'aria-valuetext':'Waiting for prices'});
+  const ctx=canvas.getContext('2d');
+  const stamp=el('strong'),volume=el('span'),study=el('span');
+  const fields=['O','H','L','C'].map(label=>el('span',{},label,el('b')));
+  const details=el('div',{class:'pc-details'},stamp,volume,study);
+  const candle=el('div',{class:'pc-candle'},fields);
+  const pan=el('input',{type:'range',step:1,min:0,'aria-label':'Pan practice chart'});
+  const control=(text,label,fn)=>button(text,fn,'pc-control',{'aria-label':label,title:label});
+  const latest=control('Latest','Follow latest price',()=>{end=cursor=null;schedule();});
+  const scroll=el('div',{class:'pc-pan',hidden:true},pan,latest);
+  const toggle=(text,label,flag)=>control(text,label,()=>{flags[flag]=!flags[flag];schedule();});
+  const studies=[
+    toggle('Volume','Show volume bars','volume'),
+    toggle('EMA 9','EMA 9, nine-bar exponential moving average','ema'),
+    toggle('VWAP','VWAP, volume-weighted typical price over loaded minutes','vwap'),
+    toggle('Trades','Trades, show fills and practice order levels','trades')
+  ];
+  const intervals=[1,5].map(n=>control(n+'m',n===1?'One-minute bars':'Five-minute bars',()=>setMinutes(n)));
+  const types=[control(icon('M7 3v4m0 8v6M4 7h6v8H4zM17 3v7m0 8v3m-3-11h6v8h-6z'),'Candles',()=>{mode='candles';schedule();}),
+    control(icon('M2 18l6-8 5 4 9-10'),'Line chart',()=>{mode='line';schedule();})];
+  const out=control('−','Zoom out',()=>zoom(1.55));
+  const into=control('+','Zoom in',()=>zoom(1/1.55));
+  const fit=control('Fit','Fit all visible history',()=>{windowSize=Infinity;end=cursor=null;schedule();});
+  const group=(label,...controls)=>el('div',{class:'pc-group',role:'group','aria-label':label},controls);
+  const toolbar=el('div',{class:'pc-tools'},group('Chart interval',intervals),group('Chart style',types),group('Chart zoom',out,fit,into));
+  const node=el('section',{class:'practice-chart','aria-label':'Practice chart'},toolbar,details,candle,canvas,
+    scroll,group('Indicators',studies));
+  const pressed=(b,on)=>b.setAttribute('aria-pressed',String(on));
+
+  function setMinutes(n){
+    if(minutes===n) return;
+    minutes=n; windowSize=end=cursor=null;
+    schedule();
+  }
+  function schedule(){
+    if(!nextFrame && !dead) nextFrame=requestAnimationFrame(render);
+  }
+  function zoom(factor,anchor=1,base=geometry){
+    if(!base || !bars.length) return;
+    const size=clamp(Math.round(base.count*factor),Math.min(5,bars.length),bars.length);
+    const right=clamp(Math.round(base.start+base.count*anchor+size*(1-anchor)),size,bars.length);
+    windowSize=size===bars.length?Infinity:size;
+    end=right===bars.length?null:bars[right-1][0];
+    cursor=null;
+    schedule();
+  }
+  function paintReadout(index,lines){
+    const row=bars[index];
+    if(!row){
+      stamp.textContent='Waiting for prices';
+      volume.textContent=study.textContent='';
+      for(const field of fields) field.lastChild.textContent='—';
+      canvas.setAttribute('aria-valuetext','Waiting for prices');
+      return;
+    }
+    const [t,c,o,h,l,,v]=row;
+    const values=[o,h,l,c].map(price);
+    stamp.textContent=clock(t)+' ET';
+    volume.textContent=v>0?'Vol '+compact.format(v):'';
+    study.textContent=[flags.ema?'EMA '+price(lines[index][0]):'',
+      flags.vwap?'VWAP '+(lines[index][1]==null?'—':price(lines[index][1])):''].filter(Boolean).join('  ·  ');
+    fields.forEach((field,j)=>{field.lastChild.textContent=values[j];});
+    fields[3].lastChild.className=c>=o?'up':'down';
+    canvas.setAttribute('aria-valuetext',stamp.textContent+', open '+values[0]+', high '+values[1]+', low '+values[2]+
+      ', close '+values[3]+', '+volume.textContent+' '+study.textContent);
+  }
+  function render(){
+    nextFrame=0;
+    if(dead || !node.isConnected) return;
+    const w=canvas.clientWidth,h=canvas.clientHeight,ratio=Math.min(devicePixelRatio||1,3);
+    if(!w || !h) return;
+    if(canvas.width!==Math.round(w*ratio) || canvas.height!==Math.round(h*ratio)){
+      canvas.width=Math.round(w*ratio); canvas.height=Math.round(h*ratio);
+    }
+    ctx.setTransform(ratio,0,0,ratio,0,0);
+    ctx.clearRect(0,0,w,h);
+    const style=getComputedStyle(node);
+    const color=name=>style.getPropertyValue('--'+name).trim();
+    const raw=data.bars??[];
+    bars=combineMinutes(raw,minutes);
+    const total=bars.length;
+    const count=Math.min(total,windowSize??Math.max(30,Math.floor(w/7)));
+    const right=end===null?total:Math.max(count,bars.findLastIndex(b=>b[0]<=end)+1);
+    const start=right-count;
+    const selected=cursor===null?right-1:clamp(bars.findLastIndex(b=>b[0]<=cursor),start,right-1);
+    const lines=indicators(raw,bars,minutes);
+    paintReadout(selected,lines);
+    intervals.forEach((b,i)=>pressed(b,minutes===[1,5][i]));
+    types.forEach((b,i)=>pressed(b,mode===['candles','line'][i]));
+    studies.forEach((b,i)=>pressed(b,flags[['volume','ema','vwap','trades'][i]]));
+    into.disabled=count<=5;
+    out.disabled=fit.disabled=count===total;
+    canvas.setAttribute('aria-valuemax',Math.max(total,1));
+    canvas.setAttribute('aria-valuenow',Math.max(1,selected+1));
+    scroll.hidden=count===total;
+    if(!scroll.hidden){
+      pan.max=total-count;pan.value=start;
+      pan.setAttribute('aria-valuetext',clock(bars[start][0])+' to '+clock(bars[right-1][0])+' ET');
+      latest.disabled=end===null;
+    }
+    if(!count){
+      geometry=null;
+      ctx.textAlign='center';ctx.fillStyle=color('soft');ctx.font='500 13px "DM Sans", system-ui';
+      ctx.fillText('No bars yet',w/2,h/2);
+      return;
+    }
+    const shown=bars.slice(start,right);
+    let high=-Infinity,low=Infinity,maxVol=0;
+    for(let j=0;j<count;j++){
+      const [,c,,hi,lo,,v]=shown[j];
+      high=Math.max(high,mode==='line'?c:hi);
+      low=Math.min(low,mode==='line'?c:lo);
+      if(v>maxVol) maxVol=v;
+      for(const estimate of [flags.ema?lines[j+start][0]:null,flags.vwap?lines[j+start][1]:null]){
+        if(estimate!=null){ high=Math.max(high,estimate); low=Math.min(low,estimate); }
+      }
+    }
+    const pad=Math.max((high-low)*.10,high*.00008);
+    high+=pad; low=Math.max(0,low-pad);
+    const volHeight=flags.volume&&maxVol>0 ? Math.floor(h*.15):0;
+    const top=10,bottom=h-28-volHeight;
+    ctx.font='500 11px "DM Sans", system-ui';
+    const width=Math.max(5,w-12-Math.ceil(Math.max(ctx.measureText(price(high)).width,ctx.measureText(price(low)).width)));
+    const step=width/Math.max(count,5);
+    const x=j=>(j+.5)*step;
+    const y=p=>top+(high-p)/(high-low)*(bottom-top);
+    geometry={start,count,selected,width,step};
+    const line=(x1,y1,x2,y2,ink,size=1)=>{
+      ctx.strokeStyle=ink;ctx.lineWidth=size;ctx.beginPath();ctx.moveTo(x1,y1);
+      ctx.lineTo(x2,y2);ctx.stroke();
+    };
+    const text=(label,x,y,ink,align='right')=>{
+      ctx.fillStyle=ink;ctx.textAlign=align;ctx.textBaseline='middle';ctx.fillText(label,x,y);
+    };
+    const pill=(label,px,py,bg,fg)=>{
+      const l=ctx.measureText(label).width+8;
+      ctx.fillStyle=bg;ctx.beginPath();
+      if(ctx.roundRect) ctx.roundRect(px-l,py-9,l,18,4);
+      else ctx.rect(px-l,py-9,l,18);
+      ctx.fill();
+      text(label,px-4,py,fg);
+    };
+    const last=shown.at(-1)[1], positive=color('positive'), negative=color('negative');
+    const slope=last>=shown[0][2], ink=slope?color('up'):color('down');
+    const guide=shown[selected-start][1];
+    for(let j=0;j<=4;j++){
+      const p=low+(high-low)*j/4;
+      line(0,y(p),width,y(p),color('line'));
+      if(Math.abs(y(p)-y(guide))>16) text(price(p),w-3,y(p),color('soft'));
+    }
+    const ticks=Math.max(1,Math.floor(width/72));
+    let previous=-Infinity;
+    for(let k=0;k<=ticks;k++){
+      const j=Math.round((count-1)*k/ticks);
+      const px=clamp(x(j),16,width-16);
+      if(px-previous<40) continue;
+      text(clock(shown[j][0]),px,h-10,color('soft'),'center');
+      previous=px;
+    }
+    const path=(get,ink,size,gradient=false)=>{
+      ctx.beginPath();
+      let first=-1;
+      for(let j=0;j<count;j++){
+        const v=get(j);
+        if(v==null) continue;
+        if(first<0){ctx.moveTo(x(j),y(v));first=j;}
+        else ctx.lineTo(x(j),y(v));
+      }
+      if(first<0) return;
+      ctx.lineWidth=size;ctx.strokeStyle=ink;ctx.lineJoin='round';ctx.stroke();
+      if(gradient){
+        ctx.lineTo(x(count-1),bottom);ctx.lineTo(x(first),bottom);ctx.closePath();
+        const g=ctx.createLinearGradient(0,top,0,bottom);g.addColorStop(0,ink);g.addColorStop(1,'transparent');
+        ctx.globalAlpha=.18;ctx.fillStyle=g;ctx.fill();ctx.globalAlpha=1;
+      }
+    };
+    const body=Math.max(1/ratio,step*.68);
+    for(let j=0;j<count;j++){
+      const [,c,o,hi,lo,,v]=shown[j];
+      const tint=c>=o?positive:negative;
+      if(mode==='candles'){
+        line(x(j),y(hi),x(j),y(lo),tint,Math.min(1.2,body));
+        ctx.fillStyle=tint;
+        ctx.fillRect(x(j)-body/2,Math.min(y(c),y(o)),body,Math.max(1,Math.abs(y(c)-y(o))));
+      }
+      if(volHeight && v>0){
+        const height=Math.max(1,volHeight*v/maxVol);
+        ctx.globalAlpha=.53;ctx.fillStyle=tint;
+        ctx.fillRect(x(j)-body/2,h-23-height,body,height);ctx.globalAlpha=1;
+      }
+    }
+    if(mode==='line') path(j=>shown[j][1],slope?color('graph'):negative,2,true);
+    if(flags.ema) path(j=>lines[j+start][0],color('pc-ema'),1.6);
+    if(flags.vwap) path(j=>lines[j+start][1],color('pc-vwap'),1.6);
+    if(flags.trades && right===total){
+      const occupied=[];
+      const levels=tradingLevels(data.position,data.orders??[],data.id);
+      for(const [label,value,tone] of levels){
+        if(value<low || value>high) continue;
+        const py=y(value);
+        ctx.setLineDash([4,4]);line(0,py,width,py,color(tone));ctx.setLineDash([]);
+        if(occupied.some(n=>Math.abs(n-py)<19)) continue;
+        occupied.push(py);
+        pill(label+' '+price(value),Math.min(width,ctx.measureText(label+' '+price(value)).width+8),
+          py,color('sunk'),color(tone));
+      }
+    }
+    if(flags.trades && data.fills?.length){
+      const index=new Map(shown.map((b,j)=>[b[0],j])),drawn=new Set();
+      for(const f of data.fills){
+        if(f.id!==data.id) continue;
+        const bucket=minutes*60000,j=index.get(Math.floor(f.at/bucket)*bucket);
+        const buy=f.side==='buy'||f.side==='cover';
+        if(j==null || drawn.has(j+':'+buy)) continue;
+        drawn.add(j+':'+buy);
+        const direction=buy?1:-1,px=x(j),py=y(shown[j][mode==='line'?1:buy?4:3])+direction*3;
+        ctx.beginPath();ctx.moveTo(px,py);ctx.lineTo(px-4,py+direction*7);ctx.lineTo(px+4,py+direction*7);ctx.closePath();
+        ctx.fillStyle=color(buy?'up':'down');ctx.fill();ctx.strokeStyle=color('ground');ctx.lineWidth=1;ctx.stroke();
+      }
+    }
+    const scrub=cursor!=null,px=x(selected-start),py=y(guide);
+    const highlight=scrub?color('ink'):ink;
+    ctx.setLineDash([3,4]);line(0,py,width,py,highlight);
+    if(scrub) line(px,top,px,h-22,color('soft'));
+    ctx.setLineDash([]);
+    if(scrub||mode==='line'){
+      ctx.beginPath();ctx.arc(px,py,4,0,2*Math.PI);ctx.fillStyle=highlight;ctx.fill();
+      ctx.lineWidth=1.5;ctx.strokeStyle=color('ground');ctx.stroke();
+    }
+    pill(price(guide),w,py,highlight,color('ground'));
+  }
+
+  function inspect(px){
+    if(!geometry) return;
+    const {step,start,count}=geometry;
+    cursor=bars[start+clamp(Math.floor(px/step),0,count-1)][0];
+    schedule();
+  }
+  function distance(){
+    const [a,b]=[...held.values()];
+    return Math.max(1,Math.hypot(a.x-b.x,a.y-b.y));
+  }
+  // Prevent the app's global pull-to-refresh from starting on the plot.
+  canvas.addEventListener('touchstart',e=>e.stopPropagation(),{passive:true});
+  canvas.addEventListener('pointerdown',e=>{
+    if(!geometry || held.size>=2 || e.button!==0) return;
+    const x=e.clientX-canvas.getBoundingClientRect().left;
+    canvas.setPointerCapture(e.pointerId);
+    held.set(e.pointerId,{x,y:e.clientY});
+    if(held.size===2){
+      const [a,b]=[...held.values()];
+      pinch={base:geometry,distance:distance(),anchor:clamp((a.x+b.x)/2/geometry.width,0,1)};
+    }else inspect(x);
+  });
+  canvas.addEventListener('pointermove',e=>{
+    if(!geometry) return;
+    const x=e.clientX-canvas.getBoundingClientRect().left;
+    if(held.has(e.pointerId)) held.set(e.pointerId,{x,y:e.clientY});
+    if(pinch && held.size===2) zoom(pinch.distance/distance(),pinch.anchor,pinch.base);
+    else if(held.size || e.pointerType==='mouse') inspect(x);
+  });
+  function release(e){
+    held.delete(e.pointerId);
+    pinch=null;
+    if(!held.size){cursor=null;schedule();}
+  }
+  for(const type of ['pointerup','pointercancel','lostpointercapture']) canvas.addEventListener(type,release);
+  canvas.addEventListener('pointerleave',e=>{if(!held.size) release(e);});
+  canvas.addEventListener('keydown',e=>{
+    if(!geometry) return;
+    const current=geometry.selected;
+    const key=e.key;
+    if(['ArrowLeft','ArrowDown','ArrowRight','ArrowUp','Home','End'].includes(key)){
+      const i=key==='Home'?0:key==='End'?bars.length-1:clamp(current+(['ArrowLeft','ArrowDown'].includes(key)?-1:1),0,bars.length-1);
+      if(i<geometry.start) end=bars[i+geometry.count-1][0];
+      if(i>=geometry.start+geometry.count) end=bars[i][0];
+      cursor=bars[i][0];
+      if(i===bars.length-1) end=null;
+      schedule();
+    }else if(key==='Escape'){cursor=end=null;schedule();}
+    else if(['+','=','-'].includes(key)) zoom(key==='-'?1.55:1/1.55);
+    else return;
+    e.preventDefault();
+  });
+  canvas.addEventListener('blur',()=>{if(!held.size){cursor=null;schedule();}});
+  pan.oninput=()=>{
+    if(!geometry) return;
+    const right=Math.min(bars.length,Number(pan.value)+geometry.count);
+    end=right===bars.length?null:bars[right-1][0];
+    cursor=null;schedule();
+  };
+  const resize=new ResizeObserver(schedule);
+  resize.observe(canvas);
+  const theme=new MutationObserver(schedule);
+  theme.observe(document.documentElement,{attributes:true,attributeFilter:['data-theme']});
+  const scheme=matchMedia('(prefers-color-scheme: dark)');
+  scheme.addEventListener('change',schedule);
+  document.fonts.ready.then(schedule);
+  return {
+    node,
+    update(next){
+      if(dead) return;
+      if(next.id!==data.id || !next.bars?.length || next.bars.at(-1)[0]<(data.bars?.at(-1)?.[0]??0)){
+        cursor=end=windowSize=pinch=null;
+        held.clear();
+      }
+      if((next.interval===1||next.interval===5) && next.interval!==data.interval) setMinutes(next.interval);
+      data=next;
+      schedule();
+    },
+    destroy(){
+      dead=true;
+      cancelAnimationFrame(nextFrame);
+      resize.disconnect();theme.disconnect();scheme.removeEventListener('change',schedule);
+    }
+  };
+}
