@@ -48,3 +48,13 @@ test('partial sales keep equal-cost lots in order and new buys update highest ba
   const sale = {...sell(2),lots:[{id:'a',n:1}]};
   assert.equal(compareLots([buy(1,90,'a'),buy(1,80,'b'),sale,{...sale,d:day(3)}],[],'recorded'),null);
 });
+
+test('selling specific lots leaves FIFO and prior replacement checks on open lots only', () => {
+  const trades = [buy(1,220,'a'),buy(2,220,'b'),buy(41,220,'c'),buy(42,220,'d'),
+    {...sell(43),lots:[{id:'c',n:1}]}, {...sell(44),lots:[{id:'d',n:1}]},
+    sell(45,2),buy(46,220,'e'),sell(47)];
+  const {lots,sales} = compareLots(trades,[],'recorded');
+  assert.deepEqual(sales.map(s=>s.lotId),['c','d','a','b','e']);
+  assert.deepEqual(sales.map(s=>s.recentHolding),[true,false,false,false,false]);
+  assert.deepEqual(lots,[]);
+});

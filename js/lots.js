@@ -66,7 +66,7 @@ export function compareLots(trades, splits = [], method = false) {
   if (method === 'recorded' && !validLotReferences(trades)) return null;
   const lots = [], sales = [], bySale = new Map();
   const byId = method==='recorded' ? new Map() : null;
-  let realized = 0, newest = -Infinity, needsSort = false;
+  let realized = 0, first = 0, needsSort = false;
   for (const trade of trades) {
     if (trade.k === 'dividend') continue;
     if (trade.p == null || trade.open) return null;
@@ -76,9 +76,8 @@ export function compareLots(trades, splits = [], method = false) {
     if (trade.k === 'buy') {
       const lot = {trade,date:trade.d,quantity,price:net/quantity};
       lots.push(lot);
-      if (trade.lotId) byId?.set(trade.lotId,lot);
-      newest = Math.max(newest,trade.d);
-      needsSort = true;
+      if (byId && trade.lotId) byId.set(trade.lotId,lot);
+      if (method==='highest') needsSort = true;
       continue;
     }
     const firstSale=sales.length;
@@ -92,10 +91,13 @@ export function compareLots(trades, splits = [], method = false) {
       remaining -= sold;
       lot.quantity -= sold;
       if (lot.quantity <= sold * Number.EPSILON * 8) {
-        if (lot.trade.lotId) byId?.delete(lot.trade.lotId);
-        if (lots.at(-1)===lot) lots.pop();
-        else if (lots[0]===lot) lots.shift();
-        else lots.splice(lots.indexOf(lot),1);
+        if (byId && lot.trade.lotId) byId.delete(lot.trade.lotId);
+        // A sale can exhaust many lots. Skip depleted entries at either
+        // edge and compact the list only when needed for display or sorting.
+        lot.quantity = 0;
+        while (lots.length && !lots.at(-1).quantity) lots.pop();
+        while (first<lots.length && !lots[first].quantity) first++;
+        if (!lots.length) first = 0;
       }
     }
     if (method === 'recorded' && trade.lots) {
@@ -107,20 +109,20 @@ export function compareLots(trades, splits = [], method = false) {
     } else {
       // Partial sales do not change prices or the ordering of equal-cost lots.
       if (method === 'highest' && needsSort) {
+        if (first) { lots.splice(0,first); first = 0; }
         lots.sort((a,b)=>b.price-a.price);
         needsSort = false;
       }
       while (remaining > quantity*1e-10 && lots.length) {
-        consume(method === true ? lots.at(-1) : lots[0],remaining);
+        consume(method === true ? lots.at(-1) : lots[first],remaining);
       }
     }
     if (Math.abs(remaining) > quantity*1e-10) return null;
     if (method==='recorded') {
       // Only lots remaining after this fill can be earlier replacements.
-      const cutoff=trade.d-30*86400000;
-      let recent;
+      // Recorded lots remain chronological and the tail is always open.
+      const recent=lots.at(-1)?.date >= trade.d-30*86400000;
       for (let i=firstSale;i<sales.length;i++) if (sales[i].profit<0) {
-        recent ??= newest>=cutoff && lots.findLastIndex(l=>l.date>=cutoff)!==-1;
         sales[i].recentHolding=recent;
         sales[i].saleTrade=trade;
       }
@@ -128,7 +130,8 @@ export function compareLots(trades, splits = [], method = false) {
     realized += gain;
     bySale.set(trade,gain);
   }
-  return {realized,lots,sales,bySale,basis:lots.reduce((v,l)=>v+l.quantity*l.price,0)};
+  const open = byId ? lots.filter(l=>l.quantity>0) : first ? lots.slice(first) : lots;
+  return {realized,lots:open,sales,bySale,basis:open.reduce((v,l)=>v+l.quantity*l.price,0)};
 }
 
 // Assign stable purchase IDs only when the owner selects specific lots.
