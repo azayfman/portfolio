@@ -71,7 +71,7 @@ try{
     await fits(root);
     await page.evaluate(()=>{window.session.replay=true;window.tools.update();});
     assert.equal(await root.isVisible(),false);
-    assert.doesNotMatch(await root.textContent(),/rumored buyout|70,001/);
+    assert.doesNotMatch(await root.textContent(),/rumored buyout|70,001|BTC|AAPL/);
     await page.evaluate(()=>window.tools.destroy());
     assert.deepEqual(errors,[]);
     await page.close();

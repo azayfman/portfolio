@@ -24,7 +24,7 @@ function bulletin(ctx){
   function update(now){
     const active=ctx.run().id;
     if(id!==active){reset();id=active;}
-    if(!store.news) return;
+    if(!store.news){if(source) reset();return;}
     if(source!==store.news){
       const [type,code]=id.split(':'),item=store.state.items.find(i=>i.id===id);
       stories=headlines(store,'all',{type,symbol:code,name:item?store.nameOf(item):code},{free:store.state.free});
@@ -54,7 +54,7 @@ function bulletin(ctx){
 // Use the opening price of the oldest observed minute in the current
 // five-minute window. Never backfill missing or stale volume with a guess.
 function observation(ctx,id,now){
-  const q=ctx.quote(id),block=ctx.block(id);
+  const q=ctx.quote(id),block=ctx.block(id)||(!q&&(ctx.status(id)||'Waiting for a price'));
   const row={id,last:q?.price,stale:!!block,status:block||ctx.status(id)};
   if(block||!q) return row;
   const bars=ctx.series(id),start=(Math.floor(now/60000)-4)*60000;
@@ -107,17 +107,33 @@ function scanner(ctx,focus){
     const rank=r=>Number.isFinite(value(r))?value(r):-Infinity;
     rows.sort((a,b)=>rank(b)-rank(a));
     // Keep a symbol in place while a finger or keyboard is selecting it.
-    if(list.matches(':active')||list.contains(document.activeElement)) return;
+    if(list.matches(':active')) return;
+    if(list.contains(document.activeElement)){
+      const byID=new Map(rows.map(r=>[r.id,r]));
+      for(const b of list.children){
+        const row=byID.get(b.dataset.id);
+        if(row) paint(b,row);
+      }
+      delete list.dataset.rows;
+      return;
+    }
     const key=rows.map(r=>[r.id,r.last,r.move,r.volume,r.stale&&r.status].join('|')).join('/');
     if(list.dataset.rows===key&&list.children.length===rows.length) return;
     list.dataset.rows=key;
-    list.replaceChildren(...rows.map(r=>button([
+    list.replaceChildren(...rows.map(r=>{
+      const b=button([],()=>focus(r.id),'pm-columns',{'data-id':r.id});
+      paint(b,r);
+      return b;
+    }));
+  }
+  function paint(b,r){
+    b.classList.toggle('pm-muted',r.stale);
+    b.replaceChildren(
       el('strong',{},symbol(r.id),el('small',{},r.id.startsWith('stock:')?'Stock / ETF':'Crypto')),
       el('span',{},r.last?price(r.last):'—'),
       el('span',{class:r.move==null?'':tone(r.move)},r.move==null?'—':percent(r.move,1)),
-      el('span',{},r.volume?size(r.volume):'—'),
-      r.stale?el('small',{class:'pm-state'},r.status):null
-    ],()=>focus(r.id),'pm-columns'+(r.stale?' pm-muted':''))));
+      el('span',{},r.volume?size(r.volume):'—'));
+    if(r.stale) b.append(el('small',{class:'pm-state'},r.status));
   }
   node.ontoggle=universe.onchange=sort.onchange=()=>{last=0;update(Date.now());};
   return {node,update,reset};
@@ -164,7 +180,7 @@ function depth(ctx){
     auto.setAttribute('aria-pressed','false');table.replaceChildren();
     status.textContent='';refresh.disabled=false;
   }
-  function reset(){id=null;node.open=false;clear();}
+  function reset(){id=null;node.open=false;clear();title.textContent=notes.textContent='';}
   function render(now){
     const age=mark?Math.max(0,Math.floor((now-mark.at)/1000)):0;
     const stale=!!mark&&(age>=20||!!error);
@@ -208,7 +224,7 @@ function depth(ctx){
     if(!node.open) return;
     if(stock){
       const q=ctx.quote(id),blocked=ctx.block(id);
-      if(blocked||!q?.bid||!q.ask||q.ask<q.bid){
+      if(blocked||!Number.isFinite(q?.bid)||q.bid<=0||!Number.isFinite(q.ask)||q.ask<q.bid){
         set(status,blocked||'No bid or ask in this feed.');
         if(lastQuote){table.replaceChildren();lastQuote=null;}
       }else if(q!==lastQuote){
