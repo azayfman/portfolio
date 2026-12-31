@@ -5,7 +5,7 @@ on:
   workflow_dispatch:
   push:
     branches: [main]
-    paths: [.github/workflows/market.yml, tools/publish_market.py]
+    paths: [.github/workflows/market.yml, tools/publish_market.py, tools/publish_strategies.mjs, js/strategies.js]
 permissions:
   contents: write
 concurrency:
@@ -36,6 +36,7 @@ jobs:
             curl -fsSL --retry 3 -o "$f" "https://huggingface.co/datasets/defeatbeta/yahoo-finance-data/resolve/${{ steps.check.outputs.revision }}/data/US/$f"
           done
           python3 "$GITHUB_WORKSPACE/tools/publish_market.py" . "$RUNNER_TEMP/out" ${{ steps.check.outputs.revision }}
+          node "$GITHUB_WORKSPACE/tools/publish_strategies.mjs" "$RUNNER_TEMP/out"
           if git -C "$GITHUB_WORKSPACE" cat-file -e FETCH_HEAD:index.json 2>/dev/null; then
             git -C "$GITHUB_WORKSPACE" show FETCH_HEAD:index.json > previous.json
             python3 - "$RUNNER_TEMP/out/index.json" <<'PY'
