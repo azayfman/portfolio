@@ -95,3 +95,11 @@
 .ps-history { display: block; width: 100%; margin: 16px 0 8px; stroke-width: 2; }
 .ps-history line { stroke: var(--soft); stroke-width: 1; stroke-dasharray: 2 4; }
 .ps-hero figcaption { font-size: .78rem; }
+.ps-equity-widget { min-width:0; text-align:left; font-variant-numeric:tabular-nums }
+.ps-equity-widget .ps-history { margin:0; height:64px }
+.ps-equity-widget figcaption { font-size:.75rem; color:var(--soft); overflow-wrap:anywhere }
+.ps-equity-curve { border-top:1px solid var(--line); margin-top:16px; padding-top:14px }
+.ps-equity-curve h3 { font-size:1rem }
+.ps-equity-curve .ps-row { font-size:.84rem; padding:6px 0 }
+.ps-equity-curve .ps-history { margin:5px 0; overflow:visible }
+.ps-equity-curve input[type=range] { accent-color:var(--accent); padding:0; box-shadow:none; border:0; min-height:36px; background:transparent; margin:0 auto 6px }

@@ -69,30 +69,75 @@ function outcomes(wins,losses,flat){
   return [fine(counts.map((n,i)=>n+' '+words[i]).join(' · ')),el('div',{class:'ps-bar','aria-hidden':'true'},parts)];
 }
 
-// Every exit has equal spacing. Including the initial zero keeps the baseline
-// meaningful even if all the realized outcomes have the same sign.
+function svg(name,attrs){
+  const node=document.createElementNS('http://www.w3.org/2000/svg',name);
+  for(const [key,value] of Object.entries(attrs)) node.setAttribute(key,value);
+  return node;
+}
+
+function spark(values,reference){
+  const high=Math.max(...values),low=Math.min(...values);
+  const y=n=>high===low?38:5+66*(high-n)/(high-low);
+  const x=i=>300*i/Math.max(1,values.length-1);
+  const line=values.map((n,i)=>x(i).toFixed(2)+','+y(n).toFixed(2)).join(' ');
+  const plot=svg('svg',{viewBox:'0 0 300 76','aria-hidden':'true',class:'ps-history '+tone(values.at(-1)-reference)});
+  if(reference>=low&&reference<=high) plot.append(svg('line',{x1:0,x2:300,y1:y(reference),y2:y(reference)}));
+  if(high===low) plot.append(svg('polyline',{points:'0,38 300,38'}));
+  else plot.append(svg('polyline',{points:line}));
+  return {plot,low,high,x,y};
+}
+
+// Keep updates small on the main screen. The report has the full stored window.
+export function equityWidget(){
+  const node=el('figure',{class:'ps-equity-widget'});
+  let last='',dead=false;
+  function update(book){
+    if(dead) return;
+    const marks=book.curve??[];
+    const equity=totals(book).value;
+    // A session can switch to a different account on the same minute.
+    const tail=marks.slice(-120).map(p=>p[1]);
+    if(tail.length) tail[tail.length-1]=equity;
+    else tail.push(equity);
+    if(tail.length===1) tail.unshift(book.initial);
+    const key=book.initial+' '+tail.join();
+    if(key===last) return;
+    last=key;
+    const {plot,low,high}=spark(tail,book.initial);
+    node.replaceChildren(plot,el('figcaption',{},'Equity · '+(marks.length>1?'Last '+Math.min(marks.length,120)+' marks':'Since open')+' · '+money(low)+' – '+money(high)));
+  }
+  return {node,update,destroy:()=>{dead=true;node.replaceChildren();}};
+}
+
+function equityHistory(book,blind){
+  const marks=book.curve;
+  if(!marks?.length) return null;
+  const values=marks.map(m=>m[1]),{plot,low,high,x,y}=spark(values,book.initial);
+  const dot=svg('circle',{r:3,fill:'currentColor'});
+  plot.append(dot);
+  const at=el('span'),value=el('b');
+  const range=el('input',{type:'range',min:0,max:marks.length-1,step:1,value:marks.length-1,'aria-label':'Inspect equity',hidden:marks.length===1});
+  function show(){
+    const i=+range.value;
+    at.textContent=time(marks[i][0],blind);value.textContent=money(values[i]);
+    range.setAttribute('aria-valuetext',at.textContent+', '+value.textContent);
+    dot.setAttribute('cx',x(i));dot.setAttribute('cy',y(values[i]));
+  }
+  range.oninput=show;show();
+  return el('figure',{class:'ps-equity-curve'},el('h3',{},'Equity history'),
+    el('div',{class:'ps-row'},at,value),plot,range,el('figcaption',{class:'fine'},
+    'Low '+money(low)+' · High '+money(high)+'. One mark per observed minute. Gaps connect consecutive marks. Up to 2,000 marks.'));
+}
+
 function realizedHistory(exits){
   if(exits.length<2) return null;
   const values=[0];
-  let peak=0,low=0;
-  for(const f of exits){
-    const total=values.at(-1)+f.profit;
-    peak=Math.max(peak,total);low=Math.min(low,total);
-    values.push(total);
-  }
-  const y=n=>peak===low?38:5+66*(peak-n)/(peak-low);
-  const line=values.map((n,i)=>(300*i/exits.length).toFixed(2)+','+y(n).toFixed(2)).join(' ');
-  const svg=(name,attrs)=>{
-    const node=document.createElementNS('http://www.w3.org/2000/svg',name);
-    for(const [key,value] of Object.entries(attrs)) node.setAttribute(key,value);
-    return node;
-  };
-  const plot=svg('svg',{viewBox:'0 0 300 76','aria-hidden':'true',class:'ps-history '+tone(values.at(-1))});
-  plot.append(svg('line',{x1:0,x2:300,y1:y(0),y2:y(0)}),svg('polyline',{points:line}));
-  return el('figure',{},plot,el('figcaption',{class:'fine'},'Realized P&L by exit · Low '+change(low)+' · High '+change(peak)));
+  for(const f of exits) values.push(values.at(-1)+f.profit);
+  const {plot,low,high}=spark(values,0);
+  return el('figure',{},plot,el('figcaption',{class:'fine'},'Realized P&L by exit · Low '+change(low)+' · High '+change(high)));
 }
 
-function results({book,benchmark}){
+function results({book,benchmark,blind}){
   const {value,open}=totals(book),net=value-book.initial, s=summary(book.fills);
   const exits=book.fills.filter(f=>f.profit!=null);
   const losses=exits.filter(f=>f.profit<0).length;
@@ -102,8 +147,8 @@ function results({book,benchmark}){
     grid(metric('Equity',money(value)),metric('Starting cash',money(book.initial)),
       metric('Realized',pnl(book.realized)),metric('Open P&L',pnl(open)),
       Number.isFinite(benchmark)?[metric('SPY return',percent(benchmark,1)),
-        metric('Gap vs SPY',((net/book.initial-benchmark)*100).toFixed(2)+' pp')]:null),realizedHistory(exits));
-  const costs=el('details',{},el('summary',{},'Trading costs'),grid(
+        metric('Gap vs SPY',((net/book.initial-benchmark)*100).toFixed(2)+' pp')]:null),equityHistory(book,blind));
+  const costs=el('details',{},el('summary',{},'Trading costs'),realizedHistory(exits),grid(
     metric('Fill difference',money(s.cost-fee)),metric('Fees',money(fee)),metric('Financing',money(book.financing??0))),
     fine('Fill difference is the absolute gap between the fill and reference prices times quantity. Realized and open P&L include fees. Total P&L also deducts financing.'));
   if(!s.count) return [hero,fine('Close a position to see win rate, payoff ratio and performance by strategy and entry hour.'),costs];
