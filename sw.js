@@ -1,7 +1,7 @@
 // Keeps the app itself on the device so it opens with no connection. Prices are not handled here: see js/store.js.
 // VERSION is a fingerprint of the files below. Run "node tools/stamp.mjs" after changing any of them,
 // or installed copies will stay on the old version.
-const VERSION = '7f1d913088ac';
+const VERSION = 'a8e17c345433';
 const FILES = [
   'index.html', 'manifest.webmanifest', 'css/app.css', 'fonts/dm-sans.woff2', 'fonts/manrope.woff2', 'js/pulse.js',
   'js/import.js', 'js/statement.js', 'js/accounts.js', 'js/reports.js', 'js/cash.js', 'js/insights.js', 'js/vault.js', 'js/snapshots.js', 'js/encrypted.js', 'js/lock.js', 'js/background.js', 'js/logos.js', 'js/app.js', 'js/theme.js', 'js/store.js', 'js/providers.js', 'js/sync.js', 'js/math.js',
@@ -97,7 +97,7 @@ const DIGESTS = {
   "js/practice-samples.js": "DqqVdPiCIozCU6cQkp/PtMX6WXvMuyPNgH+dq4OEKR8=",
   "js/practice-setup.js": "DBbB7pyBwa3qokGvSt4h1HJx3onCyNVWxKJx5jJ2CCo=",
   "js/practice-stats.js": "1jZN6Y8EvdUfPJC48JS4BAhav49eyp8dgnln1ij65G8=",
-  "js/practice-ticket.js": "thIWo0uWhQ21R06FhpSoJL5Hv07b7rLOG5PmSUCN6/A=",
+  "js/practice-ticket.js": "smSHOozP0xQQe8T9tLk9G6lHej1nTtRyrkrivFFKfQo=",
   "js/practice-view.js": "XwBEVdSkYjuft7LsGG/QnjGM5/bGy/8aynFAU+mjus0=",
   "js/practice.js": "0umvIyq0HQSd86RlhNN7V7+7sTIcHIMGTovgzgzAHLo=",
   "css/practice-market.css": "9Zg1fon4UKiXXiv8hjRESGDzFKe0a30/eCV27rX3bVQ=",

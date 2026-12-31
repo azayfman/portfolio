@@ -5,6 +5,9 @@ import {actions,tags,priceFor,exitProfit,totals,orderSizing,movedBeyondLimit,pro
 import {submitOrder,sessionEnd,extendedHours,isExtended} from './practice-account.js';
 import {emotions} from './practice-performance.js';
 
+// Keep the text node under a pointer stable. WebKit can dispatch a field
+// change on blur between pressing a button and releasing it.
+const labelText=(node,value)=>{if(node.textContent!==value) node.textContent=value;};
 export const row=(...nodes)=>el('div',{class:'pt-row'},nodes);
 export const pair=(...nodes)=>el('div',{class:'pt-pair'},nodes);
 export const hint=text=>el('p',{class:'pt-hint'},text);
@@ -84,8 +87,8 @@ export function protection(ctx,id,link=false){
       if(removeButton) removeButton.disabled=true;
       return;
     }
-    marker.textContent=price(p.mark)+(ctx.block(id)?' · last mark':'');
-    saveButton.textContent=g.mode()==='oco'?'Save OCO exits':'Save linked exits';
+    labelText(marker,price(p.mark)+(ctx.block(id)?' · last mark':''));
+    labelText(saveButton,g.mode()==='oco'?'Save OCO exits':'Save linked exits');
   }
   function save(remove){
     try{
@@ -199,13 +202,13 @@ export function ticket(ctx,side,id,existing,shortcut=''){
       const isLimit=kind.value==='Limit',stop=kind.value==='Stop',buy=side==='buy'||side==='cover';
       const type=isLimit?name+' limit':stop?name+' stop market':name;
       const linked=g?.mode()==='oco';
-      heading.textContent=(existing?'Edit · ':'')+(linked?'Bracket · '+name:type)+' '+ctx.label(id);
-      submit.textContent=existing?'Replace order':linked?'Place bracket order':conditions.hidden?'Place '+side+' order':'Place '+type.toLowerCase();
-      guidance.textContent=isLimit?(open?'':'Take profit · ')+(buy?'Buy at your limit or lower.':'Sell at your limit or higher.')+' A marketable limit can fill now.':
-        stop?(open?'':'Stop loss · ')+'Triggers '+(buy?'at or above':'at or below')+' your stop, then fills at market. The fill can differ from the stop.':'';
-      planNote.textContent=open&&g.mode()!=='none'?'Exits activate on the first fill and cover the whole position.'+(b.positions[id]?.guard?' Replaces existing exits.':''):'';
-      if(compact) summary.textContent=kind.value+' order · '+method.value+(!conditions.hidden&&target.value?' at '+price(target.valueAsNumber):'');
-      if(!conditions.hidden) trigger.textContent=kind.value+' price ($)';
+      labelText(heading,(existing?'Edit · ':'')+(linked?'Bracket · '+name:type)+' '+ctx.label(id));
+      labelText(submit,existing?'Replace order':linked?'Place bracket order':conditions.hidden?'Place '+side+' order':'Place '+type.toLowerCase());
+      labelText(guidance,isLimit?(open?'':'Take profit · ')+(buy?'Buy at your limit or lower.':'Sell at your limit or higher.')+' A marketable limit can fill now.':
+        stop?(open?'':'Stop loss · ')+'Triggers '+(buy?'at or above':'at or below')+' your stop, then fills at market. The fill can differ from the stop.':'');
+      labelText(planNote,open&&g.mode()!=='none'?'Exits activate on the first fill and cover the whole position.'+(b.positions[id]?.guard?' Replaces existing exits.':''):'');
+      if(compact) labelText(summary,kind.value+' order · '+method.value+(!conditions.hidden&&target.value?' at '+price(target.valueAsNumber):''));
+      if(!conditions.hidden) labelText(trigger,kind.value+' price ($)');
       const feed=ctx.replay()?'Replay':q?q.source+' · '+age.toFixed(1)+'s / '+limit+'s':'';
       const lines=[row('Last price',el('b',{},q?price(q.price):'—')),hint(feed),
         hint(quoteInfo(b,q)),row(open?'Buying power':'Position',el('b',{},open?money(v.available):held()+' '+units.toLowerCase()))];
