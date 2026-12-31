@@ -4,7 +4,7 @@ import {store} from './core.js';
 import {money} from './math.js';
 import {newBook,settings,totals} from './practice-engine.js';
 import {exercise,archive,switchAccount,accountName} from './practice-account.js';
-import {library,bundled,validateTape} from './practice-replay.js';
+import {validateTape} from './practice-replay.js';
 import {minuteBars} from './practice-feed.js';
 import {row,pair,field,options,number,hint,errorBox,pnl} from './practice-ticket.js';
 
@@ -132,16 +132,18 @@ export function setup(ctx){
 }
 export function replaySetup(ctx){
   const error=errorBox(),method=options(['Blind draw','Built-in session','Load by date']),
-    sample=options(library),built=field('Symbol & date',sample),ticker=symbol(),type=options(types,'crypto'),
+    sample=options([]),built=field('Symbol & date',sample),ticker=symbol(),type=options(types,'crypto'),
     date=el('input',{type:'date',value:new Date(Date.now()-86400000).toISOString().slice(0,10)}),
     custom=el('div',{},pair(field('Market',type),field('Symbol',ticker)),field('Completed session',date),
       hint('Crypto uses 00:00–04:00 UTC on Coinbase. US stocks use regular hours and require your Twelve Data key. Missing minutes prevent replay.'));
+  let library,bundled;
+  const status=hint('Loading built-in sessions…');
   const last=ctx.state().replay?.book||ctx.run().book;
   const balance=number(last.initial);
   const start=button('Start replay',async()=>{
     const blind=method.selectedIndex===0;
     if(ctx.state().replay?.book.fills.length&&!confirm('Replace your previous replay? Only a summary will remain.')) return;
-    start.disabled=true;error.textContent='';
+    start.disabled=method.disabled=true;error.textContent='';
     try{
       const b=newBook(balance.valueAsNumber);
       settings(b,last);
@@ -166,12 +168,23 @@ export function replaySetup(ctx){
       });
       closeSheet();ctx.restart();
     }catch(e){error.textContent=e.message;}
-    finally{start.disabled=false;start.textContent='Start replay';}
+    finally{method.disabled=false;start.disabled=!library&&method.selectedIndex!==2;start.textContent='Start replay';}
   },'primary');
-  method.onchange=()=>{custom.hidden=method.selectedIndex!==2;built.hidden=method.selectedIndex!==1;};
+  method.onchange=()=>{
+    custom.hidden=method.selectedIndex!==2;
+    built.hidden=method.selectedIndex!==1;
+    status.hidden=!custom.hidden;
+    start.disabled=custom.hidden&&!library;
+  };
   method.onchange();
   openSheet('New replay',el('div',{class:'pt-form'},field('Replay source',method),built,custom,
     hint('Blind draw hides the ticker and date until the end. The first 30 minutes set the scene. Positions close on the last bar.'),
     field('Replay capital ($)',balance),hint(last.leverage+'× leverage · Current fees apply. Live positions stay monitored while the app is visible.'),
-    error,start,hint(library.length+' built-in US sessions · Marilux, marilux.dev · adjusted prices.')));
+    error,start,status));
+  import('./practice-library.js').then(pack=>{
+    ({library,bundled}=pack);
+    sample.replaceChildren(...library.map(key=>el('option',{},key)));
+    status.textContent=library.length+' built-in US sessions · Marilux, marilux.dev · adjusted prices.';
+    if(method.selectedIndex!==2) start.disabled=false;
+  }).catch(()=>{status.textContent='Built-in sessions unavailable. Reconnect and reload or choose Load by date.';});
 }

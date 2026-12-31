@@ -6,14 +6,13 @@ import {price} from './math.js';
 import {actions,fresh} from './practice-engine.js';
 import {accountsOf,accountName,eligible,extendedHours,isExtended,activeIds,liveBar,liveTick,openPractice,rollover,tradable,sessionEnd} from './practice-account.js';
 import {connectPractice,minuteBars} from './practice-feed.js';
-import {advance,replayQuote,bundled} from './practice-replay.js';
-import {workspace} from './practice-view.js';
+import {advance,replayQuote} from './practice-replay.js';
 
 let service;
 export function leavePractice(){service?.detach();}
 export function resumeTrading(){service??=start();}
-export function practiceView(){
-  try{resumeTrading();return [service.attach()];}
+export function practiceView(workspace){
+  try{resumeTrading();return [service.attach(workspace)];}
   catch(e){return [el('p',{class:'error'},'Unable to open Trade. '+e.message)];}
 }
 function start(){
@@ -206,7 +205,12 @@ function start(){
     pause();controller?.abort();ohlcError='';benchmarkBars=null;prints=[];scanIds=[];
     if(failure){paint();return;}
     if(view&&replay()){
-      if(run().tape.source==='Marilux') benchmarkBars=bundled('SPY '+run().tape.date).bars;
+      const {date,source}=run().tape;
+      if(source==='Marilux') import('./practice-library.js').then(({bundled})=>{
+        if(!view||!replay()||run().tape.date!==date||run().tape.source!==source) return;
+        benchmarkBars=bundled('SPY '+date).bars;
+        paintSoon();
+      }).catch(()=>{if(view&&replay()&&run().tape.date===date) toast('Replay benchmark unavailable.');});
     }else if(view) historyFor(run().id);
     view?.reset();clock();
   }
@@ -228,7 +232,7 @@ function start(){
     pause();controller?.abort();persist();watcher=null;scanIds=[];
     view?.destroy();view=null;subscribe();
   }
-  function attach(){
+  function attach(workspace){
     if(view) detach();
     view=workspace(ctx);restart();return view.node;
   }

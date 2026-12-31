@@ -46,7 +46,8 @@ test('pending orders cannot overspend and closing cancels competing exit orders'
  assert.equal(b.orders.length,0);assert.equal(b.fills.length,2);
 });
 
-import {advance,bundled,library,combineMinutes,replayQuote,validateTape,review,summary} from '../js/practice-replay.js';
+import {library,bundled} from '../js/practice-library.js';
+import {advance,combineMinutes,replayQuote,validateTape,review,summary} from '../js/practice-replay.js';
 test('all practice sessions have 390 complete minutes and a matching benchmark',()=>{
  for(const key of library){
    const tape=validateTape(bundled(key));

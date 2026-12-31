@@ -48,6 +48,8 @@ try {
   const candles=Array.from({length:60},(_,i)=>[minute-60*(i+1),10000-i,10002-i,10001-i,10002-i,1]);
   await page.route('**/products/BTC-USD/candles?granularity=60',route=>route.fulfill({json:candles}));
 
+  const requested=new Set();
+  page.on('request',r=>requested.add(new URL(r.url()).pathname.split('/').at(-1)));
   const connections=n=>page.waitForFunction(count=>window.exchange.connections===count,n);
   const emit=(...prices)=>page.evaluate(values=>values.forEach(p=>window.exchange.trade(p)),prices);
   const tab=async name=>{
@@ -77,6 +79,7 @@ try {
   assert.equal(await view.locator('#sum').innerText(),'$600.00');
   await tab('trade');
   await emit(10500);
+  assert.equal(requested.has('practice-samples.js'),false);
   await fits(header);
   await checkLabels();
   await click('Equity',view);
@@ -136,7 +139,11 @@ try {
   assert.deepEqual(await ledger(),saved);
   // mobileFixture only seeds the regular portfolio on reload. Practice
   // must restore its own book and receive a fresh quote before selling.
+  requested.clear();
   await page.reload();
+  await connections(1);
+  assert.equal(requested.has('practice-view.js'),false);
+  assert.equal(requested.has('practice-samples.js'),false);
   await page.clock.setFixedTime(new Date(start+30000));
   await tab('trade');
   assert.deepEqual(await book(),bought);
@@ -185,8 +192,10 @@ try {
   // Replay must monitor live positions and keep separate settings, positions
   // and fills. A blind session reveals its identity only at close.
   const replay=()=>page.evaluate(()=>JSON.parse(localStorage['pf:practice']).replay);
+  assert.equal(requested.has('practice-samples.js'),false);
   await click('Replay',header);
   await click('Start replay');
+  assert.equal(requested.has('practice-samples.js'),true);
   await connections(1);
   const liveBeforeReplay=await book();
   await view.locator('.pt-source').filter({hasText:/Blind replay/}).waitFor();
