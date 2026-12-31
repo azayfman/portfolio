@@ -1,7 +1,7 @@
 // Keeps the app itself on the device so it opens with no connection. Prices are not handled here: see js/store.js.
 // VERSION is a fingerprint of the files below. Run "node tools/stamp.mjs" after changing any of them,
 // or installed copies will stay on the old version.
-const VERSION = 'f869edf00732';
+const VERSION = '2e4e6be204f0';
 const FILES = [
   'index.html', 'manifest.webmanifest', 'css/app.css', 'fonts/dm-sans.woff2', 'fonts/manrope.woff2', 'js/pulse.js',
   'js/import.js', 'js/statement.js', 'js/accounts.js', 'js/reports.js', 'js/cash.js', 'js/insights.js', 'js/vault.js', 'js/snapshots.js', 'js/encrypted.js', 'js/lock.js', 'js/background.js', 'js/logos.js', 'js/app.js', 'js/theme.js', 'js/store.js', 'js/providers.js', 'js/sync.js', 'js/math.js',
@@ -93,7 +93,7 @@ const DIGESTS = {
   "js/practice-pattern.js": "3mLGm7aj00RYHBUNesJasIDgPh40yunjSk7kCHIgUpo=",
   "js/practice-depth.js": "dpC0ymW/OaPJkH4FWqb8dOQmgjJ7Do6XLso7w/YeS+0=",
   "js/practice-engine.js": "+o9Yx1SlTd/AdagX4k1AHQtiX9ekthWlpNAISnjNOTs=",
-  "js/practice-feed.js": "U2yVKfe/75tfvf6GCpCE5BpWY1eHap5kSnSrnmhU7B0=",
+  "js/practice-feed.js": "7nQoxv3x8CLUa0PyfOrt+QorOi5LQUrT2o+/E5qxT+w=",
   "js/practice-resume.js": "HGMsbE21F91KvnesZV7L2oJMZGFP0OTcgc+Fj5JT2Fw=",
   "js/practice-replay.js": "6vWIauvw145BdPgIQW21qzlctQ8Loyk5cLdt3RcZecc=",
   "js/practice-library.js": "SdX2uvbxknMcY86nUK/2L6S/CtCmIjQZ2Vo9X1k2Bns=",
@@ -101,8 +101,8 @@ const DIGESTS = {
   "js/practice-setup.js": "IzlsyayHp2/NDneutyuUvtGfs4vE6jC/l0TolXalUns=",
   "js/practice-stats.js": "Z5EgzF3useEeheM0Y+wSgd1brWTXEaVL7vzzyLerriM=",
   "js/practice-ticket.js": "QBWAiGPQpMIzXOCUVnW2WXjVT9FQvODP2ODGtOrGLTI=",
-  "js/practice-view.js": "u/f33wDD/7lADAbmZGYM5p+OX9bQfUX8bORsV4AsBfM=",
-  "js/practice.js": "5TR4sTcFsjZGR4kmnVl/9oywLQyb57yr3AF4WglQZrU=",
+  "js/practice-view.js": "+yN4n0kL2g+3kFAGUqpZ+rOxhrdBjHW9GUGb/TOwM4U=",
+  "js/practice.js": "me1V4wya4FjfZ9sHUFN00lOEHFMKl4sRYS7uIldrExY=",
   "css/practice-market.css": "9Zg1fon4UKiXXiv8hjRESGDzFKe0a30/eCV27rX3bVQ=",
   "css/practice.css": "qX9/+kCu8fyaiBPHiBnf3kCbuIpIOMvX5WXs3Cgn7Cw=",
   "css/practice-chart.css": "/EkJkFBXdikosJn68LQjzgcEW12U8hnHEXy11UpVUrM=",

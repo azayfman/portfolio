@@ -127,9 +127,9 @@ function orderShortcuts(ctx){
 export function workspace(ctx){
   const {run,replay,edit,quote,block,label}=ctx;
   const chart=practiceChart({
-    guideEnabled:ctx.state().patternGuide===true,
+    guideEnabled:ctx.state().patternGuide===true,guideHistory:ctx.guideHistory,
     saveGuide(enabled){
-      try{edit(data=>{data.patternGuide=enabled;});}
+      try{edit(data=>{data.patternGuide=enabled;});if(!enabled) ctx.cancelArchive();}
       catch(e){toast(e.message);return false;}
     }
   }),player=replayControls(ctx),curve=equityWidget(),tools=marketTools(ctx,focus);
@@ -404,10 +404,11 @@ export function workspace(ctx){
     // Only redraw the chart for an active print, history load or book change.
     const guideBlock=blocker||lock||(b.liquidating||v.marginCall?'Liquidation pending':
       p?.pendingExit?'Exit pending':b.orders.some(o=>o.id===id&&(o.kind==='Market'||o.activated))?'Order pending':'');
-    const chartState=[id,b,b.orders.length,b.fills.length,q?.at,q?.price,
+    const shortBars=ctx.seconds();
+    const chartState=[id,b,shortBars.length&&shortBars,b.orders.length,b.fills.length,q?.at,q?.price,
       replay()?run().index:q?.depth?q.tradeId:q,!replay()&&priceBars.length&&priceBars];
     if(lastChart.length&&chartState.every((value,i)=>value===lastChart[i])) chart.source(src,guideBlock,v.available>0);
-    else chart.update({id,guideBlock,canBuy:v.available>0,bars:priceBars,seconds:ctx.seconds(),source:src,label:label(id),replay:replay(),
+    else chart.update({id,guideBlock,canBuy:v.available>0,book:b,bars:priceBars,seconds:shortBars,source:src,label:label(id),replay:replay(),
       fills:b.fills,orders:b.orders,position:p,blind:ctx.blind(),onProtect:(guard,original)=>ctx.transact(r=>{
         const current=r.book.positions[id];
         if(r.id!==id||!current||current.qty!==original.qty||(current.tradeId??current.at)!==(original.tradeId??original.at))

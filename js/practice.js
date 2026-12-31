@@ -6,7 +6,7 @@ import {price} from './math.js';
 import {actions,fresh} from './practice-engine.js';
 import {accountsOf,accountName,eligible,extendedHours,isExtended,activeIds,liveBar,liveTick,openPractice,rollover,tradable,sessionEnd} from './practice-account.js';
 import {readyDepth} from './practice-depth.js';
-import {connectPractice,minuteBars} from './practice-feed.js';
+import {connectPractice,minuteBars,patternArchive} from './practice-feed.js';
 import {missedBars,recover,screenLock} from './practice-resume.js';
 import {advance,replayQuote} from './practice-replay.js';
 
@@ -127,7 +127,7 @@ function start(){
   }
   function pause(){clearInterval(player);player=null;}
   function stop(){
-    pause();controller?.abort();feed?.();feed=null;
+    cancelArchive();pause();controller?.abort();feed?.();feed=null;
     subscribed='';quotes={};status={};prints=[];
   }
   function halt(e){
@@ -239,6 +239,52 @@ function start(){
     subscribe();
     if(force) paint();else if(!replay()) paintSoon();
   }
+  // Store only market bars in memory. A switch can never replace another
+  // symbol's readings. A replay always uses just the revealed tape.
+  const archives=new Map();
+  let fetchTask,priorKey;
+  function cancelArchive(){
+    fetchTask?.abort();fetchTask=null;
+  }
+  function guideHistory(id,interval){
+    if(!view||replay()||failure||recovery||document.hidden||!navigator.onLine||
+       !state().patternGuide||run().id!==id) return;
+    const chartKey=store.state.chartKey,extended=extendedHours(run().book);
+    if(chartKey!==priorKey){
+      cancelArchive();archives.clear();priorKey=chartKey;
+    }
+    const sub=interval<60,key=id+'|'+sub+'|'+extended;
+    if(fetchTask?.key!==key) cancelArchive();
+    if(archives.has(key)) return archives.get(key);
+    if(archives.size>=4) archives.delete(archives.keys().next().value);
+    const entry={notice:'Loading earlier prices…',loading:true};
+    archives.set(key,entry);
+    const task=fetchTask=new AbortController(),{signal}=task;
+    task.key=key;
+    signal.addEventListener('abort',()=>archives.delete(key),{once:true});
+    // Avoid fetching intermediate selections when stepping through symbols.
+    setTimeout(async()=>{
+      if(signal.aborted) return;
+      try{
+        const result=await patternArchive(id,interval,{chartKey,extended,signal});
+        if(signal.aborted) return;
+        entry.rows=result.rows;
+        entry.notice=result.notice||'';
+        // Also show the recent part of the archive in the chart. Provider
+        // history never generates live fills, alerts or exchange quotes.
+        if(entry.rows.length){
+          const target=sub?seconds:history;
+          const merged=new Map([...entry.rows,...(target[id]||[])].map(row=>[row[0],row]));
+          target[id]=[...merged.values()].sort((a,b)=>a[0]-b[0]).slice(-1440);
+        }
+      }catch{
+        entry.notice='Earlier prices unavailable. Using observed bars.';
+      }finally{
+        if(!signal.aborted){entry.loading=false;fetchTask=null;paintSoon();}
+      }
+    },200);
+    return entry;
+  }
   async function historyFor(id){
     if(!navigator.onLine||document.hidden||(id.startsWith('stock:')&&!store.state.chartKey)) return;
     const {signal}=controller=new AbortController();
@@ -251,7 +297,7 @@ function start(){
     paintSoon();
   }
   function restart(){
-    pause();controller?.abort();ohlcError='';benchmarkBars=null;prints=[];scanIds=[];
+    cancelArchive();pause();controller?.abort();ohlcError='';benchmarkBars=null;prints=[];scanIds=[];
     if(failure||recovery||state().lastActiveTime){paint();return;}
     if(view&&replay()){
       const {date,source}=run().tape;
@@ -263,7 +309,7 @@ function start(){
     }else if(view) historyFor(run().id);
     view?.reset();clock(true);
   }
-  const ctx={state,replay,run,done,blind,label,quote,bars,benchmark,block,notify,edit,transact,restart,step,play,pause,
+  const ctx={state,replay,run,guideHistory,cancelArchive,done,blind,label,quote,bars,benchmark,block,notify,edit,transact,restart,step,play,pause,
     enableSounds,ping,gap:()=>gap,ack:()=>{gap='';paint();},seconds:()=>replay()?[]:seconds[run().id]||[],
     scan:ids=>{scanIds=ids;subscribe();},series:id=>history[id]||[],status:id=>status[id],
     prints:()=>prints,playing:()=>!!player,watch:fn=>{watcher=fn;},error:()=>failure,historyError:()=>ohlcError};
@@ -324,7 +370,7 @@ function start(){
   document.addEventListener('pointerdown',()=>{if(liveBooks().some(b=>b.sounds)||run().book.sounds) enableSounds();});
   setInterval(clock,1000);
   function detach(){
-    pause();controller?.abort();persist();watcher=null;scanIds=[];
+    cancelArchive();pause();controller?.abort();persist();watcher=null;scanIds=[];
     view?.destroy();view=null;subscribe();
   }
   function attach(workspace){

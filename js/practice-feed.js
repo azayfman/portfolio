@@ -1,6 +1,6 @@
 // Market data only. Quotes retain provider time even when a REST request was just made.
 import {getJSON, getQuote, getToday, QuoteError} from './providers.js';
-import {closeOf, isOpen, stockSession, newYork, tradingDay} from './market.js';
+import {closeOf, marketDay, isOpen, stockSession, newYork, tradingDay} from './market.js';
 import {applyDepth,depthBook,readyDepth} from './practice-depth.js';
 import {validBar} from './bars.js';
 
@@ -246,12 +246,13 @@ function bounds(stock,date) {
 function bar(t,c,o,h,l,v) {
   return [t,...[c,o,h,l].map(x=>positive(x)?+x:null),t,positive(v)?+v:null];
 }
-async function stockHistory(symbol,chartKey,signal,start,end,extended) {
+async function stockHistory(symbol,chartKey,signal,start,end,extended,archive=false) {
   if (!chartKey) throw problem('key','Add a Twelve Data key in Settings for stock minute history.');
-  if (start==null) return getToday({type:'stock',symbol},{chartKey,signal,minutes:1,extended});
+  if (start==null&&!archive) return getToday({type:'stock',symbol},{chartKey,signal,minutes:1,extended});
   const canonical=s=>/^(BRK|BF)-[AB]$/.test(s)?s.replace('-','.'):s;
   const params=new URLSearchParams({symbol:canonical(symbol),country:'United States',interval:'1min',
-    start_date:utc(start),end_date:utc(end-MIN),outputsize:(end-start)/MIN,timezone:'UTC',apikey:chartKey});
+    ...(archive?{outputsize:5000}:{start_date:utc(start),end_date:utc(end-MIN),outputsize:(end-start)/MIN}),
+    timezone:'UTC',apikey:chartKey});
   if(extended) params.set('prepost','true');
   const r=await getJSON('https://api.twelvedata.com/time_series?'+params,signal);
   if (r?.status==='error') throw problem(({401:'key',403:'denied',429:'limit'})[r.code]??'unknown');
@@ -317,4 +318,75 @@ export async function refineEdges(id,from,until,bars,signal){
     }
   }
   return [...byMinute.values()].sort((a,b)=>a[0]-b[0]);
+}
+
+// Optional history for Pattern guide only. The trade matcher never receives
+// this data. Fetch older pages serially and stay below Coinbase's public quota.
+const pace=()=>new Promise(resolve=>setTimeout(resolve,160));
+export async function patternArchive(id,seconds,{chartKey,signal,extended=false}={}){
+  const parsed=ticker.exec(id);
+  if(!parsed) throw problem('unknown','Invalid symbol.');
+  const stock=parsed[1]==='stock',symbol=parsed[2],now=Date.now(),end=Math.floor(now/MIN)*MIN;
+  if(stock){
+    if(seconds<60||!chartKey) return {rows:[],notice:'Using observed trades only.'};
+    const rows=await stockHistory(symbol,chartKey,signal,null,null,extended,true);
+    const usable=rows.filter(row=>{
+      const t=row[0];
+      if(t>=end||t<=0||t%MIN!==0||!validBar(row)) return false;
+      const session=stockSession(t);
+      return session==='Regular'||!!(extended&&session&&t<closeOf(marketDay(t))+4*3600000);
+    });
+    return {rows:[...new Map(usable.map(r=>[r[0],r])).values()].sort((a,b)=>a[0]-b[0])};
+  }
+  if(seconds<60) return coinSeconds(symbol,now,signal);
+  const rows=[];
+  let notice='';
+  for(let page=0;page<12&&!signal?.aborted;page++){
+    const stop=end-page*290*MIN;
+    try{
+      const batch=await minuteBars(id,{signal,window:[stop-290*MIN,stop]});
+      if(!batch.length) break;
+      rows.unshift(...batch);
+    }catch{notice='Earlier candles unavailable.';break;}
+    if(page<11) await pace();
+  }
+  return {rows,notice};
+}
+
+async function coinSeconds(symbol,now,signal){
+  // Coinbase's candle API starts at one minute. Use real trade IDs for
+  // pagination and discard both partial edge buckets. Never split a minute
+  // candle into invented second bars.
+  const url=coinURL+symbol+'-USD/trades?limit=1000';
+  const trades=new Map();
+  let after,notice='';
+  for(let page=0;page<12&&!signal?.aborted;page++){
+    let batch;
+    try{batch=await getJSON(url+(after?'&after='+after:''),signal);}
+    catch{notice='Earlier trades unavailable.';break;}
+    if(!Array.isArray(batch)||!batch.length) break;
+    let oldest=Infinity,first=Infinity;
+    for(const t of batch){
+      const at=Date.parse(t?.time),key=Number(t?.trade_id);
+      if(!Number.isSafeInteger(key)||key<=0||!Number.isFinite(at)||at>now||!positive(t.price)||!positive(t.size)) continue;
+      oldest=Math.min(oldest,key);first=Math.min(first,at);
+      trades.set(key,{at,key,price:+t.price,size:+t.size});
+    }
+    if(!Number.isFinite(oldest)||oldest>=after||first<now-7200000||batch.length<1000) break;
+    after=oldest;
+    if(page<11) await pace();
+  }
+  const list=[...trades.values()].sort((a,b)=>a.at-b.at||a.key-b.key);
+  if(!list.length) return {rows:[],notice:notice||'Using observed trades only.'};
+  const step=5000,start=(Math.floor(list[0].at/step)+1)*step,end=Math.floor(list.at(-1).at/step)*step;
+  const rows=[];
+  for(const {at,price,size} of list){
+    if(at<start||at>=end) continue;
+    const t=Math.floor(at/step)*step,last=rows.at(-1);
+    if(last?.[0]!==t) rows.push([t,price,price,price,price,t,size]);
+    else{
+      last[1]=price;last[3]=Math.max(price,last[3]);last[4]=Math.min(price,last[4]);last[6]+=size;
+    }
+  }
+  return {rows,notice};
 }

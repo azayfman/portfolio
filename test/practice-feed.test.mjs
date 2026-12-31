@@ -1,6 +1,6 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {connectPractice,minuteBars} from '../js/practice-feed.js';
+import {connectPractice,minuteBars,patternArchive} from '../js/practice-feed.js';
 
 const now=Date.parse('2026-12-01T16:03:02Z'), min=60000;
 const response=json=>({ok:true,json:async()=>json});
@@ -214,4 +214,37 @@ test('moving between symbols preserves active connections, trade IDs and subscri
   assert.deepEqual(ws.sent.slice(4).map(m=>[m.type,m.product_ids]),
     ['subscribe','unsubscribe'].flatMap(type=>Array(3).fill([type,['ETH-USD']])));
   assert.ok(!ws.closed);
+});
+
+test('guide second bars use ordered Coinbase prints, deduplicate IDs and skip unfinished edges',async t=>{
+  t.mock.method(Date,'now',()=>now);
+  const start=Math.floor(now/5000)*5000-20000;
+  const trade=(id,ms,p)=>({trade_id:id,price:String(p),size:'0.5',time:new Date(start+ms).toISOString()});
+  t.mock.method(globalThis,'fetch',async url=>{
+    assert.match(url,/BTC-USD\/trades\?limit=1000/);
+    return response([trade(6,18000,95),trade(5,11000,97),trade(4,8800,100),trade(4,8800,100),
+      trade(3,7200,105),trade(2,6500,101),trade(1,100,99)]);
+  });
+  const result=await patternArchive('crypto:BTC',15);
+  assert.deepEqual(result.rows,[
+    [start+5000,100,101,105,100,start+5000,1.5],
+    [start+10000,97,97,97,97,start+10000,.5]
+  ]);
+});
+
+test('guide stock history respects the chosen session, cutoff and native data resolution',async t=>{
+  t.mock.method(Date,'now',()=>now);
+  let calls=0;
+  t.mock.method(globalThis,'fetch',async url=>{
+    calls++;
+    assert.equal(new URL(url).searchParams.get('outputsize'),'5000');
+    return response({values:['12:00:00','15:00:00','16:03:00'].map(time=>({
+      datetime:'2026-12-01 '+time,open:101,high:104,low:99,close:103,volume:234
+    }))});
+  });
+  assert.equal((await patternArchive('stock:SPY',60)).rows.length,0);
+  assert.equal((await patternArchive('stock:SPY',5,{chartKey:'demo'})).rows.length,0);
+  assert.equal((await patternArchive('stock:SPY',60,{chartKey:'demo'})).rows.length,1);
+  assert.equal((await patternArchive('stock:SPY',300,{chartKey:'demo',extended:true})).rows.length,2);
+  assert.equal(calls,2);
 });
