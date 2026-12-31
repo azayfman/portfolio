@@ -429,7 +429,7 @@ input::-webkit-date-and-time-value { text-align: left; }
 .hero .sum { margin: 4px 0; min-width:0; }
 #sum .balance {
   font-family: Manrope, "DM Sans", system-ui, sans-serif;
-  font-weight: 690; letter-spacing: -.045em;
+  font-weight: 690; letter-spacing: -.045em; line-height: .85;
   font-size: min(3.1rem, 11.5vw);
 }
 #sum .balance.long { font-size: min(2.65rem, 8.3vw); }
