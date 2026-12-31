@@ -43,3 +43,30 @@ test('pending orders cannot overspend and closing cancels competing exit orders'
  tick(b,quote(100,5000));
  assert.equal(b.orders.length,0);assert.equal(b.fills.length,2);
 });
+
+import {advance,bundled,library,combineMinutes,replayQuote,validateTape,review,summary} from '../js/practice-replay.js';
+test('all practice sessions have 390 complete minutes and a matching benchmark',()=>{
+ for(const key of library){
+   const tape=validateTape(bundled(key));
+   assert.equal(tape.bars.length,390);
+   assert.equal(bundled('SPY '+tape.date).bars[0][0],tape.bars[0][0]);
+   assert.equal(combineMinutes(tape.bars,5).length,78);
+ }
+});
+test('replay reveals only the next bar and tests adverse protection first',()=>{
+ const b=newBook(),tape={id,bars:[[0,100,100,101,99],[60000,100,100,120,80],[120000,120,100,125,100]]};
+ submit(b,'buy',1,100,{tag:'Rumor'});protect(b,id,{stop:95,take:110});
+ const result=advance(b,tape,0);
+ assert.equal(result.events[0].reason,'Stop-loss');
+ assert.equal(result.events[0].reference,95);
+ assert.equal(summary(b.fills).byTag[0].title,'Rumor');
+ assert.equal(review(b.fills,tape.bars)[0].later,25);
+ assert.equal(combineMinutes(tape.bars.slice(0,1),5)[0][3],101);
+});
+test('market replay gaps fill at the open and remaining shares close at the end',()=>{
+ const b=newBook(), tape=bundled('SPY 2026-11-03'), q=replayQuote(tape,388);
+ order(b,{id,kind:'Market',side:'short',qty:1},q,q.at);
+ advance(b,tape,388);
+ assert.equal(b.fills[1].reason,'Session close');
+ assert.equal(totals(b).open,0);
+});
