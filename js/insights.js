@@ -177,6 +177,11 @@ function taxEstimate(items) {
   const years=[...new Set(items.flatMap(i=>i.trades.filter(t=>t.k==='sell').map(yearOf)))].sort((a,b)=>b-a);
   if (!years.length) return null;
   const year=el('select',{},years.map(y=>el('option',{value:y},String(y))));
+  const shortAdjustment=field('Short-term adjustment ($)',0,-1e12);
+  const longAdjustment=field('Long-term adjustment ($)',0,-1e12);
+  year.addEventListener('input',()=>{
+    shortAdjustment.lastChild.value=longAdjustment.lastChild.value='0';
+  });
   const shortRate=field('Short-term rate (%)','',0,100), longRate=field('Long-term rate (%)','',0,100);
   const out=el('div',{class:'stack','aria-live':'polite'});
   function update() {
@@ -184,7 +189,9 @@ function taxEstimate(items) {
     if (missing.length) return out.replaceChildren(note('Review dates, costs and lots for '+missing.join(', ')+'. No partial estimate shown.'));
     const flagged=rows.filter(r=>r.prior || r.repurchased);
     const pending=rows.filter(r=>r.reviewUntil>today());
-    const tax=gainTax(short,long,shortRate.lastChild.valueAsNumber,longRate.lastChild.valueAsNumber);
+    const adjustments=[shortAdjustment,longAdjustment].map(label=>label.lastChild);
+    const tax=adjustments.every(input=>input.validity.valid) && gainTax(
+      short+adjustments[0].valueAsNumber,long+adjustments[1].valueAsNumber,shortRate.lastChild.valueAsNumber,longRate.lastChild.valueAsNumber);
     const reportYear=year.value;
     const lots=el('details',{},el('summary',{},'Review sold lots ('+rows.length+')'),
       note('Sale-date units. Fees are included. The CSV contains readable private records.'),
@@ -213,12 +220,15 @@ function taxEstimate(items) {
     append();
     out.replaceChildren(flagged.length || pending.length ? note('Wash-sale review · '+flagged.length+' loss lots with nearby purchases · '+pending.length+' still within 30 days. See sold lots below.') : null,
       grid(fact('Short-term gain',change(short)),fact('Long-term gain',change(long))),
-      tax ? grid(fact('Estimated tax',money(tax.estimate)),fact('After-tax gain',change(short+long-tax.estimate))) : note('Enter both rates from 0 to 100.'),lots);
+      tax ? grid(fact('Estimated tax',money(tax.estimate)),fact('After-tax gain',change(short+long-tax.estimate))) : note('Enter both rates from 0 to 100 and valid adjustments.'),lots);
   }
   update();
   return el('details',{},el('summary',{},'Capital gains tax estimate'),el('div',{class:'stack inside',oninput:update},
     note('US planning estimate for all recorded sales in this portfolio, including crypto. Uses selected lots and FIFO otherwise. This can differ from average-cost gains.'),
-    el('label',{},'Sale year',year),shortRate,longRate,out,
+    el('label',{},'Sale year',year),shortRate,longRate,
+    el('details',{},el('summary',{},'Broker tax adjustments'),
+      note('Enter the net adjustment to each gain from your broker records. Use a positive amount for a disallowed loss. These adjustments affect estimated tax only and reset on year change or close. They do not update basis or the CSV.'),
+      shortAdjustment,longAdjustment),out,
     note('Offsets short and long losses within the year. Flags possible wash sales for this stock in this portfolio only. Check other accounts and substantially identical securities. Excludes automatic basis adjustments, tax brackets, carryovers, dividend taxes, surtaxes and loss deductions. Check your broker tax forms before filing.')));
 }
 

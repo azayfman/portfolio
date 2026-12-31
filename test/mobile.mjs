@@ -166,6 +166,13 @@ try {
   await click('Clear benchmark');
   await sheet.getByText('Benchmark cleared.').waitFor();
   await sheet.getByText('Capital gains tax estimate').click();
+  await sheet.getByLabel('Short-term rate (%)').fill('20');
+  await sheet.getByLabel('Long-term rate (%)').fill('10');
+  await sheet.getByText('Broker tax adjustments').click();
+  const tax=sheet.getByText('Estimated tax',{exact:true}).locator('..');
+  const beforeTax=await tax.innerText();
+  await sheet.getByLabel('Short-term adjustment ($)').fill('10');
+  assert.notEqual(await tax.innerText(),beforeTax);
   await sheet.getByText('Review sold lots (1)').click();
   await sheet.getByText('Net proceeds',{exact:true}).waitFor();
   await fits(sheet);
