@@ -8,6 +8,7 @@ const compact = new Intl.NumberFormat('en-US',{notation:'compact',maximumFractio
 const clamp = (n,lo,hi) => Math.max(lo,Math.min(hi,n));
 const hasSeconds=data=>!data.replay&&!data.blind&&data.seconds?.length>0;
 const updateLabel=(node,value)=>{if(node.textContent!==value) node.textContent=value;};
+const attr=(node,key,value)=>{if(node.getAttribute(key)!==value) node.setAttribute(key,value);};
 
 const price = n => n >= 1e7 ? compact.format(n) : n > 0 && n < .0001 ? n.toExponential(2) :
   n.toFixed(n < .01 ? 7 : n < 1 ? 5 : n < 10 ? 3 : 2);
@@ -66,7 +67,7 @@ export function practiceChart(){
   const held=new Map();
   const flags={volume:true,ema:false,vwap:false,trades:true,grid:true,fast:9,slow:20,sma:false,bands:false};
   const clock=t=>(seconds<60?etSeconds:et).format(t);
-  let lines=[],dirty=true;
+  let lines=[],dirty=true,markers;
   const changed=()=>{dirty=true;schedule();};
   const canvas=el('canvas',{role:'slider',tabindex:0,'aria-label':'Price chart, Eastern time',
     'aria-valuemin':1,'aria-valuemax':1,'aria-valuenow':1,'aria-valuetext':'Waiting for prices'});
@@ -137,7 +138,7 @@ export function practiceChart(){
   const editor=el('div',{class:'pc-editor',hidden:true},stops.field,targets.field,hint,
     control('Cancel','Cancel exit changes',()=>edit(false)),apply);
   const node=el('section',{class:'practice-chart','aria-label':'Price history'},heading,toolbar,panel,details,candle,stage,scroll,overlays,editor,actions);
-  const pressed=(b,on)=>b.setAttribute('aria-pressed',String(on));
+  const pressed=(b,on)=>attr(b,'aria-pressed',String(on));
 
   // Handle gestures are isolated from chart scrubbing. Edits remain local
   // until Apply, and cannot be submitted after switching or closing a trade.
@@ -302,15 +303,15 @@ export function practiceChart(){
     }
     const [t,c,o,h,l,,v]=row;
     const values=[o,h,l,c].map(price);
-    stamp.textContent=clock(t)+' ET';
-    volume.textContent=v>0?'Vol '+compact.format(v):'';
-    study.textContent=[flags.ema?'EMA '+price(lines[index][0]):'',
+    updateLabel(stamp,clock(t)+' ET');
+    updateLabel(volume,v>0?'Vol '+compact.format(v):'');
+    updateLabel(study,[flags.ema?'EMA '+price(lines[index][0]):'',
       flags.vwap?'VWAP '+(lines[index][1]==null?'—':price(lines[index][1])):'',
       flags.sma?'SMA '+(lines[index][2]==null?'—':price(lines[index][2])):'',
-      flags.bands?'Bands '+(lines[index][3]==null?'—':price(lines[index][3])+'–'+price(lines[index][4])):''].filter(Boolean).join('  ·  ');
-    fields.forEach((field,j)=>{field.lastChild.textContent=values[j];});
+      flags.bands?'Bands '+(lines[index][3]==null?'—':price(lines[index][3])+'–'+price(lines[index][4])):''].filter(Boolean).join('  ·  '));
+    fields.forEach((field,j)=>updateLabel(field.lastChild,values[j]));
     fields[3].lastChild.className=c>=o?'up':'down';
-    canvas.setAttribute('aria-valuetext',stamp.textContent+', open '+values[0]+', high '+values[1]+', low '+values[2]+
+    attr(canvas,'aria-valuetext',stamp.textContent+', open '+values[0]+', high '+values[1]+', low '+values[2]+
       ', close '+values[3]+', '+volume.textContent+' '+study.textContent);
   }
   function render(){
@@ -328,7 +329,7 @@ export function practiceChart(){
     if(dirty){
       const raw=(seconds<60?data.seconds:data.bars)??[];
       bars=seconds===5?raw:combineMinutes(raw,seconds/60);
-      lines=indicators(raw,bars,seconds,flags);
+      lines=flags.ema||flags.vwap||flags.sma||flags.bands?indicators(raw,bars,seconds,flags):null;
       dirty=false;
     }
     updateLabel(symbol,data.blind?'Mystery':data.label||data.id?.split(':').at(-1)||'Market');
@@ -349,8 +350,8 @@ export function practiceChart(){
     for(const [key,b] of toggles) pressed(b,flags[key]);
     into.disabled=count<=5;
     out.disabled=fit.disabled=count===total;
-    canvas.setAttribute('aria-valuemax',Math.max(total,1));
-    canvas.setAttribute('aria-valuenow',Math.max(1,selected+1));
+    attr(canvas,'aria-valuemax',String(Math.max(total,1)));
+    attr(canvas,'aria-valuenow',String(Math.max(1,selected+1)));
     scroll.hidden=count===total;
     if(!scroll.hidden){
       pan.max=total-count;pan.value=start;
@@ -370,7 +371,7 @@ export function practiceChart(){
       high=Math.max(high,mode==='line'?c:hi);
       low=Math.min(low,mode==='line'?c:lo);
       if(v>maxVol) maxVol=v;
-      for(const estimate of [flags.ema?lines[j+start][0]:null,flags.vwap?lines[j+start][1]:null,...lines[j+start].slice(2)]){
+      if(lines) for(const estimate of [flags.ema?lines[j+start][0]:null,flags.vwap?lines[j+start][1]:null,...lines[j+start].slice(2)]){
         if(estimate!=null){ high=Math.max(high,estimate); low=Math.min(low,estimate); }
       }
     }
@@ -478,13 +479,19 @@ export function practiceChart(){
       }
     }
     if(flags.trades && data.fills?.length){
-      const index=new Map(shown.map((b,j)=>[b[0],j])),drawn=new Set();
-      for(const f of data.fills){
-        if(f.id!==data.id) continue;
-        const bucket=seconds*1000,j=index.get(Math.floor(f.at/bucket)*bucket);
-        const buy=f.side==='buy'||f.side==='cover';
-        if(j==null || drawn.has(j+':'+buy)) continue;
-        drawn.add(j+':'+buy);
+      // Reuse the index during scrubs, live marks and zoom gestures.
+      const {fills,id}=data;
+      if(markers?.fills!==fills||markers.length!==fills.length||markers.id!==id||markers.seconds!==seconds){
+        const buckets=new Map(),interval=seconds*1000;
+        for(const f of fills){
+          if(f.id!==id) continue;
+          const key=Math.floor(f.at/interval)*interval,buy=f.side==='buy'||f.side==='cover';
+          if(!buckets.has(key)) buckets.set(key,new Set());
+          buckets.get(key).add(buy);
+        }
+        markers={fills,length:fills.length,id,seconds,buckets};
+      }
+      for(let j=0;j<shown.length;j++) for(const buy of markers.buckets.get(shown[j][0])??[]){
         const direction=buy?1:-1,px=x(j),py=y(shown[j][mode==='line'?1:buy?4:3])+direction*3;
         ctx.beginPath();ctx.moveTo(px,py);ctx.lineTo(px-4,py+direction*7);ctx.lineTo(px+4,py+direction*7);ctx.closePath();
         ctx.fillStyle=color(buy?'up':'down');ctx.fill();ctx.strokeStyle=color('ground');ctx.lineWidth=1;ctx.stroke();
@@ -579,8 +586,14 @@ export function practiceChart(){
   document.fonts.ready.then(schedule);
   return {
     node,actions,setActions,expanded,collapse:()=>expand(false),
+    source(label){
+      if(dead||data.replay||data.blind||label===data.source) return;
+      data={...data,source:label};
+      updateLabel(feed,label);
+    },
     update(next){
       if(dead) return;
+      if(next.fills!==data.fills) markers=null;
       const family=seconds<60?'seconds':'bars';
       if(next.id!==data.id || next.replay!==data.replay || !next[family]?.length ||
           next[family].at(-1)[0]<(data[family]?.at(-1)?.[0]??0)){

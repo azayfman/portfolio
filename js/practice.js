@@ -139,7 +139,9 @@ function start(){
     if(failure||document.hidden||!navigator.onLine) return;
     const now=Date.now(),id=q.id,prior=quotes[id];
     if(q.at<prior?.at||!fresh(q,now)||!tradable(id,q.at,feedExtended)||!tradable(id,now,feedExtended)) return;
-    if(view&&!replay()&&id===run().id){
+    const desk=view&&!replay()?run():null;
+    let refresh=desk?.id===id;
+    if(refresh){
       prints.unshift({...q,move:q.price-(prior?.price??q.price)});
       if(prints.length>20) prints.pop();
     }
@@ -150,12 +152,14 @@ function start(){
       const b=owner.live.book;
       if(b.challenge==='Beat SPY'&&id===spy&&eligible(b,q,now)&&!isExtended(id,now)){
         b.baseline??=q.price;b.start??=q.at;b.spyMark=q.price;dirty=true;
+        if(desk?.book===b) refresh=true;
       }
       const watching=b.alerts?.some(a=>a.id===id);
       if(!watching&&!b.positions[id]&&!b.orders.some(o=>o.id===id)) continue;
       if(!eligible(b,q,now)) continue;
       const triggered=watching?b.alerts.filter(a=>a.id===id&&(a.above?q.price>=a.target:q.price<=a.target)):[];
       if(triggered.length) b.alerts=b.alerts.filter(a=>!triggered.includes(a));
+      if(desk?.book===b) refresh=true;
       const events=liveTick(b,q,now);
       dirty=true;
       if(events.length||triggered.length){
@@ -166,10 +170,12 @@ function start(){
           toast(accountName(owner)+' · '+id.split(':')[1]+' hit '+price(triggered[0].target)+' · '+price(q.price));
         }
         notify(events,owner);
-        committed();
+        if(desk?.book===b) committed();
       }
     }
-    paintSoon();
+    // The scanner refreshes on the one-second clock. Other accounts and
+    // inactive symbols do not need chart paints or visible ticket estimates.
+    if(refresh) paintSoon();
   }
   function subscribe(){
     if(failure||document.hidden||!navigator.onLine) return;
@@ -187,7 +193,7 @@ function start(){
     if(feed) feed.update(ids);
     else feed=connectPractice({ids,key,extended,onQuote,onStatus:(id,text)=>{status[id]=text;paintSoon();}});
   }
-  function clock(){
+  function clock(force=false){
     if(failure||document.hidden||(!view&&!feed&&!exposed())) return;
     if(account.conflict()) return halt(Error('Trading account changed in another tab. Reload to continue.'));
     for(const b of liveBooks()){
@@ -197,7 +203,8 @@ function start(){
       if(b.day!==day||b.orders.length!==n||b.missed!==missed) dirty=true;
     }
     if(Date.now()-lastSave>=3000) persist();
-    subscribe();paint();
+    subscribe();
+    if(force||!replay()) paint();
   }
   async function historyFor(id){
     if(!navigator.onLine||document.hidden||(id.startsWith('stock:')&&!store.state.chartKey)) return;
@@ -221,7 +228,7 @@ function start(){
         paintSoon();
       }).catch(()=>{if(view&&replay()&&run().tape.date===date) toast('Replay benchmark unavailable.');});
     }else if(view) historyFor(run().id);
-    view?.reset();clock();
+    view?.reset();clock(true);
   }
   const ctx={state,replay,run,done,blind,label,quote,bars,benchmark,block,notify,edit,transact,restart,step,play,pause,
     enableSounds,ping,gap:()=>gap,ack:()=>{gap='';paint();},seconds:()=>replay()?[]:seconds[run().id]||[],

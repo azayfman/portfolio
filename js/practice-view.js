@@ -14,9 +14,12 @@ import {headlines,ago} from './news.js';
 import {labels,phase} from './events.js';
 
 const div=cls=>el('div',{class:'pt-'+cls});
-const text=(node,s)=>{if(node.textContent!==s) node.textContent=s;};
+const set=(node,key,value)=>{if(node[key]!==value) node[key]=value;};
+const text=(node,s)=>set(node,'textContent',s);
+const attr=(node,key,value)=>{if(node.getAttribute(key)!==value) node.setAttribute(key,value);};
 const small=(s,fn)=>button(s,fn,'pt-link');
-const time=at=>new Date(at).toLocaleTimeString('en-US',{timeZone:'America/New_York',hour:'2-digit',minute:'2-digit',hourCycle:'h23'})+' ET';
+const easternTime=new Intl.DateTimeFormat('en-US',{timeZone:'America/New_York',hour:'2-digit',minute:'2-digit',hourCycle:'h23'});
+const time=at=>easternTime.format(at)+' ET';
 function signals(ctx){
   const bars=ctx.bars().filter(([t])=>ctx.replay()||t+60000<=Date.now());
   const current=states(bars).at(-1)||[];
@@ -85,13 +88,13 @@ function replayControls(ctx){
   const controls=el('div',{class:'pt-quick'},toggle,one,five,speed);
   const node=el('div',{class:'pt-player'},row(clock,finish,small('New replay',()=>replaySetup(ctx))),progress,controls);
   function update(){
-    node.hidden=!ctx.replay();
+    set(node,'hidden',!ctx.replay());
     if(node.hidden) return;
     const {index,tape,speed:n}=run(),done=ctx.done();
-    clock.textContent=done?'Session complete':time(tape.bars[index][0])+' · '+(index+1)+'/'+tape.bars.length;
-    progress.max=tape.bars.length;progress.value=index+1;
-    controls.hidden=finish.hidden=done;
-    speed.value=String(n);text(toggle,playing()?'Pause':'Play');
+    text(clock,done?'Session complete':time(tape.bars[index][0])+' · '+(index+1)+'/'+tape.bars.length);
+    set(progress,'max',tape.bars.length);set(progress,'value',index+1);
+    set(controls,'hidden',done);set(finish,'hidden',done);
+    set(speed,'value',String(n));text(toggle,playing()?'Pause':'Play');
   }
   return {node,update};
 }
@@ -120,6 +123,7 @@ export function workspace(ctx){
   const owner=hint(''),goalProgress=hint(''),gapMessage=hint('');
   const gap=el('div',{class:'pt-gap'},gapMessage,small('Dismiss',ctx.ack));
   const history=el('details',{class:'pt-curve'},el('summary',{},'Equity history'),curve.node);
+  history.ontoggle=()=>{if(history.open) curve.update(run().book);};
   accountLine.append(el('div',{},owner,small('Equity',()=>account(ctx)),equity,gain),
     el('div',{},hint('Buying power'),power,hint('Session P&L'),today));
   const sides=Object.fromEntries(Object.keys(actions).map(s=>[s,button(actions[s],()=>ticket(ctx,s,run().id),s==='buy'||s==='cover'?'primary':'secondary pt-sell')]));
@@ -137,12 +141,18 @@ export function workspace(ctx){
   const market=el('section',{class:'pt-market'},player.node,quoteLine,key,
     chart.node,row(studies,alarms,headlinesBtn),notice,tools.node,tapeList);
   let lastPrint;
+  const sizeFormat=new Intl.NumberFormat('en-US',{maximumFractionDigits:8});
   const printTime=new Intl.DateTimeFormat('en-US',{timeZone:'America/New_York',hour:'2-digit',minute:'2-digit',second:'2-digit',hourCycle:'h23'});
   function updatePrints(){
     if(!tapeList.open||replay()||lastPrint===ctx.prints()[0]) return;
-    lastPrint=ctx.prints()[0];
-    prints.replaceChildren(row('Time (ET)','Price','Size'),...ctx.prints().map(f=>
-      row(printTime.format(f.at),el('b',{class:tone(f.move)},price(f.price)),f.volume?.toLocaleString('en-US',{maximumFractionDigits:8})||'—')));
+    // Newest first. Retain the rows already displayed in the rolling tape.
+    const items=ctx.prints(),seen=items.indexOf(lastPrint);
+    lastPrint=items[0];
+    if(seen<0) prints.replaceChildren(row('Time (ET)','Price','Size'));
+    const added=items.slice(0,seen<0?items.length:seen);
+    prints.firstChild.after(...added.map(f=>row(printTime.format(f.at),
+      el('b',{class:tone(f.move)},price(f.price)),f.volume==null?'—':sizeFormat.format(f.volume))));
+    while(prints.childElementCount>items.length+1) prints.lastChild.remove();
   }
   tapeList.ontoggle=updatePrints;
   const positions=div('positions'),pending=div('orders'),recent=div('recent');
@@ -184,8 +194,8 @@ export function workspace(ctx){
     el('h3',{},'Open orders'),pending,el('h3',{},'Latest fills'),recent,blurb);
   const error=el('p',{class:'error',role:'alert'});
   const node=el('div',{class:'practice'},error,gap,accountLine,history,risk,el('div',{class:'pt-desk'},market,sidebar));
-  let listKey='',orderKey='',fillKey='',marks=[];
-  function reset(){tools.reset();chart.collapse();listKey=orderKey=fillKey='';lastPrint=null;prints.replaceChildren();}
+  let listKey='',orderKey='',fillKey='',marks=[],lastChart=[];
+  function reset(){tools.reset();chart.collapse();lastChart=[];listKey=orderKey=fillKey='';lastPrint=null;prints.replaceChildren();}
   function focus(id){
     try{edit((d,r)=>{r.id=id;});ctx.restart();scrollTo(0,0);}catch(e){toast(e.message);}
   }
@@ -193,11 +203,11 @@ export function workspace(ctx){
     const {qty,avg,guard:g}=run().book.positions[id], gain=el('b'),mark=hint(''),exits=hint('');
     marks.push(v=>{
       const p=run().book.positions[id],d=p.qty*(p.mark-p.avg);
-      gain.textContent=change(d);gain.className=tone(d);
-      mark.textContent=(qty>0?'Long ':'Short ')+Math.abs(qty)+' · Avg '+price(avg)+' · '+price(p.mark)+(block(id)?' last mark':'');
+      text(gain,change(d));set(gain,'className',tone(d));
+      text(mark,(qty>0?'Long ':'Short ')+Math.abs(qty)+' · Avg '+price(avg)+' · '+price(p.mark)+(block(id)?' last mark':''));
       const liq=liquidation(run().book,id,v);
-      exits.textContent=[g?.stop&&'Stop '+price(g.stop),g?.take&&'Target '+price(g.take),g?.trail&&'Trail '+price(trailing(p)),
-        liq&&'Margin call near '+price(liq)].filter(Boolean).join(' · ');
+      text(exits,[g?.stop&&'Stop '+price(g.stop),g?.take&&'Target '+price(g.take),g?.trail&&'Trail '+price(trailing(p)),
+        liq&&'Margin call near '+price(liq)].filter(Boolean).join(' · '));
     });
     const side=qty>0?'sell':'cover';
     return el('div',{class:'pt-record'},row(replay()?el('b',{},label(id)):small(label(id),()=>focus(id)),gain),
@@ -244,65 +254,72 @@ export function workspace(ctx){
   function update(){
     const {id,book:b,tape}=run(),v=totals(b),q=quote(id),p=b.positions[id],blocker=block(id),day=v.value-(b.dayBase??b.initial);
     const priceBars=ctx.bars(),gainValue=v.value-b.initial;
-    error.hidden=!ctx.error();text(error,ctx.error());
-    live.setAttribute('aria-pressed',String(!replay()));past.setAttribute('aria-pressed',String(replay()));
-    player.update();headlinesBtn.hidden=alarms.hidden=replay();
-    gap.hidden=!ctx.gap();text(gapMessage,ctx.gap());
+    set(error,'hidden',!ctx.error());text(error,ctx.error());
+    attr(live,'aria-pressed',String(!replay()));attr(past,'aria-pressed',String(replay()));
+    player.update();set(headlinesBtn,'hidden',replay());set(alarms,'hidden',replay());
+    set(gap,'hidden',!ctx.gap());text(gapMessage,ctx.gap());
     text(owner,ctx.state().others?.length?accountName(ctx.state()):'');
-    curve.update(b);tools.update();
+    if(history.open) curve.update(b);
+    tools.update();
     text(goalProgress,b.goal>0?'Profit target · '+change(gainValue)+' of '+money(b.goal)+(gainValue>=b.goal?' · Reached':''):'');
     text(alarms,'Alerts'+(b.alerts?.length?' ('+b.alerts.length+')':''));
     const amount=money(v.value);
     if(equity.textContent!==amount) equity.replaceChildren(amount.slice(0,-3),el('small',{},amount.slice(-3)));
-    gain.className='pt-gain '+tone(gainValue);text(gain,change(gainValue)+' ('+percent(gainValue,b.initial)+')');
-    text(power,money(v.available));today.className=tone(day);text(today,change(day));
-    goal.hidden=b.challenge==='Standard';
+    set(gain,'className','pt-gain '+tone(gainValue));text(gain,change(gainValue)+' ('+percent(gainValue,b.initial)+')');
+    text(power,money(v.available));set(today,'className',tone(day));text(today,change(day));
+    set(goal,'hidden',b.challenge==='Standard');
     if(!goal.hidden){
       text(goalText,b.challenge+' · '+challenge(b,ctx.benchmark(),Date.now(),replay(),v));
       text(desc,exercise[b.challenge]);
     }
     const lock=riskLock(b,v);
-    risk.hidden=!v.exposure&&!v.reserved&&!lock;
+    set(risk,'hidden',!v.exposure&&!v.reserved&&!lock);
     text(risk,[lock,v.marginCall&&'Margin call',b.leverage+'×',v.exposure&&'Exposure '+money(v.exposure),
       v.reserved&&'Reserved '+money(v.reserved),'Cushion '+money(v.value-v.required)].filter(Boolean).join(' · '));
     risk.classList.toggle('down',!!lock||v.marginCall);
     text(title,label(id)+' ⌄');text(last,q?price(q.price):'—');
-    title.title=replay()?'Choose another replay':'Choose a stock, ETF or cryptocurrency';
+    set(title,'title',replay()?'Choose another replay':'Choose a stock, ETF or cryptocurrency');
     const previous=priceBars.at(-2)?.[1];
-    move.className='pt-move '+tone(previous&&q?q.price-previous:0);
+    set(move,'className','pt-move '+tone(previous&&q?q.price-previous:0));
     text(move,q&&previous?percent(q.price-previous,previous)+' · 1m':'');
-    move.hidden=!previous||!q||priceBars.at(-1)[0]-priceBars.at(-2)[0]!==60000;
-    active.hidden=exit.hidden=!p;
-    exit.disabled=!!blocker||!replay()&&isExtended(id,Date.now());
+    set(move,'hidden',!previous||!q||priceBars.at(-1)[0]-priceBars.at(-2)[0]!==60000);
+    set(active,'hidden',!p);set(exit,'hidden',!p);
+    set(exit,'disabled',!!blocker||!replay()&&isExtended(id,Date.now()));
     if(p){
       const pl=p.qty*(p.mark-p.avg);
-      active.className='pt-active '+tone(pl);
+      set(active,'className','pt-active '+tone(pl));
       text(active,(p.qty>0?'Long ':'Short ')+Math.abs(p.qty)+' · Avg '+price(p.avg));
       text(exit,'Close '+label(id)+' · '+change(pl));
-      exit.setAttribute('aria-label','Close '+label(id)+' position');
+      attr(exit,'aria-label','Close '+label(id)+' position');
     }
-    tapeList.hidden=replay()||!ctx.prints().length;
+    set(tapeList,'hidden',replay()||!ctx.prints().length);
     if(!tapeList.hidden) updatePrints();
     const delay=q?Math.max(0,(Date.now()-q.at)/1000).toFixed(1):0;
     const src=replay()?ctx.blind()?'Blind replay':tape.date+' · '+tape.source:blocker||q.source+' · '+delay+'s'+(isExtended(id,Date.now())?' · '+stockSession(Date.now()):'');
     text(source,src);source.classList.toggle('pt-ready',!blocker);
     text(spread,quoteInfo(b,q));
-    key.hidden=!!(replay()||store.state.key||!id.startsWith('stock:'));
+    set(key,'hidden',!!(replay()||store.state.key||!id.startsWith('stock:')));
     const noHistory=!replay()&&!store.state.chartKey&&id.startsWith('stock:');
     const note=ctx.done()?'All positions closed. Open Results to review.':ctx.historyError()|| (noHistory?'Chart builds from live trades. Add Twelve Data in Settings for earlier bars.':'');
-    text(notice,note);notice.hidden=!note||note===src;
+    text(notice,note);set(notice,'hidden',!note||note===src);
     for(const [s,btn] of Object.entries(sides)){
-      btn.hidden=!p?s==='sell'||s==='cover':p.qty>0?s==='short'||s==='cover':s==='buy'||s==='sell';
-      if(s==='short'&&(b.noShort||b.cashOnly)) btn.hidden=true;
-      btn.disabled=!!blocker||!!lock&&(s==='buy'||s==='short');
+      const excluded=!p?s==='sell'||s==='cover':p.qty>0?s==='short'||s==='cover':s==='buy'||s==='sell';
+      set(btn,'hidden',excluded||s==='short'&&!!(b.noShort||b.cashOnly));
+      set(btn,'disabled',!!blocker||!!lock&&(s==='buy'||s==='short'));
     }
-    chart.update({id,bars:priceBars,seconds:ctx.seconds(),source:src,label:label(id),replay:replay(),
+    // The clock, other holdings and scanner quotes still refresh the desk.
+    // Only redraw the chart for an active print, history load or book change.
+    const chartState=[id,b,b.orders.length,b.fills.length,q?.at,q?.price,
+      replay()?run().index:q,!replay()&&priceBars.length&&priceBars];
+    if(lastChart.length&&chartState.every((value,i)=>value===lastChart[i])) chart.source(src);
+    else chart.update({id,bars:priceBars,seconds:ctx.seconds(),source:src,label:label(id),replay:replay(),
       fills:b.fills,orders:b.orders,position:p,blind:ctx.blind(),onProtect:(guard,original)=>ctx.transact(r=>{
         const current=r.book.positions[id];
         if(r.id!==id||!current||current.qty!==original.qty||(current.tradeId??current.at)!==(original.tradeId??original.at))
           throw Error('Position changed. Review exits.');
         protect(r.book,id,guard);
       })});
+    lastChart=chartState;
     updateLists(b,v);
     if(replay()) text(blurb,'One-minute replay · '+(b.replayPath==='favorable'?'Higher':'Lower')+' equity path when uncertain. '+(b.ambiguousBars||0)+' ambiguous bars. All positions close on the final bar.');
     else text(blurb,'Monitoring continues across app screens. Hiding or closing the app pauses orders and alerts. Price limit '+(b.maxAge??5)+'s · US '+(extendedHours(b)?'extended limits':'regular hours')+' · Crypto 24/7.');
