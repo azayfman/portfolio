@@ -1,13 +1,17 @@
+import {onFirstOpen} from './dom.js';
 import {actionFacts} from './corporate.js';
 import {currencies, transfer} from './currency.js';
 import {fundExposure, readStatement, statementComparison, statementHeader} from './statement.js';
 import {app, button, dateName, el, own, store} from './core.js';
 import {openSheet} from './sheet.js';
 import {dividendReview, activity, today} from './trades.js';
-import {accountSeries, position, change, gainSeries, money, percent, totals} from './math.js';
+import {portfolioHistory, marketValue, change, money, percent, totals} from './math.js';
 import {buysOnly, goalScenarios, accountReturns, salesCSV, annualSales, blendPrices, gainTax, retirement, benchmarkRisk, longTerm, rebalance, reconcileCash, returns, risk, annualReturn, project, compareLots} from './reports.js';
 
 const day = 86400000;
+const units8 = new Intl.NumberFormat('en-US',{maximumFractionDigits:8}).format;
+const units10 = new Intl.NumberFormat('en-US',{maximumFractionDigits:10}).format;
+const units12 = new Intl.NumberFormat('en-US',{maximumFractionDigits:12}).format;
 const note = text => el('p', {class:'fine'}, text);
 const fact = (title, value) => el('div', {}, el('dt', {}, title), el('dd', {}, value));
 const grid = (...children) => el('dl', {class:'facts'}, ...children);
@@ -68,9 +72,8 @@ function compareBenchmark(series) {
       note('Volatility and tracking error measure variation in weekly returns and differences from the benchmark, scaled to a year. Beta measures sensitivity to the benchmark. Correlation measures how closely they move together.')));
 }
 
-function accountPerformance() {
+function accountPerformance(points) {
   if (!store.state.cashLedger) return null;
-  const points=accountSeries(store.state,store.history,store.quotes,store.facts,today());
   const series=accountReturns(points,store.state.flows ?? []), stats=risk(series);
   if (!stats) return note('Account returns need linked cash and continuous dated balances.');
   const start=series[0], end=series.at(-1), annual=annualReturn(series);
@@ -82,8 +85,7 @@ function accountPerformance() {
       store.state.hidden ? null : fact('Gain excluding transfers',change(end.gain))));
 }
 
-function performance(rows) {
-  const gains = gainSeries(store.state.items, store.history, store.quotes, store.facts);
+function performance(rows, gains) {
   const series = returns(gains, rows), stats = risk(series);
   if (!stats) return note('Complete trade dates, costs and price history are needed to calculate returns.');
   const end = series.at(-1), year = new Date(end.date).getUTCFullYear(), annual = annualReturn(series);
@@ -110,18 +112,19 @@ function performance(rows) {
 function income(rows) {
   const reviews=store.state.hidden ? [] : store.state.items.flatMap(i=>
     dividendReview(i,actionFacts(i,store.facts[i.id])).map(r=>({...r,symbol:i.symbol}))).sort((a,b)=>b.date-a.date);
-  const dividends = rows.filter(r => r.k === 'dividend');
-  const recent = dividends.filter(r => r.d > today()-365*day && r.d <= today()).reduce((a,r) => a+r.amount,0);
-  const years = new Map();
+  const end = today(), years = new Map();
+  let recent = 0, fees = 0;
   for (const r of rows) {
-    if (!['dividend','sell'].includes(r.k)) continue;
+    fees += r.fee || 0;
+    if (r.k === 'dividend' && r.d > end-365*day && r.d <= end) recent += r.amount;
+    if (r.k !== 'dividend' && r.k !== 'sell') continue;
     const key = new Date(r.d).getUTCFullYear(), x = years.get(key) ?? {income:0, profit:0};
     if (r.k === 'dividend') x.income += r.amount;
     else if (x.profit !== null) x.profit = r.profit == null ? null : x.profit + r.profit;
     years.set(key,x);
   }
   return section('Dividends & sales', grid(fact('Trailing 12 months',own(money(recent))), fact('Monthly average',own(money(recent/12))),
-    fact('Lifetime fees',own(money(rows.reduce((sum,r) => sum + (r.fee || 0),0))))),
+    fact('Lifetime fees',own(money(fees)))),
     reviews.length ? el('details',{},el('summary',{},'Dividend payment review'),
       note('Latest 50 entries with estimate history. Checks the entered ex-date or a unique amount within 60 days of an ex-date. Taxes and rounding can cause differences. No balances change.'),
       reviews.slice(0,50).map(r=>el('p',{},r.symbol+' · '+dateName(r.date)+' · '+money(r.amount)+' · '+
@@ -150,32 +153,34 @@ function lotReport(items) {
     output.replaceChildren(grid(fact('Realized', change(r.realized)),fact('Basis left',money(r.basis))),
       ...[...years].reverse().map(([year,v])=>grid(fact(year+' short-term',change(v.short)),fact(year+' long-term',change(v.long)))));
     if (!r.lots.length) return;
-    const price = field('Sale price per unit ($)', store.quotes[item.id]?.price ?? '', .00000001);
-    const inputs = r.lots.map(l => field(dateName(l.date)+' · '+l.quantity.toLocaleString('en-US',{maximumFractionDigits:10})+' units at '+money(l.price),0,0,l.quantity));
-    const preview = el('div', {'aria-live':'polite'});
-    function calculate() {
-      if ([price,...inputs].some(l=>!l.lastChild.validity.valid)) return preview.replaceChildren(note('Enter a price and stay within each lot’s quantity.'));
-      let short = 0, long = 0, total = 0;
-      r.lots.forEach((l,i) => {
-        const n = inputs[i].lastChild.valueAsNumber;
-        const gain = n * (price.lastChild.valueAsNumber - l.price);
-        if (longTerm(l.date,today())) long += gain;
-        else short += gain;
-        total += n * price.lastChild.valueAsNumber;
-      });
-      preview.replaceChildren(grid(fact('Proceeds',money(total)),fact('Total gain',change(long+short)),
-        fact('Short-term',change(short)),fact('Long-term',change(long))));
-    }
-    output.append(el('details', {oninput:calculate}, el('summary', {}, 'Preview selling specific lots'),
-      el('div',{class:'inside stack'},note('Enter units to sell from each remaining lot today. Excludes new fees. Changing the method or symbol resets this preview.'),
-        price, inputs, button('Estimate sale',calculate), preview)));
+    const previewLots = el('details', {}, el('summary', {}, 'Preview selling specific lots'));
+    output.append(onFirstOpen(previewLots, () => {
+      const price = field('Sale price per unit ($)', store.quotes[item.id]?.price ?? '', .00000001);
+      const inputs = r.lots.map(l => field(dateName(l.date)+' · '+units10(l.quantity)+' units at '+money(l.price),0,0,l.quantity));
+      const preview = el('div', {'aria-live':'polite'});
+      function calculate() {
+        if ([price,...inputs].some(l=>!l.lastChild.validity.valid)) return preview.replaceChildren(note('Enter a price and stay within each lot’s quantity.'));
+        let short = 0, long = 0, total = 0;
+        const end = today();
+        r.lots.forEach((l,i) => {
+          const n = inputs[i].lastChild.valueAsNumber;
+          const gain = n * (price.lastChild.valueAsNumber - l.price);
+          if (longTerm(l.date,end)) long += gain;
+          else short += gain;
+          total += n * price.lastChild.valueAsNumber;
+        });
+        preview.replaceChildren(grid(fact('Proceeds',money(total)),fact('Total gain',change(long+short)),
+          fact('Short-term',change(short)),fact('Long-term',change(long))));
+      }
+      previewLots.append(el('div',{class:'inside stack',oninput:calculate},note('Enter units to sell from each remaining lot today. Excludes new fees. Changing the method or symbol resets this preview.'),
+        price, inputs, button('Estimate sale',calculate), preview));
+    }));
   }
   if (traded[0].sum.usesLots) method.selectedIndex = 3;
-  draw();
-  return el('details', {class:'part'}, el('summary', {}, 'Tax lots & sale preview'),
+  return onFirstOpen(el('details', {class:'part'}, el('summary', {}, 'Tax lots & sale preview'),
     el('div',{class:'inside stack',onchange:e=>{if (e.target === ticker || e.target === method) draw();}},
       note('Hypothetical US holding periods using available splits and recorded fees. Excludes wash sales and tax adjustments. Choose purchase lots when recording an actual sale to override average cost for a symbol. No orders or elections are sent.'),
-      ticker,method,output));
+      ticker,method,output)), draw);
 }
 
 function taxEstimate(items) {
@@ -190,15 +195,30 @@ function taxEstimate(items) {
   });
   const shortRate=field('Short-term rate (%)','',0,100), longRate=field('Long-term rate (%)','',0,100);
   const out=el('div',{class:'stack','aria-live':'polite'});
+  const adjustments=[shortAdjustment,longAdjustment].map(label=>label.lastChild);
+  let report;
   function update() {
+    // Rate and adjustment typing changes tax only. Keep the selected year's
+    // lots unless a corporate action changed, or the review day advanced.
+    const reportYear=year.value, end=today();
+    if (report?.year===reportYear && report.end===end && items.every((i,j)=>report.facts[j]===store.facts[i.id])) {
+      report.refresh();
+      return;
+    }
+    report=null;
     const {rows,missing,short,long}=annualSales(items,store.facts,+year.value);
     if (missing.length) return out.replaceChildren(note('Review dates, costs and lots for '+missing.join(', ')+'. No partial estimate shown.'));
     const flagged=rows.filter(r=>r.prior || r.repurchased);
-    const pending=rows.filter(r=>r.reviewUntil>today());
-    const adjustments=[shortAdjustment,longAdjustment].map(label=>label.lastChild);
-    const tax=adjustments.every(input=>input.validity.valid) && gainTax(
-      short+adjustments[0].valueAsNumber,long+adjustments[1].valueAsNumber,shortRate.lastChild.valueAsNumber,longRate.lastChild.valueAsNumber);
-    const reportYear=year.value;
+    const pending=rows.filter(r=>r.reviewUntil>end);
+    let estimate=el('p');
+    function refresh() {
+      const tax=adjustments.every(input=>input.validity.valid) && gainTax(
+        short+adjustments[0].valueAsNumber,long+adjustments[1].valueAsNumber,shortRate.lastChild.valueAsNumber,longRate.lastChild.valueAsNumber);
+      const line=tax ? grid(fact('Estimated tax',money(tax.estimate)),fact('After-tax gain',change(short+long-tax.estimate))) : note('Enter both rates from 0 to 100 and valid adjustments.');
+      estimate.replaceWith(line);
+      estimate=line;
+    }
+    report={year:reportYear,end,facts:items.map(i=>store.facts[i.id]),refresh};
     const lots=el('details',{},el('summary',{},'Review sold lots ('+rows.length+')'),
       note('Sale-date units. Fees are included. The CSV contains readable private records.'),
       button('Export sold lots CSV',()=>{
@@ -223,25 +243,24 @@ function taxEstimate(items) {
       at+=20;
       if (at<rows.length) lots.append(more);
     }
-    append();
+    onFirstOpen(lots,append);
     out.replaceChildren(flagged.length || pending.length ? note('Wash-sale review · '+flagged.length+' loss lots with nearby purchases · '+pending.length+' still within 30 days. See sold lots below.') : null,
-      grid(fact('Short-term gain',change(short)),fact('Long-term gain',change(long))),
-      tax ? grid(fact('Estimated tax',money(tax.estimate)),fact('After-tax gain',change(short+long-tax.estimate))) : note('Enter both rates from 0 to 100 and valid adjustments.'),lots);
+      grid(fact('Short-term gain',change(short)),fact('Long-term gain',change(long))),estimate,lots);
+    refresh();
   }
-  update();
-  return el('details',{},el('summary',{},'Capital gains tax estimate'),el('div',{class:'stack inside',oninput:update},
+  return onFirstOpen(el('details',{},el('summary',{},'Capital gains tax estimate'),el('div',{class:'stack inside',oninput:update},
     note('US planning estimate for all recorded sales in this portfolio, including crypto. Uses selected lots and FIFO otherwise. This can differ from average-cost gains.'),
     el('label',{},'Sale year',year),shortRate,longRate,
     el('details',{},el('summary',{},'Broker tax adjustments'),
       note('Enter the net adjustment to each gain from your broker records. Use a positive amount for a disallowed loss. These adjustments affect estimated tax only and reset on year change or close. They do not update basis or the CSV.'),
       shortAdjustment,longAdjustment),out,
-    note('Offsets short and long losses within the year. Flags possible wash sales for this stock in this portfolio only. Check other accounts and substantially identical securities. Excludes automatic basis adjustments, tax brackets, carryovers, dividend taxes, surtaxes and loss deductions. Check your broker tax forms before filing.')));
+    note('Offsets short and long losses within the year. Flags possible wash sales for this stock in this portfolio only. Check other accounts and substantially identical securities. Excludes automatic basis adjustments, tax brackets, carryovers, dividend taxes, surtaxes and loss deductions. Check your broker tax forms before filing.'))), update);
 }
 
 function allocation(items, cash) {
   const held = items.filter(i => i.shares > 0);
   if (!held.length) return null;
-  const prices = held.map(i => position(i,store.quotes[i.id]) ? store.quotes[i.id].price : null);
+  const prices = held.map(i => marketValue(i,store.quotes[i.id]) !== null ? store.quotes[i.id].price : null);
   const title = el('summary', {}, 'Rebalance holdings');
   if (prices.some(p => !(p > 0))) return el('details', {class:'part'}, title, note('Prices are needed for every holding.'));
   const values = held.map((i,j) => i.shares * prices[j]);
@@ -268,7 +287,7 @@ function allocation(items, cash) {
         const {target, delta} = rows[j];
         const units = target === 0 ? item.shares : Math.abs(delta) / prices[j];
         return grid(fact(item.symbol + (noSales.checked?' projected':' target'), money(target)), fact(delta ? delta > 0 ? 'Buy' : 'Sell' : 'Hold',
-          delta ? money(Math.abs(delta)) + ' · ≈ ' + units.toLocaleString('en-US',{maximumFractionDigits:8}) + ' units' : '—'));
+          delta ? money(Math.abs(delta)) + ' · ≈ ' + units8(units) + ' units' : '—'));
       }));
   }
   const status=el('p',{class:'fine',role:'status'});
@@ -304,7 +323,7 @@ function allocation(items, cash) {
 }
 
 function simulation(items) {
-  const available = items.filter(i => position(i,store.quotes[i.id]));
+  const available = items.filter(i => marketValue(i,store.quotes[i.id]) !== null);
   if (!available.length) return null;
   const symbol = el('select', {'aria-label':'Simulated investment'}, available.map(i => el('option',{value:i.id},i.symbol+' · '+i.type)));
   const spend = field('Hypothetical purchase ($)', 1000, .01), move = field('Price change (%)',0,-100,10000);
@@ -312,7 +331,7 @@ function simulation(items) {
   function preview() {
     const q = store.quotes[symbol.value], n = +spend.lastChild.value, r = +move.lastChild.value / 100;
     if (!q || !spend.lastChild.validity.valid || !move.lastChild.validity.valid) return output.replaceChildren();
-    output.replaceChildren(grid(fact('Units at last quote',(n/q.price).toLocaleString('en-US',{maximumFractionDigits:8})),
+    output.replaceChildren(grid(fact('Units at last quote',units8(n/q.price)),
       fact('Scenario value',money(n*(1+r))), fact('Gain or loss',change(n*r))));
   }
   preview();
@@ -415,7 +434,7 @@ function exposureReport() {
 
 function statementCheck() {
   const result = el('div',{class:'stack','aria-live':'polite'});
-  const show = (v,type) => v == null ? '—' : type==='cash' ? money(v) : v.toLocaleString('en-US',{maximumFractionDigits:12});
+  const show = (v,type) => v == null ? '—' : type==='cash' ? money(v) : units12(v);
   let linked=null, request=0;
   const input = el('input',{type:'file',accept:'.csv,text/csv',hidden:true,onchange:()=>{
     const file=input.files[0];
@@ -601,8 +620,15 @@ function ledger() {
     },'quiet'))));
 }
 export function openInsights() {
-  const {items, hidden, cash} = store.state, t = totals(items, store.quotes, cash), rows = activity(items, store.facts);
+  const {items, hidden, cash} = store.state;
+  const t = !hidden && totals(items, store.quotes, cash);
+  let summary;
+  if (hidden !== 'all') {
+    const rows = activity(items, store.facts);
+    const {account,series} = portfolioHistory(store.state,store.history,store.quotes,store.facts,today());
+    summary = [accountPerformance(account),performance(rows,series?.gains),income(rows)];
+  } else summary = note('Show percentages on Portfolio to view performance.');
   openSheet('Performance & planning',el('div',{class:'stack'},
-    hidden === 'all' ? note('Show percentages on Portfolio to view performance.') : [accountPerformance(),performance(rows),income(rows)],
+    summary,
     hidden ? note('Show amounts on Portfolio to plan goals and record cash transfers.') : [lotReport(items),taxEstimate(items),ledger(),reconciliation(),statementCheck(),exposureReport(),allocation(items,cash),simulation(items),plan(t),retirementPlan(t)]));
 }

@@ -11,3 +11,18 @@ export function el(tag, props = {}, ...children) {
   return node;
 }
 export const button = (text, onclick, kind = 'secondary', more = {}) => el('button', {type: 'button', class: kind, onclick, ...more}, text);
+
+// Fill a closed disclosure once, before the animation measures its height.
+// The toggle listener also covers opening it programmatically.
+export function onFirstOpen(details, populate) {
+  const summary = details.querySelector('summary');
+  const toggle = () => { if (details.open) fill(); };
+  function fill() {
+    summary.removeEventListener('click',fill);
+    details.removeEventListener('toggle',toggle);
+    populate(details);
+  }
+  summary.addEventListener('click',fill);
+  details.addEventListener('toggle',toggle);
+  return details;
+}

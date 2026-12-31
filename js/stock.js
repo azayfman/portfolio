@@ -1,3 +1,4 @@
+import {onFirstOpen} from './dom.js';
 import {strategyButton} from './strategy-view.js';
 import {companyIndex,phase,labels,WEEK} from './events.js';
 import {research} from './research-panel.js';
@@ -365,16 +366,12 @@ function ownSection(item, total, hidden, reveal, redraw) {
     button.replaceWith(form);
     active = {button,form};
   }
-  function populate() {
-    if (rows.childElementCount) return;
+  onFirstOpen(history, () => {
     rows.append(...item.trades.toReversed().map(trade =>
       el('button', {type: 'button', class: 'trade', onclick: e => edit(e.currentTarget,trade)}, el('span', {}, el('b', {}, trade.k === 'dividend' ? `Dividend ${money(trade.n)}` : `${trade.open ? 'Owned' : trade.drip ? 'Reinvested' : trade.lots ? 'Sold · selected lots' : KINDS[trade.k]} ${count(trade.n, item)}`),
       el('small', {}, trade.open ? `No purchase date. Entered ${dateName(trade.d)}` : dateName(trade.d), trade.fx ? ' · ' + trade.fx.code : '')), el('span', {}, trade.p === null ? '' : `at ${price(trade.p)}${trade.fee ? ' · fee ' + money(trade.fee) : ''}`))),
       button('Add another', e => edit(e.currentTarget,null)));
-  }
-  // Populate before the animated disclosure measures its expanded height.
-  history.firstElementChild.addEventListener('click',populate,{once:true});
-  history.addEventListener('toggle',() => { if (history.open) populate(); });
+  });
   history.append(rows);
   box.append(history);
   if (item.type==='stock') box.append(actionForm(item,redraw));
