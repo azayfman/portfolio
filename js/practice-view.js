@@ -105,17 +105,18 @@ function orderShortcuts(ctx){
   let layout;
   function update(id,position){
     const side=position?.qty<0?'short':'buy',exit=side==='short'?'cover':'sell';
-    const key=id+' '+(position?side:'flat');
+    const linked=exitPlan(position?.guard)==='oco';
+    const key=id+' '+(position?side:'flat')+' '+linked;
     if(key===layout) return;
     layout=key;
     const open=(s,type)=>()=>ticket(ctx,s,id,null,type);
-    const pick=(label,sub,fn)=>button([el('span',{},label),el('small',{},sub)],fn,'pt-order-type',{'aria-label':label,'aria-haspopup':'dialog'});
+    const pick=(label,sub,fn)=>button([el('span',{},label),el('small',{},sub)],fn,'pt-order-type',{'aria-label':label,'aria-description':sub,'aria-haspopup':'dialog'});
     node.replaceChildren(
       pick(actions[side]+' limit',position?'Add':'Entry',open(side,'Limit')),
       ...(position?[
         pick(actions[exit]+' limit','Take profit',open(exit,'Limit')),
         pick('Stop loss','Stop market',open(exit,'Stop')),
-        pick('OCO','Link exits',()=>protection(ctx,id,true))
+        pick('OCO',linked?'Active':'Link exits',()=>protection(ctx,id,true))
       ]:[
         pick('Stop market','Buy stop',open('buy','Stop')),
         pick('Bracket','Entry + OCO',open('buy','Bracket'))

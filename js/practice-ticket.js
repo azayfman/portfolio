@@ -66,16 +66,24 @@ function guards(g,entry,initial,change){
 export function protection(ctx,id,link=false){
   const original=ctx.run().book.positions[id];
   if(!original) return;
+  // Fills can reduce a position in place while this sheet is open.
+  const {qty,tradeId,at}=original;
   const error=errorBox(),saveButton=button('Save linked exits',()=>save(false),'primary');
+  const removeButton=original.guard&&button('Remove all exits',()=>save(true));
   const g=guards(original.guard,false,link?'oco':original.guard?exitPlan(original.guard):'stop',refresh);
   const marker=el('b'),summary=row((original.qty>0?'Sell ':'Cover ')+Math.abs(original.qty)+' '+ctx.label(id),marker);
   function current(book){
     const p=book.positions[id];
-    return p&&p.qty===original.qty&&(p.tradeId??p.at)===(original.tradeId??original.at)?p:null;
+    return p&&p.qty===qty&&(p.tradeId??p.at)===(tradeId??at)?p:null;
   }
   function refresh(){
     const p=current(ctx.run().book);
-    if(!p){error.textContent='Position changed. Reopen exits to review.';saveButton.disabled=true;return;}
+    if(!p){
+      error.textContent='Position changed. Reopen exits to review.';
+      saveButton.disabled=true;
+      if(removeButton) removeButton.disabled=true;
+      return;
+    }
     marker.textContent=price(p.mark)+(ctx.block(id)?' · last mark':'');
     saveButton.textContent=g.mode()==='oco'?'Save OCO exits':'Save linked exits';
   }
@@ -89,9 +97,9 @@ export function protection(ctx,id,link=false){
       closeSheet();
     }catch(e){error.textContent=e.message;}
   }
-  const form=el('div',{class:'pt-form'},summary,g.nodes,
+  const form=el('div',{class:'pt-form',oninput:()=>{if(!saveButton.disabled) error.textContent='';}},summary,g.nodes,
     hint('Applies to the full remaining position until closed or removed.'+(id.startsWith('stock:')&&!ctx.replay()?' Exits wait for regular hours.':'')),
-    error,saveButton,original.guard&&button('Remove all exits',()=>save(true)));
+    error,saveButton,removeButton);
   refresh();
   openSheet(ctx.label(id)+' exits',form);
   ctx.watch(()=>{if(!form.closest('dialog[open]')) return false;refresh();return true;});
@@ -145,7 +153,7 @@ export function ticket(ctx,side,id,existing,shortcut=''){
   const initial=shortcut==='Limit'||shortcut==='Stop'?shortcut:outside()?'Limit':'Market';
   const kind=options({Market:'Market',Limit:name+' limit',Stop:'Stop market'},existing?.kind??initial),target=number(existing?.target);
   const heading=el('span'),guidance=hint(''),planNote=hint('');
-  const g=open?guards(existing?.bracket,true,shortcut==='Bracket'?'oco':exitPlan(existing?.bracket),refresh):null;
+  const g=open?guards(existing?.bracket,true,shortcut==='Bracket'?'oco':exitPlan(existing?.bracket),revise):null;
   const duration=options(['Day','Good till canceled'],existing&&!existing.expires?'Good till canceled':'Day');
   const suggested=defaults.challenge==='Buy the rumor'?'Rumor':defaults.challenge;
   const tag=options(tags,existing?.tag??suggested),emotion=options(emotions,existing?.emotion),
@@ -162,17 +170,18 @@ export function ticket(ctx,side,id,existing,shortcut=''){
     try{
       const {max,cut}=read();
       method.value=units;size.value=!open&&f===1?held():cut(max*f);
-      refresh();
+      revise();
     }catch(e){alert.textContent=e.message;}
   },'pt-chip'));
   const presets=open&&(defaults.quickDollars||[]).map(n=>button('$'+n,()=>{
-    method.value='Dollars';size.value=n;refresh();
+    method.value='Dollars';size.value=n;revise();
   },'pt-chip'));
   function read(required=false){
     const b=without(current(),existing),raw=ctx.quote(id),v=totals(b),pending=kind.value!=='Market';
     const q=raw&&outside()?{...raw,extended:true}:raw;
     const now=ctx.replay()?q.at:Date.now(),extended=stock&&!ctx.replay()&&extendedHours(b)&&kind.value==='Limit';
     const mid=pending?target.valueAsNumber:q?.price;
+    if(required&&pending&&!(mid>0)) throw Error('Enter a positive '+kind.value.toLowerCase()+' price.');
     const {cut,unit,max,dollars}=orderSizing(b,id,side,kind.value,mid,q,v);
     const qty=method.value===units?size.valueAsNumber:dollars(size.valueAsNumber);
     const bracket=g?.read(required);
@@ -242,7 +251,8 @@ export function ticket(ctx,side,id,existing,shortcut=''){
       else alert.textContent=e.message;
     }
   }
-  const form=el('div',{class:'pt-form pt-ticket',oninput:refresh,onchange:refresh},
+  function revise(){alert.textContent='';refresh();}
+  const form=el('div',{class:'pt-form pt-ticket',oninput:revise,onchange:revise},
     compact?orderOptions:[typeFields,conditions],guidance,
     field('Amount',size),el('div',{class:'pt-quick'},quick),!!presets?.length&&el('div',{class:'pt-wrap'},presets),
     open&&el('div',{class:'pt-exits'},el('b',{},'Linked exits'),g.nodes,planNote),
@@ -251,5 +261,5 @@ export function ticket(ctx,side,id,existing,shortcut=''){
     el('div',{class:'pt-submit'},alert,submit));
   refresh();
   openSheet(heading,form);
-  ctx.watch(()=>{if(!form.isConnected||submitted) return false;refresh();return true;});
+  ctx.watch(()=>{if(!form.closest('dialog[open]')||submitted) return false;refresh();return true;});
 }

@@ -406,13 +406,25 @@ try {
   assert.equal((await book()).positions['crypto:BTC'].guard,null);
   await click('Sell limit',view);
   await sheet.getByLabel('Limit price ($)').fill('9800');
+  await amount.fill('0.05');
   await click('Place sell limit');await close();
+  // A partial fill while entering protection must invalidate the old size.
+  await click('OCO',view);
   await page.clock.setFixedTime(new Date(start+38750));await emit(9900);
   assert.equal((await book()).fills.at(-1).reason,'Limit');
+  await sheet.getByRole('button',{name:'Save OCO exits',disabled:true}).waitFor();
+  await click('Close');await close();
+  await click('Stop loss',view);
+  assert.equal(await amount.inputValue(),'0.05');
+  await sheet.getByLabel('Stop price ($)').fill('9750');
+  await click('Place sell stop market');await close();
+  await page.clock.setFixedTime(new Date(start+39750));await emit(9700);
+  assert.equal((await book()).fills.at(-1).reason,'Stop');
+  assert.ok((await book()).fills.at(-1).price<9700);
   assert.deepEqual((await book()).positions,{});
   assert.deepEqual(await ledger(),saved);
   await view.getByRole('button',{name:'Bracket',exact:true}).waitFor();
-  await view.locator('.pt-price').filter({hasText:'9,900'}).waitFor();
+  await view.locator('.pt-price').filter({hasText:'9,700'}).waitFor();
   const count=(await book()).fills.length;
   await page.keyboard.press('b');await submitBuy(false);
   await click('Close');await close();

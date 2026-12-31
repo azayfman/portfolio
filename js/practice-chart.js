@@ -1,6 +1,6 @@
 import {el,button} from './dom.js';
 import {combineMinutes} from './practice-replay.js';
-import {trailing} from './practice-engine.js';
+import {actions,trailing} from './practice-engine.js';
 
 const et = new Intl.DateTimeFormat('en-US',{timeZone:'America/New_York',hour:'2-digit',minute:'2-digit',hourCycle:'h23'});
 const etSeconds = new Intl.DateTimeFormat('en-US',{timeZone:'America/New_York',hour:'2-digit',minute:'2-digit',second:'2-digit',hourCycle:'h23'});
@@ -47,7 +47,10 @@ function tradingLevels(position,orders,id) {
     result.push(['Avg',position.avg,'ink'],['Stop',position.guard?.stop,'down'],
       ['TP',position.guard?.take,'up'],['Trail',trailing(position),'down']);
   }
-  for(const o of orders) if(o.id===id) result.push([o.kind,o.target,'wait']);
+  for(const o of orders) if(o.id===id&&!o.activated){
+    const label=actions[o.side]?actions[o.side]+' '+o.kind.toLowerCase():o.kind;
+    result.push([label,o.target,'wait']);
+  }
   return result.filter(([,value])=>Number.isFinite(value));
 }
 
