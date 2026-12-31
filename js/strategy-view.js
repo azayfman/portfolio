@@ -91,6 +91,44 @@ function breakdown(row,k,h,select){
   }
   return main;
 }
+const lessons=[
+  'Each active pattern with enough history contributes one vote and the same weight in the average. For example, rise rates of 60% and 50% average to 55%. A tie in the votes gives Hold. Several patterns may reflect the same price move.',
+  'Compare the average close over 20 sessions with the last 50. A higher short average suggests an uptrend. A lower one suggests a downtrend. Both averages lag sudden reversals.',
+  'A 50-session average above the 200 signals a long-term uptrend. Below it signals a downtrend. The signal lasts while the averages stay in that order, even months after they cross.',
+  'Exponential averages give recent prices more weight. When the 8-session average is above the 13 and the 13 above the 21, momentum points up. Reverse the order for a bearish setup. Mixed order is inactive.',
+  'Subtract the 26-session exponential average from the 12-session average. When that difference exceeds its own 9-session exponential average, momentum is bullish. Below it, momentum is bearish. Sideways markets can trigger frequent changes.',
+  'The relative strength index compares recent gains and losses. A 14-session reading above 55 suggests buying pressure. Below 45 suggests selling pressure. The middle range gives no setup.',
+  'This looks for a rebound when the 14-session relative strength index drops below 30, or a pullback above 70. Strong trends can stay overextended for a long time.',
+  'The bands sit two standard deviations from the 20-session average. A close below the lower band suggests a rebound. Above the upper band suggests a pullback. A breakout can keep running instead.',
+  'A close above the previous 20 closing prices suggests an upward breakout. A close below all 20 suggests a downward breakout. A quick return inside the range can invalidate the move.',
+  'Compare the latest close with the close 10 sessions earlier. A gain is bullish and a loss bearish. A single unusual close at either end can dominate this comparison.',
+  'Compare today’s close with prices 5, 21 and 63 sessions ago. Gains at all three horizons are bullish. Losses at all three are bearish. Mixed moves give no setup.',
+  'Three falling closes in a row suggest a rebound. Three rising closes suggest a pullback. This assumes a short streak may reverse even though strong trends can continue.',
+  'Williams %R locates the close within the last 14 sessions’ trading range. Below −80 suggests a rebound near the bottom. Above −20 suggests a pullback near the top. A narrow range can exaggerate small moves.',
+  'Compare the opening and closing prices of two consecutive candles. A rising body covering the prior falling body is bullish. A falling body covering a rising one is bearish. The wicks do not count.',
+  'Volume must reach twice the average of the preceding 20 sessions. A higher close then signals buying pressure and a lower close selling pressure. One-off events can distort volume.',
+  'On-balance volume adds volume on rising closes and subtracts it on falling closes. A positive 10-session total is bullish and a negative total bearish. A single high-volume session can dominate.'
+];
+function guide(rule,horizon,back){
+  const k=+rule.value, h=+horizon.value;
+  const direction=k?'the selected setup':'the majority of qualifying setups';
+  const line=(label,text)=>el('div',{class:'stack'},el('span',{},badge({label})),el('p',{},text));
+  openSheet('Strategy guide',el('div',{class:'stack patterns'},
+    button('Back',back,'quiet'),
+    el('h3',{},rule.selectedOptions[0].textContent),
+    el('p',{},lessons[k]),
+    el('h3',{},h===1?'Next session':'Next 5 sessions'),
+    el('p',{},'For this symbol, the app finds earlier setups pointing the same way and compares each closing price with the close '+(h===1?'one session':'five sessions')+' later. Stocks use trading sessions. Crypto uses UTC days.'),
+    fine('Each pattern needs '+minimum+' completed matches. Counts start at the newest known outcome and skip overlapping windows within each pattern. The usual rate uses all non-overlapping windows for the same symbol and period.'),
+    el('h3',{},'How signals are assigned'),
+    line('Buy','When '+direction+' points up, the historical rise rate must reach '+threshold+'% and exceed the usual rise rate by at least '+advantage+' percentage points.'),
+    line('Sell','When '+direction+' points down, the historical fall rate must reach '+threshold+'% and exceed the usual fall rate by at least '+advantage+' percentage points.'),
+    line('Hold','There is enough evidence to calculate rates, but the direction or the historical advantage is unclear.'),
+    el('p',{},'Unrated means the setup is inactive, history is missing or too old, or too few matches qualify.'),
+    fine('These thresholds are screening rules. Historical frequencies exclude trading costs and dividends. They cannot predict your return or account for your personal risk.'),
+    button('Back to ratings',back)));
+}
+
 function detail(row,back,k=0,h=5){
   const rule=chooser(), horizon=periods(), result=el('div',{class:'stack'});
   rule.value=k; horizon.value=h;
@@ -102,7 +140,10 @@ function detail(row,back,k=0,h=5){
   }
   rule.onchange=horizon.onchange=refresh;
   refresh();
-  openSheet(row.symbol+' patterns',el('div',{class:'stack patterns'},button('Back',back,'quiet'),rule,horizon,result));
+  const region=el('div',{class:'stack patterns'},button('Back',back,'quiet'),rule,horizon,
+    button('Explain this strategy',()=>guide(rule,horizon,show),'quiet'),result);
+  function show(){openSheet(row.symbol+' patterns',region);}
+  show();
 }
 export function strategyButton(item,back){
   return button('Strategy ratings',async e=>{
@@ -159,11 +200,14 @@ export function strategyBoard(scope='all'){
   search.oninput=reset;
   for(const input of [rule,horizon,universe,sort,action]) input.onchange=reset;
   const warning=el('div');
-  region.append(rule,controls,search,el('div',{class:'pattern-controls'},action,sort),caption,warning,method(),body);
+  const learn=button('Explain this strategy',()=>guide(rule,horizon,show),'quiet');
+  learn.disabled=true;
+  region.append(rule,learn,controls,search,el('div',{class:'pattern-controls'},action,sort),caption,warning,method(),body);
   show();
   async function load(){
     caption.replaceChildren(fine('Checking the daily market file…'));
     const data=await download();
+    learn.disabled=false;
     if(!region.isConnected) return;
     const cutoff={stock:latest('stock')-3*DAY,crypto:latest('crypto')-3*DAY};
     rows=[...withWatchlist(data).values()].map(row=>({...row,expired:row.s?.at<cutoff[row.type]}));
