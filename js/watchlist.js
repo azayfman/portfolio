@@ -12,7 +12,7 @@ import {keyNotice, removeSymbol, row} from './portfolio.js';
 import {play} from './motion.js';
 
 const LONG = 8; // a shorter list needs no search box
-let editing = false;
+let editing = false, subset='';
 const search = searchBox('Search your list', () => app.render()), text = () => search.firstChild.value.trim().toLowerCase();
 
 import {account,disk} from './accounts.js';
@@ -278,7 +278,9 @@ export function watchlistView() {
   }
   if (editing) return [el('div', {class: 'line'}, el('p', {class: 'fine'}, 'Drag to set My order. Pins take priority on the watchlist.'), button('Done', () => { editing = false; app.render(); }, 'quiet')), editor(items)];
   const groups = [...new Set(items.map(i => i.group).filter(Boolean))].sort(), group = groups.includes(store.state.group) ? store.state.group : '', q = items.length > LONG ? text() : '';
-  const found = items.filter(i => (!group || i.group === group) && (!q || i.symbol.toLowerCase().includes(q) || (store.nameOf(i) ?? '').toLowerCase().includes(q)));
+  const selections=[['','Everything'],['pinned','Pinned'],['stock','Stocks'],['crypto','Crypto'],['alerts','Targets'],['ungrouped','Ungrouped']];
+  const includes=i=>!subset || (subset==='pinned'?i.pinned:subset==='alerts'?i.above||i.below:subset==='ungrouped'?!i.group:i.type===subset);
+  const found = items.filter(i => includes(i) && (!group || i.group === group) && (!q || i.symbol.toLowerCase().includes(q) || (store.nameOf(i) ?? '').toLowerCase().includes(q)));
   const list = sorted(found, store.quotes, sort), shown = [...list.filter(i => i.pinned), ...list.filter(i => !i.pinned)];
   app.order = shown.map(i => i.id);
   return [...reached(found), keyNotice(found), store.state.hideBreadth ? null : breadth(found),
@@ -286,11 +288,13 @@ export function watchlistView() {
       found.length && store.state.hidden !== 'all' ? button('Heatmap',()=>mapSheet(found),'quiet') : null,
       found.length ? button('Bulk edit',()=>bulkSheet(found),'quiet') : null),
     items.length > LONG ? search : null,
+    items.length>2 || subset ? chips('Watchlist filter',selections,subset,value=>{subset=value;app.render();}) : null,
     groups.length ? chips('Group', [['', 'All'], ...groups.map(g => [g, g])], group, g => { store.set({group: g}); app.render(); }) : null,
     items.length > 2 ? chips('Order', [['added', 'My order'], ['up', 'Gainers'], ['down', 'Losers'], ['name', 'A to Z']], sort, how => { store.set({sort: how}); app.render(); }) : null,
     shown.length ? el('ul', {class: 'list watch-prices'},
       el('li', {class: 'price-head'}, el('span', {}, 'Symbol'), el('span', {}, '1 month'), el('span', {}, 'Price · day')),
-      shown.map(i => row(i))) : el('p', {class: 'fine'}, 'Nothing on your list matches.'),
+      shown.map(i => row(i))) : el('div', {class:'stack'},'Nothing on your list matches.',
+      button('Clear watchlist filters',()=>{subset='';search.firstChild.value='';store.set({group:''});app.render();},'quiet')),
     button('Price coverage',coverageSheet,'quiet wide'),
-    items.length > 1 && !q && !group ? button('Reorder or remove', () => { editing = true; store.set({sort: 'added'}); app.render(); }, 'quiet wide') : null];
+    items.length > 1 && !q && !group && !subset ? button('Reorder or remove', () => { editing = true; store.set({sort: 'added'}); app.render(); }, 'quiet wide') : null];
 }
