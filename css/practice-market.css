@@ -10,3 +10,10 @@
 .pm-columns small { display:block; font-size:.68rem; font-weight:450; color:var(--soft) }
 .pm-state { grid-column:1/-1 }
 .pm-muted span { color:var(--soft) }
+.pm-refresh { margin:10px 0 }
+.pm-refresh [aria-pressed=true] { color:var(--on-accent); background:var(--action) }
+.pm-book { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:10px; margin-top:6px }
+.pm-depth > div { display:grid; grid-template-columns:minmax(0,1.5fr) minmax(0,1fr); gap:4px; margin-top:3px; padding:6px 2px; font-size:clamp(.72rem,3vw,.9rem); letter-spacing:-.025em }
+.pm-depth > .up, .pm-depth > .down { font-weight:600; background:linear-gradient(90deg,color-mix(in srgb,currentColor 10%,transparent) var(--level,0%),transparent var(--level,0%)) }
+.pm-depth span { text-align:right }
+.pm-stale .pm-depth > div { color:var(--soft); background:none }

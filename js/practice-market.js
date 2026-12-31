@@ -123,8 +123,110 @@ function scanner(ctx,focus){
   return {node,update,reset};
 }
 
+const currency=new Intl.NumberFormat('en-US',{style:'currency',currency:'USD',minimumFractionDigits:2,maximumFractionDigits:10});
+function levels(raw,stock=false){
+  const read=(data,direction)=>{
+    if(!Array.isArray(data)||!data.length) throw Error('Empty book');
+    const rows=data.slice(0,5).map(([p,s])=>[+p,+s]);
+    if(rows.some(([p,s],i)=>!Number.isFinite(p)||p<=0||(!stock&&(!Number.isFinite(s)||s<=0))||
+      (i&&(p-rows[i-1][0])*direction<=0))) throw Error('Invalid level');
+    return rows;
+  };
+  const bids=read(raw.bids,-1),asks=read(raw.asks,1);
+  if(bids[0][0]>asks[0][0]||raw.auction_mode) throw Error('Unavailable book');
+  return {bids,asks};
+}
+function ladder({bids,asks}){
+  const max=Math.max(1e-12,...bids.concat(asks).map(([,s])=>s||0));
+  const column=(title,rows,tone)=>el('div',{class:'pm-depth'},
+    el('div',{class:'pt-hint'},title,el('span',{},'Size')),
+    rows.map(([p,s])=>{
+      const node=el('div',{class:tone},currency.format(p),el('span',{},s>0?size(s):'—'));
+      if(s>0) node.style.setProperty('--level',(100*s/max)+'%');
+      return node;
+    }));
+  return el('div',{class:'pm-book'},column('Bid',bids,'up'),column('Ask',asks,'down'));
+}
+
+function depth(ctx){
+  const title=el('summary'),status=hint(''),table=el('div'),notes=hint('');
+  const refresh=button('Refresh',load,'pt-chip'),auto=button('Auto · 15s',toggle,'pt-chip',{'aria-pressed':'false'});
+  const controls=el('div',{class:'pt-wrap pm-refresh'},refresh,auto);
+  const node=el('details',{class:'pt-tape'},title,status,table,controls,notes);
+  let id,request,mark,error,automatic=false,next=0,lastQuote;
+  function toggle(){
+    automatic=!automatic;
+    auto.setAttribute('aria-pressed',String(automatic));
+    update(Date.now());
+  }
+  function clear(){
+    request?.abort();request=mark=lastQuote=null;error='';next=0;automatic=false;
+    auto.setAttribute('aria-pressed','false');table.replaceChildren();
+    status.textContent='';refresh.disabled=false;
+  }
+  function reset(){id=null;node.open=false;clear();}
+  function render(now){
+    const age=mark?Math.max(0,Math.floor((now-mark.at)/1000)):0;
+    const stale=!!mark&&(age>=20||!!error);
+    const timing=mark?(stale?'Stale · ':'')+(mark.timed?'Snapshot ':'Received ')+age+'s ago':'';
+    set(status,[error,timing,request?'Fetching depth…':''].filter(Boolean).join(' · '));
+    table.classList.toggle('pm-stale',stale);
+    refresh.disabled=!!request;
+  }
+  async function load(){
+    if(request||!node.open||ctx.replay()||!id?.startsWith('crypto:')||document.hidden) return;
+    const mine=request=new AbortController();
+    const started=Date.now();
+    render(started);
+    try{
+      const result=await getJSON('https://api.exchange.coinbase.com/products/'+encodeURIComponent(symbol(id))+'-USD/book?level=2',mine.signal);
+      if(mine!==request||ctx.replay()||id!==ctx.run().id) return;
+      const book=levels(result),at=Date.parse(result.time),timed=Number.isFinite(at);
+      if(timed&&at>Date.now()+5000) throw Error('Timestamp mismatch');
+      mark={at:timed?at:started,timed};
+      table.replaceChildren(ladder(book));error='';
+    }catch(e){
+      if(mine!==request) return;
+      error=e.kind==='limit'?'Coinbase rate limit':e.kind==='unknown'?'No USD order book':'Depth refresh failed';
+    }finally{
+      if(mine===request){
+        request=null;next=Date.now()+(error?60000:15000);
+        render(Date.now());
+      }
+    }
+  }
+  function update(now){
+    if(ctx.replay()) return;
+    const active=ctx.run().id,stock=active.startsWith('stock:');
+    if(id!==active){
+      clear();id=active;
+      title.textContent=(stock?'Top of book':'Level 2')+' · '+symbol(id);
+      controls.hidden=stock;
+      notes.textContent=stock?'Stock depth is unavailable. Bid and ask appear only if the feed supplies them.':
+        'Coinbase USD · Five price levels per side. Bars show relative size. Full book snapshots can use over 1 MB each.';
+    }
+    if(!node.open) return;
+    if(stock){
+      const q=ctx.quote(id),blocked=ctx.block(id);
+      if(blocked||!q?.bid||!q.ask||q.ask<q.bid){
+        set(status,blocked||'No bid or ask in this feed.');
+        if(lastQuote){table.replaceChildren();lastQuote=null;}
+      }else if(q!==lastQuote){
+        set(status,'Latest quoted prices');
+        table.replaceChildren(ladder(levels({bids:[[q.bid,q.bidSize]],asks:[[q.ask,q.askSize]]},true)));
+        lastQuote=q;
+      }
+    }else{
+      if(!next||automatic&&now>=next) load();
+      render(now);
+    }
+  }
+  node.ontoggle=()=>node.open?update(Date.now()):clear();
+  return {node,update,reset};
+}
+
 export function marketTools(ctx,focus){
-  const parts=[bulletin(ctx),scanner(ctx,focus)];
+  const parts=[bulletin(ctx),scanner(ctx,focus),depth(ctx)];
   const node=el('div',{class:'pm-tools',hidden:true},parts.map(p=>p.node));
   let dead=false;
   function reset(){node.hidden=true;for(const p of parts) p.reset();}
