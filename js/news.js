@@ -134,14 +134,44 @@ export function headlines(store, kind = 'all', only = null, {query = '', free = 
 // The same story from several outlets becomes one entry, led by one that is free to read, with the others under "more".
 const COMMON = new Set('about after again against amid and are but can could from has have here how into its more new not now off over says than that the their them these they this top what when where why will with year'.split(' '));
 const gist = t => new Set((t.toLowerCase().replace(/\bu\.s\./g, 'us').match(/[a-z0-9]{2,}/g) ?? []).filter(w => !COMMON.has(w)).map(w => w.length > 4 ? w.replace(/(ing|ed|es|s)$/, '') : w));
+const windowMs = 36 * 3_600_000;
+const overlap = (shared, a, b) => shared >= 4 && shared / Math.min(a.size, b.size) >= .6;
 export function bundle(list) {
-  const out = [];
+  const out = [], byType = new Map();
   for (const n of list) {
-    const words = gist(n.t), type = phase(n.t), same = n.k === 'community' ? null : out.find(g => g.type === type && g.k !== 'community' && Math.abs(g.at - n.at) < 36 * 3_600_000 && !g.all.some(x => x.s === n.s) && (() => {
-      const shared = [...words].filter(w => g.words.has(w)).length;
-      return shared >= 4 && shared / Math.min(words.size, g.words.size) >= .6;
-    })());
-    if (same) same.all.push(n); else out.push({words, type, k: n.k, at: n.at, all: [n]});
+    const words = gist(n.t);
+    if (n.k === 'community' || words.size < 4) {
+      out.push({all:[n]});
+      continue;
+    }
+    const type = phase(n.t);
+    if (!byType.has(type)) byType.set(type, new Map());
+    const index = byType.get(type);
+    // Count shared terms only for plausible matches. Index just the first
+    // article of each bundle, and prefer the earliest qualifying bundle
+    // regardless of the order in which the words occur.
+    let same;
+    const counts = new Map();
+    for (const word of words) {
+      const groups = index.get(word);
+      if (!groups) continue;
+      for (const g of groups) {
+        if (same && same.order <= g.order) break;
+        if (!(Math.abs(g.at - n.at) < windowMs)) continue;
+        const shared = (counts.get(g) ?? 0) + 1;
+        counts.set(g, shared);
+        if (overlap(shared, words, g.words) && !g.all.some(x => x.s === n.s)) same = g;
+      }
+    }
+    if (same) same.all.push(n);
+    else {
+      const group = {words, order:out.length, at:n.at, all:[n]};
+      out.push(group);
+      for (const word of words) {
+        if (!index.has(word)) index.set(word, []);
+        index.get(word).push(group);
+      }
+    }
   }
   return out.map(({all}) => { const lead = all.find(n => !isPaid(n)) ?? all[0]; return {...lead, more: all.filter(n => n !== lead)}; });
 }
@@ -161,15 +191,26 @@ export function evidenceKey(raw) {
 }
 
 // Combine all overlapping groups, including a repost bridging two clusters.
+function similar(a,b) {
+  if (a.n.k === 'community' || b.n.k === 'community' || !(Math.abs(a.n.at-b.n.at) < windowMs)) return false;
+  if ((a.type ??= phase(a.n.t)) !== (b.type ??= phase(b.n.t))) return false;
+  const left = a.words ??= gist(a.n.t), right = b.words ??= gist(b.n.t);
+  let shared=0;
+  for (const word of left) if (right.has(word)) shared++;
+  return overlap(shared,left,right);
+}
 export function reportingGroups(list) {
   const groups = [];
-  const source = s => outletOf(s) === 'other' ? String(s ?? '').toLowerCase().trim() : outletOf(s);
+  const source = s => {
+    const id=outletOf(s);
+    return id==='other' ? String(s ?? '').toLowerCase().trim() : id;
+  };
   for (const n of list) {
     const row = {n, url:evidenceKey(n.u), from:source(citedPublisher(n.t) ?? n.s),
       outlet:source(n.s), text:plain(n.t)};
     const matches = groups.filter(g => g.some(other =>
       (row.url && other.url === row.url) || other.from === row.from ||
-      other.outlet === row.outlet || row.text === other.text || bundle([n,other.n]).length === 1));
+      other.outlet === row.outlet || row.text === other.text || similar(row, other)));
     for (const group of matches) groups.splice(groups.indexOf(group),1);
     groups.push([row,...matches.flat()]);
   }
