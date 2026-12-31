@@ -2,8 +2,8 @@ import {el,button} from './dom.js';
 import {openSheet,closeSheet} from './sheet.js';
 import {store} from './core.js';
 import {money} from './math.js';
-import {newBook,settings} from './practice-engine.js';
-import {exercise,archive} from './practice-account.js';
+import {newBook,settings,totals} from './practice-engine.js';
+import {exercise,archive,switchAccount,accountName} from './practice-account.js';
 import {library,bundled,validateTape} from './practice-replay.js';
 import {minuteBars} from './practice-feed.js';
 import {row,pair,field,options,number,hint,errorBox,pnl} from './practice-ticket.js';
@@ -33,42 +33,100 @@ export function choose(ctx){
     el('h3',{},'Crypto'),chips(['BTC','ETH','SOL','XRP','DOGE','ADA'].map(s=>'crypto:'+s)),hint('Coinbase USD markets · 24/7 · no key needed.'),
     watch.length>0&&[el('h3',{},'From your tracker'),chips(watch)]));
 }
-const fields={leverage:'Leverage (×)',maintenance:'Maintenance (%)',commission:'Fee per fill ($)',spread:'Full spread (bps)',slip:'Slippage (bps)',borrow:'Loan APR (%)',shortRate:'Short APR (%)'};
+const fields={leverage:'Leverage (×)',maintenance:'Maintenance (%)',commission:'Fee per fill ($)',spread:'Full spread (bps)',
+  slip:'Slippage (bps)',impact:'Size impact (bps)',borrow:'Loan APR (%)',shortRate:'Short APR (%)',
+  latency:'Order delay (ms)',participation:'Volume cap (%)',maxAge:'Max price age (s)',buffer:'Max buffer (%)',
+  maxTradeLoss:'Position loss ($)',maxDayLoss:'Daily loss ($)',maxDrawdown:'Drawdown (%)',
+  defaultDollars:'Default order ($)',goal:'Profit target ($)',maxDrift:'Recheck move (bps)'};
+const checks={cashOnly:'Cash only · 1×, long only',noShort:'Disable short selling',wholeShares:'Whole US shares only',
+  extended:'Extended hours · stock limits',confirmClose:'Confirm quick exits',sounds:'Sound on fills and alerts',shortcuts:'Keyboard shortcuts'};
+const extra={defaultDollars:0,quickDollars:[],maxDrift:10,goal:0,sounds:false,shortcuts:false,confirmClose:true};
+const group=(title,...nodes)=>el('details',{},el('summary',{},title),el('div',{class:'pt-stack'},nodes));
+function accounts(ctx){
+  const data=ctx.state(),name=el('input',{maxlength:32,placeholder:'Account name'}),initial=number(10000),error=errorBox();
+  function change(index){
+    try{
+      ctx.edit(d=>switchAccount(d,index,name.value,initial.valueAsNumber));
+      closeSheet();ctx.restart();
+    }catch(e){error.textContent=e.message;}
+  }
+  return group('Account · '+accountName(data),
+    hint('Each account has its own cash, orders, replay and results. Live positions stay monitored across accounts while the app is visible.'),
+    (data.others||[]).map((a,i)=>row(el('b',{},accountName(a)),money(totals(a.live.book).value),
+      button('Switch',()=>change(i),'pt-link',{'aria-label':'Switch to '+accountName(a)}))),
+    pair(field('New account',name),field('Capital ($)',initial)),error,button('Create account',()=>change(-1)));
+}
 export function setup(ctx){
   const {book:b}=ctx.run(),error=errorBox(),initial=number(b.initial),goal=options(Object.keys(exercise),b.challenge),
-    info=hint(exercise[b.challenge]),controls=Object.fromEntries(Object.keys(fields).map(k=>[k,number(b[k])]));
-  goal.onchange=()=>info.textContent=exercise[goal.value];
+    values={...newBook(),...extra,...b},info=hint(exercise[b.challenge]),
+    controls=Object.fromEntries(Object.keys(fields).map(k=>[k,number(values[k])])),
+    toggles=Object.fromEntries(Object.keys(checks).map(k=>[k,el('input',{type:'checkbox',checked:values[k]})])),
+    path=options({adverse:'Lower ending equity',favorable:'Higher ending equity'},values.replayPath),
+    quick=el('input',{value:values.quickDollars.join(', '),placeholder:'100, 500, 1000',maxlength:64});
+  const toggle=k=>el('label',{class:'pt-check'},toggles[k],checks[k]);
+  const inputs=(...keys)=>pair(...keys.map(k=>field(fields[k],controls[k])));
+  function restrictions(){
+    info.textContent=exercise[goal.value];
+    controls.leverage.disabled=toggles.cashOnly.checked;
+    if(toggles.cashOnly.checked) controls.leverage.value='1';
+    toggles.extended.disabled=goal.value==='Day trading';
+    calc();
+  }
   const margin=hint('');
   const calc=()=>margin.textContent=controls.leverage.valueAsNumber>=1?'Initial margin '+(100/controls.leverage.valueAsNumber).toFixed(2)+'%. Keep maintenance at or below this level.':'Enter leverage from 1× to 10×.';
-  controls.leverage.oninput=calc;calc();
+  controls.leverage.oninput=calc;goal.onchange=toggles.cashOnly.onchange=restrictions;restrictions();
   const history=ctx.state().history;
   function apply(reset){
     try{
-      if(reset&&(b.orders.length||b.fills.length)&&!confirm('Reset this account and clear all trades, positions and orders? Only a summary will remain.')) return;
+      if(reset&&(b.orders.length||b.fills.length||b.alerts?.length)&&!confirm('Reset this account and clear all trades, positions, alerts and orders? Only a summary will remain.')) return;
+      const opts={replayPath:path.value};
+      for(const [k,v] of Object.entries(controls)) opts[k]=v.valueAsNumber;
+      for(const [k,v] of Object.entries(toggles)) opts[k]=v.checked;
+      for(const k of ['defaultDollars','goal','maxDrift']){
+        if(!(opts[k]>=0&&opts[k]<=1e10)) throw Error('Check '+fields[k]+'.');
+      }
+      const sizes=quick.value.trim()?quick.value.trim().split(/[, ]+/).map(Number):[];
+      if(sizes.length>5||sizes.some(n=>!(n>=.01&&n<=1e10))) throw Error('Enter up to five positive amounts, separated by commas.');
       ctx.edit((data,r)=>{
         if(goal.value==='Beat SPY'&&r.tape&&r.tape.source!=='Marilux') throw Error('Choose a built-in replay to compare against SPY.');
         const busy=r.book.fills.length||r.book.orders.length;
-        if(reset||!busy){
+        if(reset||!busy&&initial.valueAsNumber!==r.book.initial){
+          const alerts=r.book.alerts;
           archive(data,data.mode);
           r.book=newBook(initial.valueAsNumber);
+          if(!reset&&alerts) r.book.alerts=alerts;
           if(reset&&r.tape) r.index=29;
-        }else if(initial.valueAsNumber!==r.book.initial||goal.value!==r.book.challenge) throw Error('Reset this account to change starting capital or trading mode.');
+        }else if(busy&&(initial.valueAsNumber!==r.book.initial||goal.value!==r.book.challenge)) throw Error('Reset this account to change starting capital or trading mode.');
+        if(!opts.extended&&r.book.orders.some(o=>o.extended)) throw Error('Cancel extended-hours orders first.');
         r.book.challenge=goal.value;
-        settings(r.book,Object.fromEntries(Object.entries(controls).map(([k,v])=>[k,v.valueAsNumber])));
+        settings(r.book,opts);
+        for(const key of Object.keys(extra)) r.book[key]=key==='quickDollars'?[...new Set(sizes)]:opts[key];
       });
+      if(opts.sounds){ctx.enableSounds();ctx.ping();}
       closeSheet();ctx.restart();
     }catch(e){error.textContent=e.message;}
   }
   openSheet(ctx.replay()?'Replay settings':'Trading settings',el('div',{class:'pt-form'},
-    field('Starting capital ($)',initial),field('Trading mode',goal),info,
-    pair(field(fields.leverage,controls.leverage),field(fields.maintenance,controls.maintenance)),margin,
-    el('details',{},el('summary',{},'Fees, spread & interest'),
-      el('div',{class:'pt-pair'},Object.keys(fields).slice(2).map(k=>field(fields[k],controls[k]))),
+    accounts(ctx),field('Starting capital ($)',initial),field('Trading mode',goal),info,
+    inputs('leverage','maintenance'),margin,
+    group('Risk limits & goals',inputs('maxTradeLoss','maxDayLoss','maxDrawdown','goal'),
+      hint('Set zero to disable. Position limits close that position. A daily or peak drawdown breach blocks entries and closes positions on eligible prices. Daily limits reset on the next New York date in Live. A drawdown lock lasts until reset or disabled. Gaps can increase losses. Profit targets track progress only.')),
+    group('Execution & liquidity',inputs(...(ctx.replay()?[]:['maxAge','latency']),'participation','impact'),
+      !ctx.replay()&&hint('Price age from 1 to 15 seconds. Delay from 0 to 10,000 ms. Delayed orders wait for a subsequent eligible trade.'),
+      hint('A volume cap splits orders across prints or replay bars and waits when volume is missing. Impact adds up to 500 bps of slippage at one full print of size. Zero disables either model. Protective and quick exits bypass delay and volume caps.'),
+      ctx.replay()&&[field('Ambiguous bars',path),hint('Compare high-first and low-first price paths for each bar. Results flag affected fills.')]),
+    group('Account rules',toggle('cashOnly'),toggle('noShort'),toggle('wholeShares'),
+      !ctx.replay()&&[toggle('extended'),hint('US stock limits only outside regular hours, from 4 a.m. to four hours after close ET. Requires fresh provider data. Linked exits wait for the regular session. Day trading uses regular hours only.')]),
+    group('Ticket & shortcuts',inputs('buffer','defaultDollars','maxDrift'),field('Quick amounts ($)',quick),
+      hint('Use commas for up to five presets. Max leaves a percentage unused. Market orders ask for a second review if the price moves beyond your threshold since the last displayed estimate. Zero disables each setting.'),
+      toggle('confirmClose'),toggle('sounds'),toggle('shortcuts'),
+      hint('B buys, S sells, Shift+S shorts and C covers. X closes the current position. Order shortcuts open the ticket.')),
+    group('Fees, spread & interest',inputs('commission','spread','slip','borrow','shortRate'),
       hint('1 bp = 0.01%. Spread applies when bid and ask are missing. Slippage applies on every fill. Interest accrues overnight on loans and short positions.')),
-    error,button('Apply settings',()=>apply(false),'primary'),el('details',{},el('summary',{},'Reset account'),
-      hint('Reset to change starting capital or trading mode after placing orders. This clears all trades, positions and orders for '+(ctx.replay()?'this replay':'the live account')+'.'),
+    error,button('Apply settings',()=>apply(false),'primary'),group('Reset account',
+      hint('Reset to change starting capital or trading mode after placing orders. This clears trades, positions, alerts and orders for '+(ctx.replay()?'this replay':'the live account')+'.'),
       button('Reset account',()=>apply(true),'secondary wide')),
-    history.length>0&&el('details',{},el('summary',{},'Previous sessions'),history.map(h=>el('div',{class:'pt-record'},
+    history.length>0&&group('Previous sessions',history.map(h=>el('div',{class:'pt-record'},
       row(h.mode+' · '+new Date(h.at).toLocaleDateString(),pnl(h.value-h.initial)),
       hint(h.challenge+' · '+h.fills+' fills · '+h.positions+' open · '+money(h.value)+' equity'))))));
 }
@@ -87,6 +145,7 @@ export function replaySetup(ctx){
     try{
       const b=newBook(balance.valueAsNumber);
       settings(b,last);
+      for(const [k,defaultValue] of Object.entries(extra)) b[k]=last[k]??defaultValue;
       let tape;
       if(method.selectedIndex!==2){
         const key=blind?library[Math.floor(Math.random()*library.length)]:sample.value;
@@ -113,6 +172,6 @@ export function replaySetup(ctx){
   method.onchange();
   openSheet('New replay',el('div',{class:'pt-form'},field('Replay source',method),built,custom,
     hint('Blind draw hides the ticker and date until the end. The first 30 minutes set the scene. Positions close on the last bar.'),
-    field('Replay capital ($)',balance),hint(last.leverage+'× leverage · Current fees apply. Live orders pause during replay.'),
+    field('Replay capital ($)',balance),hint(last.leverage+'× leverage · Current fees apply. Live positions stay monitored while the app is visible.'),
     error,start,hint(library.length+' built-in US sessions · Marilux, marilux.dev · adjusted prices.')));
 }

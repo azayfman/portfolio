@@ -105,7 +105,7 @@ export function ticket(ctx,side,id,existing){
     const qty=method.value===units?size.valueAsNumber:ceiling?cut(size.valueAsNumber/ceiling):0;
     const bracket=g.read();
     const spec={id,side,qty,kind:kind.value,target:pending?mid:undefined,live:!ctx.replay(),extended,
-      expires:pending&&duration.value==='Day'?sessionEnd(id,now,extended):undefined,
+      expires:pending&&duration.value==='Day'?sessionEnd(id,now,extended):!pending&&stock&&!ctx.replay()?sessionEnd(id,now):undefined,
       tag:tag.value,note:note.value,emotion:emotion.value,bracket:open&&Object.keys(bracket).length?bracket:undefined};
     return {b,q,now,spec,max,cut,v,px:unit(qty)};
   }
@@ -146,7 +146,7 @@ export function ticket(ctx,side,id,existing){
     try{
       const {q,now,spec,b}=read(),block=ctx.block(id);
       if(block) throw Error(block);
-      if(shown&&b.maxDrift>0&&kind.value==='Market'&&Math.abs(q.price/shown.price-1)*10000>b.maxDrift){
+      if(shown&&(b.maxDrift??10)>0&&kind.value==='Market'&&Math.abs(q.price/shown.price-1)*10000>(b.maxDrift??10)){
         refresh();throw Error('Price moved. Review the new estimate and submit again.');
       }
       const result=ctx.edit((data,r)=>{
