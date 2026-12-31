@@ -74,7 +74,7 @@ export function noteEstimate(log, id, o) {
 export function review(log, history) {
   const r = {n: 0, up: 0, rose: 0, fall: 0, fell: 0, inside: 0};
   const paired = {n:0, model:0, baseline:0, symbols:0, dates:0};
-  const dates = new Map();
+  const dates = new Map(), dueDates = new Map();
   for (const [id, list] of Object.entries(log)) {
     let next = -Infinity;
     const points = history[id]?.points;
@@ -84,10 +84,15 @@ export function review(log, history) {
       if (!Number.isSafeInteger(day) || Math.abs(day) > 8e15 || !prices.has(day)) continue;
       let due = day + 30 * DAY;
       if (horizon === 21) {
-        due = day;
-        for (let count = 0; count < 21;) {
-          due += DAY;
-          if (tradingDay(due)) count++;
+        // Weekly forecasts across the portfolio share the same trading calendar.
+        due = dueDates.get(day);
+        if (due === undefined) {
+          due = day;
+          for (let count = 0; count < 21;) {
+            due += DAY;
+            if (tradingDay(due)) count++;
+          }
+          dueDates.set(day,due);
         }
       }
       // Legacy records used the first available close after 30 calendar days.

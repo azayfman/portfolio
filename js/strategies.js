@@ -42,10 +42,16 @@ export function states(bars) {
     gain=(i<=14?gain:gain*13/14)+Math.max(diff,0);
     loss=(i<=14?loss:loss*13/14)+Math.max(-diff,0);
     const rsi=gain+loss?100*gain/(gain+loss):50;
-    const m=mean(20), past=p.slice(Math.max(0,i-20),i);
+    const m=mean(20), middle=mean(50);
     let variance=0,high=-Infinity,low=Infinity,volume=0,obv=0;
+    let priorHigh=-Infinity,priorLow=Infinity;
     for(let j=i;j>i-20 && j>=0;j--){
       variance+=(p[j]-m)**2;
+      // Donchian uses the preceding closes. Reuse the volume window.
+      if(j>0) {
+        priorHigh=Math.max(priorHigh,p[j-1]);
+        priorLow=Math.min(priorLow,p[j-1]);
+      }
       if(j>i-14){ high=Math.max(high,bars[j][3]); low=Math.min(low,bars[j][4]); }
       volume+=bars[j-1]?.[6] ?? NaN;
       if(j>i-10) obv+=sign(p[j]-p[j-1])*bars[j][6];
@@ -55,13 +61,13 @@ export function states(bars) {
     const engulf=prior>prev && o<=prev && v>=prior ? 1 : prior<prev && o>=prev && v<=prior ? -1 : 0;
     const three=align(v,prev,p[i-2]);
     return [
-      i>=49?compare(m,mean(50)):null, i>=199?compare(mean(50),mean(200)):null,
+      i>=49?compare(m,middle):null, i>=199?compare(middle,mean(200)):null,
       i>=41?align(a,b,c):null, i>=51?sign(x-y-signal):null,
       i>=14?(rsi>55?1:rsi<45?-1:0):null, i>=14?(rsi<30?1:rsi>70?-1:0):null,
       i>=19?(compare(v,m) && Math.abs(v-m)>2*Math.sqrt(variance/20)?sign(m-v):0):null,
-      i>=20?(v>Math.max(...past)?1:v<Math.min(...past)?-1:0):null,
+      i>=20?(v>priorHigh?1:v<priorLow?-1:0):null,
       i>=10?sign(v-p[i-10]):null,
-      i>=63?([5,21,63].every(n=>v>p[i-n])?1:[5,21,63].every(n=>v<p[i-n])?-1:0):null,
+      i>=63?(v>p[i-5]&&v>p[i-21]&&v>p[i-63]?1:v<p[i-5]&&v<p[i-21]&&v<p[i-63]?-1:0):null,
       i>=3?(three===sign(p[i-2]-p[i-3])?-three:0):null,
       i>=13 && Number.isFinite(range)?(range<.2?1:range>.8?-1:0):null,
       o>0 && prior>0?engulf:null,
@@ -98,10 +104,15 @@ export function study(points,crypto=false) {
 }
 
 export function rating(rows,index=0){
-  const active=(index?[rows[index]]:rows.slice(1)).filter(r=>r[0] && r[3]>=minimum);
-  if(!active.length) return null;
-  const average=k=>active.reduce((s,r)=>s+r[k]/r[3],0)/active.length;
-  return {up:average(1),down:average(2),count:active.length};
+  let up=0,down=0,count=0;
+  const end=index?index+1:rows.length;
+  for(let i=index||1;i<end;i++){
+    const r=rows[i];
+    if(r[0] && r[3]>=minimum){
+      up+=r[1]/r[3]; down+=r[2]/r[3]; count++;
+    }
+  }
+  return count?{up:up/count,down:down/count,count}:null;
 }
 
 export function readStudies(data,latestStock,latestCoin){

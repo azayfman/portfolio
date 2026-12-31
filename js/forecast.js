@@ -10,10 +10,21 @@ import MODEL from './outlook-model.js';
 const DAY = 86_400_000;
 const latest = type => type === 'crypto' ? (Math.floor(Date.now() / DAY) - 1) * DAY : lastClosed();
 // Use completed sessions, never append a live quote or compare two different dates.
+// Histories are replaced on refresh. Share a completed estimate across
+// quote-only redraws until a history, symbol, classification or session changes.
+const estimates=new WeakMap();
 export function outlookFor(item) {
   const own = store.history[item.id]?.points, index = store.history[MARKET[item.type].id]?.points;
   if (!own || !index) return null;
   const through = latest(item.type);
+  const hit=estimates.get(own);
+  if (hit && hit.index===index && hit.through===through && hit.symbol===item.symbol &&
+      hit.name===item.name && hit.type===item.type) return hit.result;
+  const result=alignedOutlook(item,own,index,through);
+  estimates.set(own,{index,through,symbol:item.symbol,name:item.name,type:item.type,result});
+  return result;
+}
+function alignedOutlook(item,own,index,through) {
   const prices = new Map(own.slice(-400).filter(([day]) => day >= through - 400 * DAY));
   const aligned = index.slice(-400).filter(([day]) => day <= through && prices.has(day));
   const end = aligned.at(-1)?.[0];
@@ -56,12 +67,18 @@ function yourMix() {
 }
 
 function record() {
-  const complete = Object.fromEntries(Object.entries(store.history).map(([id, h]) => {
-    const through = latest(id.startsWith('crypto:') ? 'crypto' : 'stock');
-    return [id, {points: h.points.filter(([day]) => day <= through)}];
-  }));
-  const r = review(store.log, complete), first = Object.values(store.log).flat().reduce((a, e) => Math.min(a, e[0]), Infinity);
+  let first=Infinity;
+  const complete=Object.create(null);
+  for (const [id,list] of Object.entries(store.log)) {
+    if (!list.length) continue;
+    for (const [date] of list) first=Math.min(first,date);
+    const points=store.history[id]?.points;
+    if (!points) continue;
+    const through=latest(id.startsWith('crypto:')?'crypto':'stock');
+    complete[id]={points:points.filter(([day])=>day<=through)};
+  }
   if (!Number.isFinite(first)) return null;
+  const r = review(store.log, complete);
   return el('section', {class: 'card'}, el('h2', {}, 'How past estimates did'), r.n < 10
     ? el('p', {}, `The app started keeping its one-month estimates on ${new Date(first).toLocaleDateString([], {month: 'long', day: 'numeric', timeZone: 'UTC'})}. ${r.n ? `${r.n} can be checked so far.` : 'The first can be checked a month later.'} Results appear here once there are 10.`)
     : [el('dl', {class: 'facts'},
