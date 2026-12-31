@@ -70,7 +70,7 @@ const purchase = (shares, cost, day, fee, fx) => shares ? cleanTrades([{k: 'buy'
 
 function defaults() {
   return {v: VERSION, items: STARTERS.map(s => makeItem(...s)), key: '', chartKey: '', tab: 'watchlist', sort: 'added', holdSort: 'value', split: 'company', treemap: false, group: '', range: '1Y', horizon: 2, oddsSort: 'added', newsKind: 'all', free: false, outlets: {}, saved: [], screens: [], goal: null, flows: [], cash: null, cashLedger: null, theme: 'auto', hidden: false, autoHide: false, archive: false, compact: false,
-    landing:'', chartMode:'mix', chartFirst:false, hideBreakdown:false, hideBreadth:false, hideSpy:false,
+    landing:'', chartMode:'mix', chartFirst:false, holdingsFirst:false, hideIndexCard:false, hideBreakdown:false, hideBreadth:false, hideSpy:false,
     hideMovers:false, hideRumors:false, syncedAt: null, backedUp: null, changed: 0};
 }
 
@@ -128,7 +128,7 @@ const choices = {chartMode:['mix','account','gain','invested'], landing:['','por
 
 // Keys are left out of backups on purpose: a backup file is easy to pass around.
 // Keep device privacy, authentication and vibration preferences local.
-const CHOICES = ['chartMode','landing','compact','chartFirst','hideBreakdown','hideBreadth','hideSpy','hideMovers','hideRumors',
+const CHOICES = ['chartMode','landing','compact','chartFirst','holdingsFirst','hideIndexCard','hideBreakdown','hideBreadth','hideSpy','hideMovers','hideRumors',
   'sort', 'holdSort', 'split', 'treemap', 'range', 'horizon', 'oddsSort', 'free', 'outlets', 'saved', 'cash', 'theme', 'goal', 'flows', 'cashLedger', 'screens'];
 export const makeBackup = state => JSON.stringify({app: 'portfolio', v: VERSION, saved: new Date().toISOString(),
   items: state.items.map(({id, sum, hit, ...i}) => i), settings: Object.fromEntries(CHOICES.map(k => [k, state[k]]))}, null, 2);

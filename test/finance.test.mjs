@@ -410,7 +410,7 @@ test('ETF exposure counts direct and indirect holdings once and leaves missing w
 });
 
 test('dashboard layout travels with the portfolio but device privacy stays local',()=>{
-  const layout={compact:true,hideSpy:true,chartFirst:true,landing:'news'};
+  const layout={holdingsFirst:true,hideIndexCard:true,compact:true,hideSpy:true,chartFirst:true,landing:'news'};
   const file=makeBackup({items:[],...layout,cover:false,autoHide:false,key:'private'});
   assert.deepEqual(readBackup(file).settings,layout);
   assert.equal(readBackup(file.replace('"news"','"invalid"')),null);
