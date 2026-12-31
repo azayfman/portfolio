@@ -1,7 +1,7 @@
 // Keeps the app itself on the device so it opens with no connection. Prices are not handled here: see js/store.js.
 // VERSION is a fingerprint of the files below. Run "node tools/stamp.mjs" after changing any of them,
 // or installed copies will stay on the old version.
-const VERSION = '0437dd264e66';
+const VERSION = '4d33dba303cc';
 const FILES = [
   'index.html', 'manifest.webmanifest', 'css/app.css', 'fonts/dm-sans.woff2', 'fonts/manrope.woff2', 'js/pulse.js',
   'js/import.js', 'js/statement.js', 'js/accounts.js', 'js/reports.js', 'js/cash.js', 'js/insights.js', 'js/vault.js', 'js/snapshots.js', 'js/encrypted.js', 'js/lock.js', 'js/background.js', 'js/logos.js', 'js/app.js', 'js/theme.js', 'js/store.js', 'js/providers.js', 'js/sync.js', 'js/math.js',
@@ -48,7 +48,7 @@ const DIGESTS = {
   "js/outlook.js": "VvDbdEfGevTGwqGqqUdL/iY6Bwd03jv19WSJnBIO3dA=",
   "js/outlook-model.js": "Ee+J9gIpD2dh4EKdb5t4O/Oeu7nIYt5+qamtWgl3gSM=",
   "js/holdout.js": "Nd+FHLF23tdVU0B7QE4hsq1aXSoutv/axuRwC65RsOc=",
-  "js/news.js": "3ahm+CCGHvZappzLntVpquFf00arfNm6QJ1h5Sc9+qA=",
+  "js/news.js": "Z9hnEkAYST08VUH2mfhcE47c54lXC0Il/pbnyGA6aQY=",
   "js/attention.js": "qoDo83ZIEdbXpyDLUsCXh8xOoJEfVHGxojqC3mmn4Tw=",
   "js/archive.js": "r+RUXmKOBsbdmfRd3+PgnYthDhAoMD6p8cxzl90+BKg=",
   "js/events.js": "UPJ45fmfRhNofFlNlN3r9lasfyyn4eTPF+JmHdJhvpc=",

@@ -491,3 +491,25 @@ test('double-volume filter requires both historical references',()=>{
   assert.deepEqual(matches([base,{...base,volume:1.9},{...base,medianVolumeRatio:null},
     {...base,medianVolumeRatio:1.99}],{signal:'surge'}),[base]);
 });
+
+test('public headlines appear while company news is pending, then the combined feed saves once', async t => {
+  const seen = [], saves = [];
+  const store = {state:{items:[{id:'stock:ABC',type:'stock',symbol:'ABC'}],key:'test'},
+    saveNews(next) { this.news=next; saves.push(next); }};
+  let finish;
+  t.mock.method(globalThis,'fetch',async url=>{
+    if (url==='news') return Response.json({made:new Date(now).toISOString(),items:[article('Fresh headline',now)]});
+    return new Promise(resolve=>{finish=resolve;});
+  });
+  const news=createNews({store,url:'news',now:()=>now,onChange(){seen.push(store.news);}});
+  const run=news.run();
+  await new Promise(resolve=>setImmediate(resolve));
+  assert.equal(seen[0].items[0].t,'Fresh headline');
+  assert.equal(saves.length,0);
+  finish(Response.json([{headline:'Company update',url:'https://example.com/abc',datetime:now/1000,source:'BBC'}]));
+  await run;
+  assert.deepEqual(seen[0].own,{});
+  assert.equal(saves.length,1);
+  assert.equal(saves[0].own['stock:ABC'].items[0].t,'Company update');
+  assert.equal(saves[0].fetchedAt,now);
+});

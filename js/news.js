@@ -36,7 +36,9 @@ export function createNews({store, url, onChange, now = Date.now}) {
     const mine = going = new AbortController(), old = store.news ?? {items: [], own: {}, fetchedAt: 0}, {key, items} = store.state;
     let next = null;
     try {
-      const feed = await getJSON(url, mine.signal), list = cleanNews(feed.items);
+      const feed = await getJSON(url, mine.signal);
+      if (going !== mine) return;
+      const list = cleanNews(feed.items);
       const made = Date.parse(feed.made);
       if (!Number.isFinite(made) || made > now() + 300_000 || made < (old.made ?? 0) ||
           !list.length || list.length !== feed.items.length || list.some(n => n.at > made + 300_000)) throw new Error('Invalid or older news');
@@ -48,11 +50,19 @@ export function createNews({store, url, onChange, now = Date.now}) {
         failures:Array.isArray(feed.failures) ? [...new Set(feed.failures.filter(n=>typeof n==='string' && n.length<80))].slice(0,50) : [],
         failedFeeds: Number.isInteger(feed.failedFeeds) ? feed.failedFeeds : 0, made};
       news.failed = false;
-    } catch { news.failed = true; }
+    } catch { if (going !== mine) return; news.failed = true; }
     if (going !== mine) return;
     const own = {}, age = i => old.own?.[i.id]?.fetchedAt ?? 0;
     for (const i of items) if (key && old.own?.[i.id]) own[i.id] = old.own[i.id];
     const due = key ? items.filter(i => i.type === 'stock' && now() - age(i) > OWN_EVERY && now() >= (retries.get(i.id) ?? 0)).sort((a, b) => age(a) - age(b)).slice(0, OWN_AT_ONCE) : [];
+    // Publish validated public news immediately, even when a company
+    // endpoint is slow. Keep the old refresh clock until the whole batch
+    // commits once, so an interrupted refresh can resume on reconnect.
+    if (next && due.length && key === store.state.key) {
+      store.news = {...next, own: {...own}};
+      onChange();
+      if (going !== mine) return;
+    }
     for (const i of due) {
       if (store.state.key !== key || !store.state.items.some(x => x.id === i.id)) break;
       try {
