@@ -15,8 +15,8 @@ const optionsDefault={
   impact:0,latency:0,participation:0,maxTradeLoss:0,maxDayLoss:0,maxDrawdown:0,maxAge:5,
   buffer:5,noShort:false,wholeShares:false,cashOnly:false,extended:false,replayPath:'adverse'
 };
-export function settings(b,options){
-  const prior=b.leverage;
+export function settings(book,options){
+  const b={...book},prior=book.leverage;
   const limits={leverage:10,maintenance:100,commission:100,spread:500,slip:500,borrow:100,shortRate:100,
     impact:500,latency:10000,participation:100,maxTradeLoss:1e10,maxDayLoss:1e10,maxDrawdown:100,maxAge:15,buffer:100};
   for(const [name,max] of Object.entries(limits)){
@@ -40,6 +40,7 @@ export function settings(b,options){
   const v=totals(b);
   check(b.leverage>=prior||v.exposure+v.reserved<=v.value*b.leverage+1e-8||!v.exposure&&!v.reserved,
     'Reduce exposure or cancel orders before lowering leverage.');
+  Object.assign(book,b);
 }
 export function newBook(initial=10000){
   check(positive(initial) && initial>=1,'Enter a starting balance from $1 to $10 billion.');
@@ -219,6 +220,16 @@ function execute(b,o,q,now){
   const qty=availableQty(b,o,q);
   const px=execution(b,qty?{...o,qty}:o,q);
   capacity(b,o,need(b,o,px,q.price));
+  if(qty&&opening(o.side)){
+    // A small position with a large commission can hit the configured
+    // loss limits before the next print. Reject that entry up front.
+    const p=b.positions[o.id],cost=direction(o.side)*(px-q.price)*qty+b.commission;
+    const projected=totals(b).value+(p?(q.price-p.mark)*p.qty:0)-cost;
+    const lock=lockReason(b,round(projected));
+    check(!lock,lock+' would be reached on entry.');
+    const profit=p?(p.realized??0)+(q.price-p.avg)*p.qty:0;
+    check(!(b.maxTradeLoss>0&&round(profit-cost)<=-b.maxTradeLoss),'Trade loss limit would be reached on entry.');
+  }
   if(b.participation>0){
     if(o.kind==='Stop') o.activated=true;
     if(!qty){
@@ -247,7 +258,6 @@ export function order(b,ticket,q,now){
   check(Object.hasOwn(actions,side)&&['Market','Limit','Stop'].includes(kind),'Choose an order type.');
   check(positive(ticket.qty)&&round(ticket.qty)>0,'Enter a positive quantity, up to eight decimal places.');
   check(kind==='Market'||positive(target),'Enter a valid trigger price.');
-  check(b.orders.length<100||kind==='Market','Cancel a pending order before adding another.');
   const o={id,side,kind,target,qty:round(ticket.qty),placed:Math.max(now,q.at),submittedAt:now,
     tag:tags.includes(ticket.tag)?ticket.tag:'Manual',note:String(ticket.note??'').slice(0,160),
     emotion:String(ticket.emotion??'').slice(0,40),num:b.next};
@@ -263,6 +273,7 @@ export function order(b,ticket,q,now){
   }
   if(ticket.live&&b.latency>0) o.readyAt=now+b.latency;
   const px=execution(b,o,q),crossed=triggered(b,o,q);
+  if(!crossed||o.readyAt||availableQty(b,o,q)<o.qty) check(b.orders.length<100,'Cancel a pending order before adding another.');
   if(kind==='Stop') check(!crossed,'Place the stop beyond the current price.');
   if(ticket.bracket&&opening(side)){
     const test={positions:{[id]:{qty:direction(side),mark:crossed?q.price:target}}};
@@ -285,14 +296,15 @@ export function order(b,ticket,q,now){
 // trigger price. No future price, volume or execution is guaranteed.
 export function preview(b,ticket,q,now){
   const next=structuredClone(b);
-  next.participation=0;
-  const o=order(next,{...ticket,live:false},q,now);
+  next.participation=next.latency=0;
+  const o=order(next,ticket,q,now);
   if(!o.price){
     next.orders=next.orders.filter(x=>x!==o);
     const trigger={id:o.id,at:now,price:crossing(next,o,q),volume:q.volume};
     execute(next,o,trigger,now);
   }
   next.participation=b.participation??0;
+  next.latency=b.latency??0;
   return next;
 }
 

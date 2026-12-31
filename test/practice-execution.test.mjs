@@ -215,3 +215,26 @@ test('replay stops on the loss threshold rather than jumping directly to the low
   assert.deepEqual(events.map(f=>f.price),[99,89]);
   assert.equal(events[1].reason,'Trade loss limit');
 });
+
+test('invalid settings and excessive projected loss cannot damage a book',()=>{
+  const b=setup({maxDayLoss:1,commission:1});
+  const snapshot=structuredClone(b);
+  assert.throws(()=>settings(b,{leverage:8,maintenance:25}),/Maintenance/);
+  assert.throws(()=>submit(b),/Daily loss limit would be reached/);
+  assert.deepEqual(b,snapshot);
+  settings(b,{maxDayLoss:0,maxTradeLoss:.1});
+  assert.throws(()=>submit(b),/Trade loss limit would be reached/);
+  assert.equal(b.fills.length,0);
+});
+
+test('a market request waiting on size or latency respects the pending order cap',()=>{
+  const b=setup({participation:50},50000);
+  for(let i=0;i<100;i++) submit(b);
+  assert.equal(b.orders.length,100);
+  assert.throws(()=>submit(b),/Cancel a pending/);
+  assert.equal(reserved(b),10000);
+  const events=tick(b,quote(101,2000,{volume:5}));
+  assert.deepEqual(events.map(f=>f.qty),[1,1,.5]);
+  assert.equal(b.orders.length,98);
+  assert.equal(b.positions[id].qty,2.5);
+});
