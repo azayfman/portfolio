@@ -47,7 +47,7 @@ function without(b,existing){
   return {...b,orders:b.orders.filter(x=>x!==o)};
 }
 function riskRows(b,id,open){
-  const v=totals(b),p=b.positions[id],liq=liquidation(b,id),cushion=v.value-v.required;
+  const v=totals(b),p=b.positions[id],liq=liquidation(b,id,v),cushion=v.value-v.required;
   const ratio=v.value>0?v.exposure/v.value:0,stress=p?Math.abs(p.qty)*p.mark*.01:0;
   const warning=open&&cushion<=Math.max(stress*(p?.qty>0?1-b.maintenance/100:1+b.maintenance/100),.01);
   const items=[row('Power after fill',el('b',{},money(v.available))),

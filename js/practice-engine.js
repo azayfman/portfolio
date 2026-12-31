@@ -89,23 +89,29 @@ function commitment(b,o){
 export function reserved(b){
   return round(b.orders.reduce((sum,o)=>sum+commitment(b,o),0));
 }
-export function totals(b){
+// Mark-to-market and margin checks never depend on pending reservations.
+// Only sizing, capacity and the balances view need to reprice those orders.
+function valuation(b){
   let value=b.cash,exposure=0;
   for(const p of Object.values(b.positions)){
     value+=p.qty*p.mark;
     exposure+=Math.abs(p.qty*p.mark);
   }
-  const required=exposure*b.maintenance/100,held=reserved(b);
+  const required=exposure*b.maintenance/100;
+  return {value,exposure,required,marginCall:exposure>0 && value<required};
+}
+export function totals(b){
+  const {value,exposure,required,marginCall}=valuation(b),held=reserved(b);
   return {value:round(value),available:Math.max(0,round(value*b.leverage-exposure-held)),reserved:held,
-    open:round(value-b.initial-b.realized+b.financing),exposure,required,marginCall:exposure>0 && value<required};
+    open:round(value-b.initial-b.realized+b.financing),exposure,required,marginCall};
 }
 // Other marks are held fixed. No fees, spread or gaps are assumed here.
-export function liquidation(b,id){
+export function liquidation(b,id,v){
   const p=b.positions[id];
   if(!p) return null;
-  const {value,required}=totals(b),slope=p.qty-Math.abs(p.qty)*b.maintenance/100;
+  const {value,required}=v??valuation(b),slope=p.qty-Math.abs(p.qty)*b.maintenance/100;
   if(!slope) return null;
-  const price=p.mark-(value-required)/slope;
+  const price=p.mark-(round(value)-required)/slope;
   return price>0?round(price):null;
 }
 function lockReason(b,value){
@@ -114,9 +120,9 @@ function lockReason(b,value){
   if(b.maxDayLoss>0&&(b.dayLocked===(b.day??'session')||value<=(b.dayBase??b.initial)-b.maxDayLoss)) return 'Daily loss limit';
   return '';
 }
-export function riskLock(b){return lockReason(b,totals(b).value);}
-function mark(b,at){
-  const {value}=totals(b);
+export function riskLock(b,v){return lockReason(b,v?.value??round(valuation(b).value));}
+function mark(b,at,v=valuation(b)){
+  const value=round(v.value);
   b.peak=Math.max(b.peak,value);
   b.drawdown=Math.min(b.drawdown,value/b.peak-1);
   if(value<=0) b.deficit=true;
@@ -124,7 +130,7 @@ function mark(b,at){
   if(b.maxDayLoss>0&&value<=(b.dayBase??b.initial)-b.maxDayLoss) b.dayLocked=b.day??'session';
   const lock=lockReason(b,value);
   if(lock) b.orders=[];
-  if(at!=null) recordEquity(b,at);
+  if(at!=null) recordEquity(b,at,value);
   return lock;
 }
 export function overnight(b,days){
@@ -141,12 +147,13 @@ function capacity(b,o,required){
   if(whole(b,o.id)) check(Number.isInteger(qty)||(!opening(side)&&qty===Math.abs(p?.qty)),
     'Only whole shares or an entire remaining position can be traded.');
   if(opening(side)){
-    const lock=riskLock(b);
+    const v=totals(b),lock=riskLock(b,v);
     check(!lock,lock+'. New positions are blocked.');
-    check(!totals(b).marginCall,'Resolve the margin call before adding exposure.');
+    check(!v.marginCall,'Resolve the margin call before adding exposure.');
     check(side!=='short'||(!b.noShort&&!b.cashOnly),'Short selling is disabled.');
     check(!p || (p.qty>0)===(side==='buy'),'Close the opposite position first.');
-    check(required<=totals(b).available+1e-8,'Insufficient buying power.');
+    check(required<=v.available+1e-8,'Insufficient buying power.');
+    return v;
   }else{
     check(p && (p.qty>0)===(side==='sell'),'There is no matching position to close.');
     check(qty<=Math.abs(p.qty),'Quantity exceeds your position.');
@@ -224,12 +231,12 @@ function execute(b,o,q,now){
   // A partial fill incurs a fee now and needs room for at least one more
   // fee on the remainder. Never spend power reserved for a different order.
   const extra=qty&&qty<o.qty?b.commission*b.leverage:0;
-  capacity(b,o,need(b,o,px,q.price)+extra);
+  const v=capacity(b,o,need(b,o,px,q.price)+extra);
   if(qty&&opening(o.side)){
     // A small position with a large commission can hit the configured
     // loss limits before the next print. Reject that entry up front.
     const p=b.positions[o.id],cost=direction(o.side)*(px-q.price)*qty+b.commission;
-    const projected=totals(b).value+(p?(q.price-p.mark)*p.qty:0)-cost;
+    const projected=v.value+(p?(q.price-p.mark)*p.qty:0)-cost;
     const lock=lockReason(b,round(projected));
     check(!lock,lock+' would be reached on entry.');
     const profit=p?(p.realized??0)+(q.price-p.avg)*p.qty:0;
@@ -357,29 +364,31 @@ function marginExit(b,q,p,v,now){
   const qty=freed<=0?Infinity:Math.ceil((target*v.exposure-v.value+b.commission)*scale/freed)/scale;
   return fill(b,{id:q.id,side,qty:Math.min(Math.abs(p.qty),qty)},q,now,'Margin call');
 }
-function safety(b,q,p,now,lock){
+function safety(b,q,p,now,lock,v){
   if(lock) return flatten(b,q.id,q,lock,now);
   if(b.maxTradeLoss>0&&(p.realized??0)+(p.mark-p.avg)*p.qty<=-b.maxTradeLoss)
     return flatten(b,q.id,q,'Trade loss limit',now);
   const guard=guardExit(b,q,p,now);
   if(guard) return guard;
-  const v=totals(b);
-  if(v.marginCall) return marginExit(b,q,p,v,now);
+  if(v.marginCall) return marginExit(b,q,p,{...v,value:round(v.value)},now);
 }
 export function tick(b,q,now=q.at){
   const {id,price,at}=q,events=[];
   if(!fresh(q,now,b.maxAge??5)) return events;
   if(q.extended&&(!b.extended||b.challenge==='Day trading')) return events;
-  b.orders=b.orders.filter(o=>!o.expires||o.expires>now);
+  if(b.orders.some(o=>o.expires&&o.expires<=now)) b.orders=b.orders.filter(o=>!o.expires||o.expires>now);
   const p=b.positions[id];
   if(p&&at<p.asOf) return events;
   if(p){
     p.mark=price;p.asOf=at;track(p);
-    const f=safety(b,q,p,now,mark(b,now));
+    const v=valuation(b),f=safety(b,q,p,now,mark(b,now,v),v);
     if(f) events.push(f);
   }
-  for(const o of [...b.orders]){
-    if(o.id!==id||at<=o.placed||!b.orders.includes(o)) continue;
+  // Matching replaces the order list before a fill. Until the first
+  // replacement the original entries are known to be pending.
+  const pending=b.orders;
+  for(const o of pending){
+    if(o.id!==id||at<=o.placed||(b.orders!==pending&&!b.orders.includes(o))) continue;
     if(q.extended&&(!o.extended||o.kind!=='Limit')) continue;
     if(o.readyAt&&(now<o.readyAt||at<o.readyAt)) continue;
     // Remove its reservation before checking execution capacity, preserving
@@ -392,7 +401,7 @@ export function tick(b,q,now=q.at){
       events.push(f);
       const position=b.positions[id];
       if(position){
-        const exit=safety(b,q,position,now,riskLock(b));
+        const v=valuation(b),exit=safety(b,q,position,now,lockReason(b,round(v.value)),v);
         if(exit) events.push(exit);
       }
     }catch(e){

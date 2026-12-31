@@ -8,14 +8,16 @@ const minute=t=>Math.floor(t/60000);
 // Persist just the last mark each minute and the opening/closing equity of
 // each observed New York day. A rollover can include financing and overnight gaps.
 // Repeated calls in the same minute update the mark without extending the series.
-export function recordEquity(book,at){
+export function recordEquity(book,at,value){
   if(!Number.isFinite(at)) return;
   const curve=book.curve??=[],daily=book.daily??=[];
   const last=curve.at(-1);
   if(last&&at<last[0]) return;
-  let value=book.cash;
-  for(const p of Object.values(book.positions)) value+=p.qty*p.mark;
-  value=round(value);
+  if(value==null){
+    value=book.cash;
+    for(const p of Object.values(book.positions)) value+=p.qty*p.mark;
+    value=round(value);
+  }
   const same=last&&minute(at)===minute(last[0]);
   const prev=daily.at(-1);
   const day=same&&prev?prev[0]:marketDay(at);

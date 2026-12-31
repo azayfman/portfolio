@@ -12,16 +12,32 @@ export const exercise={
   'Risk control':'Complete five round trips with a gain overall and drawdown no worse than 2%.',
   'Beat SPY':'Finish ahead of SPY over 30 calendar days in Live, or beat SPY over one bundled replay.'
 };
-export function challenge(b,benchmark,now,replay){
-  const exits=['Standard','Day trading','Beat SPY'].includes(b.challenge)?[]:roundTrips(b);
-  const wins=exits.filter(f=>f.profit>0);
-  const flat=!Object.keys(b.positions).length, gain=totals(b).value/b.initial-1;
+// Fills append in place on live quotes. Journal edits and account switches
+// commit a new array. Marks alone cannot change a completed round trip.
+const completed=new WeakMap();
+function scores(b){
+  const prev=completed.get(b.fills);
+  if(prev&&prev.count===b.fills.length) return prev;
+  const exits=roundTrips(b),wins=exits.filter(f=>f.profit>0);
+  const score={count:b.fills.length,
+    Momentum:wins.filter(f=>f.tag==='Momentum').length,
+    Breakout:wins.filter(f=>f.tag==='Breakout').length,
+    Scalp:wins.filter(f=>f.at-f.since<=300000).length,
+    'Buy the rumor':wins.some(f=>f.tag==='Rumor')&&exits.some(f=>f.tag==='News'),
+    'Risk control':exits.length};
+  completed.set(b.fills,score);
+  return score;
+}
+export function challenge(b,benchmark,now,replay,v=totals(b)){
+  const flat=!Object.keys(b.positions).length, gain=v.value/b.initial-1;
   switch(b.challenge){
     case 'Day trading':return b.missed?'Missed close':flat&&gain>0?'Flat and profitable':'Goal open';
-    case 'Momentum': case 'Breakout':return Math.min(3,wins.filter(f=>f.tag===b.challenge).length)+' / 3 wins';
-    case 'Scalp':return Math.min(3,wins.filter(f=>f.at-f.since<=300000).length)+' / 3 wins';
-    case 'Buy the rumor':return wins.some(f=>f.tag==='Rumor')&&exits.some(f=>f.tag==='News')?'Goal met':'Goal open';
-    case 'Risk control':return b.drawdown<-.02?'Drawdown limit exceeded':exits.length>=5&&gain>0?'Goal met':exits.length+' round trips';
+    case 'Momentum': case 'Breakout': case 'Scalp':return Math.min(3,scores(b)[b.challenge])+' / 3 wins';
+    case 'Buy the rumor':return scores(b)[b.challenge]?'Goal met':'Goal open';
+    case 'Risk control':{
+      const count=scores(b)[b.challenge];
+      return b.drawdown<-.02?'Drawdown limit exceeded':count>=5&&gain>0?'Goal met':count+' round trips';
+    }
     case 'Beat SPY':return benchmark==null?'Waiting for benchmark':!replay && now-b.start<30*DAY?'Day '+(1+Math.floor((now-b.start)/DAY))+' of 30':gain>benchmark?'Ahead':'Behind or tied';
     default:return '';
   }
@@ -62,7 +78,7 @@ export function rollover(b,at){
     for(const [id,p] of Object.entries(b.positions)) if(at>=sessionEnd(id,p.at)) b.missed=true;
     b.orders=b.orders.filter(o=>at<sessionEnd(o.id,o.placed)-60000);
   }
-  b.orders=b.orders.filter(o=>!o.expires||o.expires>at);
+  if(b.orders.some(o=>o.expires&&o.expires<=at)) b.orders=b.orders.filter(o=>!o.expires||o.expires>at);
 }
 export function liveTick(b,q,now){
   if(!eligible(b,q,now)) return [];

@@ -191,11 +191,11 @@ export function workspace(ctx){
   }
   function position(id){
     const {qty,avg,guard:g}=run().book.positions[id], gain=el('b'),mark=hint(''),exits=hint('');
-    marks.push(()=>{
+    marks.push(v=>{
       const p=run().book.positions[id],d=p.qty*(p.mark-p.avg);
       gain.textContent=change(d);gain.className=tone(d);
       mark.textContent=(qty>0?'Long ':'Short ')+Math.abs(qty)+' · Avg '+price(avg)+' · '+price(p.mark)+(block(id)?' last mark':'');
-      const liq=liquidation(run().book,id);
+      const liq=liquidation(run().book,id,v);
       exits.textContent=[g?.stop&&'Stop '+price(g.stop),g?.take&&'Target '+price(g.take),g?.trail&&'Trail '+price(trailing(p)),
         liq&&'Margin call near '+price(liq)].filter(Boolean).join(' · ');
     });
@@ -218,7 +218,7 @@ export function workspace(ctx){
       hint([o.kind+(o.target?' '+price(o.target):''),o.partial?'Remaining':o.activated?'Triggered':o.readyAt>Date.now()?'Queued':'Working',
         o.expires?'Day':'GTC',o.extended&&'Extended',o.bracket&&'Linked exits'].filter(Boolean).join(' · ')));
   }
-  function updateLists(b){
+  function updateLists(b,v){
     const ids=Object.keys(b.positions);
     const next=JSON.stringify(ids.map(id=>{
       const {qty,avg,guard:g}=b.positions[id];
@@ -228,7 +228,7 @@ export function workspace(ctx){
       listKey=next;marks=[];close.hidden=!ids.length;
       positions.replaceChildren(...(ids.length?ids.map(position):[hint('No open positions.')]));
     }
-    marks.forEach(fn=>fn());
+    marks.forEach(fn=>fn(v));
     const orders=JSON.stringify(b.orders.map(o=>[o.num,o.qty,o.activated,o.readyAt>Date.now()]));
     if(orderKey!==orders){
       orderKey=orders;pending.replaceChildren(...(b.orders.length?b.orders.map(orderRow):[hint('No pending orders.')]));
@@ -258,10 +258,10 @@ export function workspace(ctx){
     text(power,money(v.available));today.className=tone(day);text(today,change(day));
     goal.hidden=b.challenge==='Standard';
     if(!goal.hidden){
-      text(goalText,b.challenge+' · '+challenge(b,ctx.benchmark(),Date.now(),replay()));
+      text(goalText,b.challenge+' · '+challenge(b,ctx.benchmark(),Date.now(),replay(),v));
       text(desc,exercise[b.challenge]);
     }
-    const lock=riskLock(b);
+    const lock=riskLock(b,v);
     risk.hidden=!v.exposure&&!v.reserved&&!lock;
     text(risk,[lock,v.marginCall&&'Margin call',b.leverage+'×',v.exposure&&'Exposure '+money(v.exposure),
       v.reserved&&'Reserved '+money(v.reserved),'Cushion '+money(v.value-v.required)].filter(Boolean).join(' · '));
@@ -303,7 +303,7 @@ export function workspace(ctx){
           throw Error('Position changed. Review exits.');
         protect(r.book,id,guard);
       })});
-    updateLists(b);
+    updateLists(b,v);
     if(replay()) text(blurb,'One-minute replay · '+(b.replayPath==='favorable'?'Higher':'Lower')+' equity path when uncertain. '+(b.ambiguousBars||0)+' ambiguous bars. All positions close on the final bar.');
     else text(blurb,'Monitoring continues across app screens. Hiding or closing the app pauses orders and alerts. Price limit '+(b.maxAge??5)+'s · US '+(extendedHours(b)?'extended limits':'regular hours')+' · Crypto 24/7.');
   }
