@@ -197,6 +197,11 @@ function financials(f) {
         el('p',{class:'fine'}, 'Fiscal year ended ',dateName(annual.end*DAY),' · USD · Annual figures may be restated.'),
         el('dl',{class:'facts'},
           fact('Revenue',usd(revenue)),fact('Revenue growth',annual.prior>0?percent(revenue-annual.prior,annual.prior):null),
+          fact('Gross margin',margin(annual.gross_profit)),
+          fact('Total assets',usd(annual.total_assets)),fact('Stockholders’ equity',usd(annual.stockholders_equity)),
+          fact('Operating cash flow',usd(annual.operating_cash_flow)),fact('Capital spending',usd(annual.capital_expenditure)),
+          fact('Current ratio',annual.current_liabilities>0 && annual.current_assets>=0 ?
+            (annual.current_assets/annual.current_liabilities).toFixed(2)+'×':null),
           fact('Operating margin',margin(annual.operating_income)),fact('Net margin',margin(annual.net_income)),
           fact('Net income',usd(annual.net_income)),fact('Free cash flow',usd(annual.free_cash_flow)),
           fact('Total debt',usd(annual.total_debt)),fact('Cash & equivalents',usd(annual.cash_and_cash_equivalents)))

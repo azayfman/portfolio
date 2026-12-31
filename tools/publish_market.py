@@ -217,7 +217,9 @@ def company_reports(source, tickers, newest):
         select symbol,report_date,item_name,max(item_value)::double
         from '{source}/stock_statement.parquet' semi join want using(symbol)
         where report_date between '{first}' and '{newest}' and period_type='annual'
-          and item_name in ('total_revenue','net_income','free_cash_flow','total_debt','cash_and_cash_equivalents','operating_income')
+          and item_name in ('total_revenue','net_income','free_cash_flow','total_debt','cash_and_cash_equivalents','operating_income',
+            'gross_profit','operating_cash_flow','capital_expenditure','current_assets','current_liabilities',
+            'stockholders_equity','total_assets')
           and item_value is not null group by symbol,report_date,item_name
         having count(distinct item_value)=1 order by report_date desc""").fetchall():
         statements.setdefault(symbol, {}).setdefault(number(period), {})[name] = value
@@ -262,7 +264,7 @@ def report_details(forms, statements, since, home):
 def main(source, output, revision):
     source, output = pathlib.Path(source), pathlib.Path(output)
     # A format change must also invalidate daily facts on existing devices.
-    revision = f'{revision}.3'
+    revision = f'{revision}.4'
     q = lambda sql: duckdb.sql(sql).fetchall()
     prices = f"'{source}/stock_prices.parquet'"
     newest = q(f'select max(report_date) from {prices}')[0][0]
