@@ -221,3 +221,47 @@ Run `python tools/check_feeds.py` to check publication times, outlet failures an
 In **Portfolio → Performance, cash & goals → Reconcile cash**, enter a statement balance before your chosen first day. Preview includes recorded transfers, dated purchases, net sales and manual dividends through today. Confirm to replace cash. Repeat after edits. Undated opening positions and estimated payouts are excluded. Check payment dates if using ex-dates.
 
 When adding a stock dividend, **Reinvest full dividend** records a separate fractional purchase on the actual fill date. Enter the net payout and shares received. For partial reinvestments, enter both transactions separately. Edits and deletions affect each entry individually.
+
+### Checking a rumor against the market
+
+Use **Screener → Rumors → More filters & saved screens** for open reports first seen within one or six hours. The first report means the earliest available in current coverage. A headline must name the company or ticker to start a company event. A tag alone can still appear in News. Open **Source breakdown** to inspect grouping by publisher, wording, links and attributed reporting. Shared links with different tracking codes count once. Separate groups can still share a source. These checks do not establish credibility or confirm a rumor.
+
+**News → Archive** searches up to 180 days of collected headlines, capped at the latest 6,000. It fills over time. The separate paper journal covers 90 days. **Historical rumor test** skips updates through the proposed entry date because publication times are unavailable. It compares the same entries under both exit rules, including timeouts. SPY is gross of costs. Change costs per side to see the impact on the stock trades. Rebuild with `python tools/replay_rumors.py news.parquet prices.parquet company_tickers.json js/rumor-replay.js` using the sources in that script.
+
+### Quotes, charts and research
+
+- **Settings → Up-to-date stock charts → Use backup stock quotes** requires both provider keys. It sends an affected symbol to Twelve Data at most once per minute if Finnhub fails or lags. It uses your chart quota. Turn it off to keep these requests manual.
+- Stock charts offer 1, 2, 5, 10, 15 and 30 minute intervals. Crypto offers 5, 10, 15, 30 and 60 minutes. Some intervals combine finer bars. Extended prices depend on plan coverage. Times identify bar starts. Missing bars and delayed reports are possible.
+- **Events** includes available recent rumors and reports by New York publication date. A marker can fall outside the visible window or on a nontrading day. It does not establish the cause of a price change.
+- **Analysts, options & ownership** loads available Finnhub ratings, targets and reported insider purchases or sales on request. Check filings for amendments. Dated ownership, short interest and options histories use numbers you enter from comparable reports. No private broker data is fetched. The options flag compares volume with a historical average and gives no direction.
+- **Dashboard** can move holdings above the chart or hide the portfolio index comparison. The chart’s SPY switch and wide-screen sidebar have separate controls.
+
+### Portfolio checks
+
+- **Fidelity CSV** supports a filtered USD stock history with the exact 13-column header shown in Settings. Keep only one account and supported transactions. Remove unrelated rows, footers and settlement fund entries. Check the import preview before accepting. Reinvestments require a matching cash dividend.
+- **Account return including cash** starts with the first available closing balance. Automatic cash must be enabled. Recorded dividends count as cash. Estimated dividends do not. The dividend review shows possible matches without changing transactions.
+- **Capital gains tax estimate** flags stock loss lots with nearby purchases in that portfolio. Review other accounts and substantially identical securities separately. Enter verified broker adjustments for the selected year. Those figures affect the planning estimate only and reset on close or year change. Check your broker's tax forms before filing.
+- For mixed offers and spin-offs, use the broker's cash-in-lieu price and pooling method. The worksheet does not post an exchange or allocate taxable gains. Use **Buy only** in the allocation planner to preview purchases from available cash while retaining your reserve.
+
+### Release validation
+
+Run `node test/accessibility.mjs` with Playwright and axe-core 4.10.3 for eight mobile screens in both themes. Automated checks cannot replace screen-reader or physical device testing. Run `node test/visual.mjs` with Playwright 1.62.1 and Chromium 156.0.8078.79 on Linux for deterministic chart screenshots. Compare using the same fonts and browser build. Only use `--update` after inspecting intentional changes.
+
+Run `python tools/rollback_plan.py <trusted-ancestor> --rehearse` to test a revert in an isolated worktree. It verifies the candidate tree and runs unit, mobile Chromium and offline tests. Use trusted revisions only because their scripts execute locally. It never changes the active branch or deploys a rollback.
+
+### Physical iPhone release check
+
+Use a test portfolio in Safari and in the installed Home Screen app. Use synthetic amounts and keep a separate backup.
+
+1. On a chart, drag diagonally past the line and beyond the graph edge. The page should stay still until you lift your finger. Verify pinch zoom in portrait and landscape.
+2. Draw on a price chart, close and reopen the app, and check that the drawing returns. Undo it and repeat. Turn the SPY comparison on, then open another symbol and check that the comparison is off.
+3. Try all three privacy states. Switch apps while amounts are hidden. Check the app switcher, VoiceOver announcements, larger text and landscape safe areas.
+4. Enable airplane mode after a successful load. Reopen the app, check saved prices and return online. Confirm a successful refresh before testing a password-protected restore into a disposable portfolio.
+5. Record the iOS version, browser mode and any unexpected scrolling, clipping or lost changes. Safari does not provide periodic background checks.
+
+### Troubleshooting
+
+- **Empty 1D chart** — Check the Twelve Data key and plan. Turn off extended hours and retry. A single available bar cannot draw a line.
+- **Incomplete returns** — Check the earliest purchase date, missing prices, manual split ratios and linked cash start date. A missing historical quote cannot safely be filled with a later price.
+- **Unmatched import** — Compare the exact header in Settings, date format, trade direction and signed amount. Review duplicate warnings before trying again. Keep original files and restore from JSON when transferring the full portfolio.
+- **Delayed news** — Check the latest publication time and unavailable publishers. A missing follow-up does not establish that a rumor remains open.
