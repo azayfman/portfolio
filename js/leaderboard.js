@@ -9,7 +9,7 @@ const rankings=[['excess','Net advantage vs SPY'],['avg','Average net return'],[
 export function leaderboard(data,back){
   const region=el('div',{class:'stack patterns'},button('Back to ratings',back,'quiet'));
   openSheet('Strategy leaderboard',region);
-  if(!Array.isArray(data?.entries)||!data.entries.length||![data.start,data.split,data.end].every(t=>Number.isSafeInteger(t)&&t<=Date.now()&&t>0)){
+  if(data?.version!==2||!Array.isArray(data?.entries)||!data.entries.length||![data.start,data.split,data.end].every(t=>Number.isSafeInteger(t)&&t<=Date.now()&&t>0)){
     region.append(fine('The market file has no historical results yet. Check again after the next publication.'));
     return;
   }
@@ -31,10 +31,10 @@ export function leaderboard(data,back){
             pair('Net minus SPY',(100*r.excess).toFixed(2)+' pp'),pair('Beat SPY',pct(r.beat)),
             pair('Max drawdown',pct(r.drawdown)),pair('Annualized Sharpe',Number.isFinite(r.sharpe)?r.sharpe.toFixed(2):'—'),
             key==='all'||key==='recent'||key==='early'?pair('Cumulative net return',pct(r.total)):null,
-            r.missing?fine(r.missing+' positions lacked entry or exit prices and were omitted.'):null,
+            r.missing?fine(r.missing+' positions had missing prices or a fivefold daily jump and were omitted.'):null,
             key==='all' && Array.isArray(e.long)?e.long.map((v,j)=>v?el('div',{},
               pair(j?'3 years · 756 sessions':'6 months · 126 sessions',pct(v.avg)),
-              fine('SPY '+pct(v.spy)+' · '+v.n+' overlapping baskets. Mean net return for one hold.')):null):null));
+              fine('SPY '+pct(v.spy)+' · '+v.n+' overlapping baskets. Mean net return for one hold. '+(v.missing||0)+' positions omitted.')):null):null));
       }));
   }
   subset.onchange=sort.onchange=render;
@@ -44,6 +44,7 @@ export function leaderboard(data,back){
     subset,sort,
     el('details',{},el('summary',{},'How the replay works'),el('div',{class:'inside stack'},
       fine('Every 21 sessions, select bullish setups for each of the 15 price patterns, or Buy scores for the two weighted strategies. Enter equal amounts at the next close, hold 21 sessions and exit. Technical rows test the raw setup without the separate historical-rate filter.'),
+      fine('Require $5 million median daily turnover over the last 20 sessions and 200 sessions without a fivefold daily move. Positions with missing endpoints or a fivefold jump before exit are omitted. This can exclude genuine moves and bias returns.'),
       fine('Momentum assumes five neutral news points because dated source coverage is incomplete. Filings must precede the signal day. The latest 12 periods are a chronological test of fixed rules, not live forward results.'),
       fine('Charge 0.10% on entry and exit. SPY uses gross price returns. Both exclude dividends and taxes. Win rate uses invested periods. Other returns include zero for periods in cash. Net advantage is the mean difference in percentage points.'),
       fine('Drawdown uses period-end balances. Sharpe uses the sample standard deviation, a zero cash rate and 12 periods per year, with at least six observations. Market filters use SPY at the signal date and join only matching periods.'),

@@ -4,6 +4,14 @@ import {annualAt,metrics,net} from '../js/replay.js';
 
 const DAY=86400000;
 const trend=(bars,i)=>i<199?null:bars[i][1]>bars.slice(i-199,i+1).reduce((n,b)=>n+b[1],0)/200;
+// Use contemporaneous turnover, not the latest market cap or future results.
+export function liquid(bars,i){
+  const dollars=bars.slice(i-19,i+1).map(b=>b[1]*b[6]).filter(Number.isFinite).sort((a,b)=>a-b);
+  return dollars.length===20 && (dollars[9]+dollars[10])/2>=5e6;
+}
+export function discontinuity(previous,current){
+  return current>=5*previous || previous>=5*current;
+}
 const windows=[21,126,756];
 export function replay(spy,accounts){
   const dates=spy.map(b=>b[0]), end=dates.length-1;
@@ -18,15 +26,18 @@ export function replay(spy,accounts){
     if(bars.length<200) return;
     const index=new Map(bars.map(([t],i)=>[t,i]));
     const signals=states(bars);
+    const breaks=[];
+    for(let j=0;j<bars.length;j++) breaks.push(j?breaks[j-1]+Number(discontinuity(bars[j-1][1],bars[j][1])):0);
     for(const group of all){
       const i=index.get(group.at);
       if(!(i>=199) || bars[i-199][0]!==dates[group.i-199] || bars[i-199][5]!==bars[i-199][0]) continue;
+      if(breaks[i]!==breaks[i-199] || !liquid(bars,i)) continue;
       const a=annualAt(accounts[symbol],group.at/DAY);
       const m=momentum(bars,i,a,group.market);
       const q=quality(a,bars[i][1]);
       const moves=windows.map(n=>{
         const first=index.get(dates[group.i+1]), last=index.get(dates[group.i+1+n]);
-        return first!=null && last!=null ? bars[last][1]/bars[first][1]-1:null;
+        return first!=null && last!=null && breaks[last]===breaks[i] ? bars[last][1]/bars[first][1]-1:null;
       });
       group.picks.push({m,q,moves,signal:signals[i],record:group===live?record:null,filing:a?.filed});
     }
@@ -75,12 +86,12 @@ export function replay(spy,accounts){
       const long=[0,1].map(j=>{
         const active=rows.map(r=>r.long[j]).filter(r=>r?.positions);
         const avg=f=>active.reduce((sum,r)=>sum+f(r),0)/active.length;
-        return active.length?{n:active.length,avg:avg(r=>net(r.gross)),spy:avg(r=>r.spy)}:null;
+        return active.length?{missing:rows.reduce((sum,r)=>sum+(r.long[j]?.missing||0),0),n:active.length,avg:avg(r=>net(r.gross)),spy:avg(r=>r.spy)}:null;
       });
       return {name:names[k],all:stats(rows),early:stats(rows.slice(0,-12)),recent:stats(rows.slice(-12)),
         bull:stats(rows.filter(r=>r.market)),bear:stats(rows.filter(r=>!r.market)),long};
     });
-    return {start:periods[0].at,split:periods.at(-12).at,end:live.at,entries};
+    return {version:2,start:periods[0].at,split:periods.at(-12).at,end:live.at,entries};
   }
   return {stock,coin,finish};
 }

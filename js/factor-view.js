@@ -34,7 +34,7 @@ export function factorResult(row,kind){
 export function missing(row,kind){
   if(kind===1 && row.type==='crypto') return 'Quality value requires company accounts.';
   if(row.factorExpired) return 'The market snapshot is out of date.';
-  return kind===1?'No comparable pair of eligible US annual filings with complete financials.':'Needs 200 daily bars, volume, peers and a market benchmark.';
+  return kind===1?'Requires complete US accounts, positive invested capital and an eligible trading history.':'Needs 200 daily bars, volume, peers and a benchmark. Stocks also need $5M median daily turnover and no fivefold daily move.';
 }
 export function factorGuide(kind,back){
   const model=models[kind];
@@ -44,6 +44,7 @@ export function factorGuide(kind,back){
     el('p',{},'Buy starts at 75 points. '+(kind?'':'Momentum also requires top-decile relative strength, price above both rising-order averages and SPY above its 200-session average. Coins use BTC and 180 days for peer returns. ')+'Sell applies at 35 or below. Other scored results show Hold.'),
     model.parts.map(([title,weight,description])=>el('div',{},el('b',{},title+' · '+weight+' points'),fine(description))),
     fine(kind?'Only US companies with comparable USD accounts qualify. The capital return is an estimate. Banks and other financial companies may not be comparable.':'The earnings and news factors each give five neutral points when unavailable. A named announcement or an open rumor from two source groups within 48 hours can add or remove five points with a rising or falling close on at least 1.5× normal volume. Source groups cannot establish that a rumor is true.'),
+    fine('Stocks need 200 trading sessions without a fivefold price change in a day and at least $5 million in median daily turnover over 20 sessions.'),
     fine('The score is a checklist. Its thresholds have not been calibrated as probabilities.'),button('Back to ratings',back)));
 }
 export function factorDetail(row,kind){

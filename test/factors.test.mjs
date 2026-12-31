@@ -40,7 +40,7 @@ test('a future filing or filing at the signal close cannot change an earlier dec
 
 import {replay} from '../tools/factor-replay.mjs';
 test('cross-sectional replay uses the next close and a separate final twelve periods',()=>{
- const bars=Array.from({length:1260},(_,i)=>[i*86400000,100+i,99+i,101+i,98+i,i*86400000,100]);
+ const bars=Array.from({length:1260},(_,i)=>[i*86400000,100+i,99+i,101+i,98+i,i*86400000,100000]);
  const run=replay(bars,{}), record={};
  run.stock('TEST',bars,record);
  const board=run.finish();
@@ -52,4 +52,12 @@ test('cross-sectional replay uses the next close and a separate final twelve per
  assert.equal(trend.bear.avg,undefined);
  assert.ok(trend.long[1].n>0);
  assert.equal(record.factor.m.rank,.5);
+});
+import {liquid,discontinuity} from '../tools/factor-replay.mjs';
+test('a single volume spike cannot admit a thin stock or make a split a return',()=>{
+ const bars=Array.from({length:21},(_,i)=>[i,10,0,0,0,0,i===20?1e9:100]);
+ assert.equal(liquid(bars,20),false);
+ assert.ok(discontinuity(.15,6250));
+ assert.ok(discontinuity(6250,.15));
+ assert.equal(discontinuity(100,160),false);
 });
