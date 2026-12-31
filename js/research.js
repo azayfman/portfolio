@@ -2,6 +2,9 @@ import {el,button} from './dom.js';
 import {today} from './trades.js';
 
 const studies={
+  optionVolume:{title:'Options volume',fields:['Total contracts traded today','Average daily contracts over prior 20 sessions'],
+    hint:'Use the same expirations and strikes in both figures. A 2× flag marks unusually high turnover. Volume alone gives no trade direction.',
+    unit:'× normal volume',changeUnit:'×',ratio:1},
   shortInterest:{title:'Short interest',fields:['Shares sold short','Average daily share volume'],
     hint:'Use settlement-date short interest and the corresponding average volume. Days to cover measures liquidity. It cannot predict a squeeze.',
     unit:' days to cover',changeUnit:'days',ratio:1},
@@ -42,6 +45,7 @@ export function researchLog(store,symbol) {
       const history=observationHistory(saved(),symbol,kind);
       list.replaceChildren(...history.map(({row,ratio,delta})=>el('div',{class:'part'},
         el('b',{},iso(row.date)+' · '+ratio.toFixed(2)+study.unit),
+        kind==='optionVolume' && ratio>=2 ? el('p',{class:'notice'},'Unusual options volume · at least 2× normal') : null,
         el('p',{class:'fine'},row.value.toLocaleString()+' / '+row.base.toLocaleString(),
           delta===null?'':' · Change '+(delta>0?'+':'')+delta.toFixed(2)+' '+(study.changeUnit ?? 'pp')),
         button('Remove '+iso(row.date),()=>{

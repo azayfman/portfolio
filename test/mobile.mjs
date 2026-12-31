@@ -77,6 +77,17 @@ try {
     await click('Remove logo');
     assert.equal(await view.locator('.position .symbol-logo').count(),0);
   }
+  const research=sheet.getByText('Analysts, options & ownership',{exact:true});
+  await research.click();
+  const volumeForm=sheet.getByText('Options volume history',{exact:true}).locator('..');
+  await sheet.getByText('Options volume history',{exact:true}).click();
+  await volumeForm.getByLabel('Report date').fill('2025-01-02');
+  await volumeForm.getByLabel('Total contracts traded today').fill('200');
+  await volumeForm.getByLabel('Average daily contracts over prior 20 sessions').fill('90');
+  await click('Save observation',volumeForm);
+  await sheet.getByText(/Unusual options volume/).waitFor();
+  await fits(sheet);
+  await research.click();
   const plot = sheet.locator('.plot').first();
   const latest=await plot.getAttribute('aria-valuetext');
   await click('Moving averages (20 and 50)');
