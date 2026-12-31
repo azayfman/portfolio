@@ -5,7 +5,7 @@ import {app, button, dateName, el, own, store} from './core.js';
 import {openSheet} from './sheet.js';
 import {dividendReview, activity, today} from './trades.js';
 import {accountSeries, position, change, gainSeries, money, percent, totals} from './math.js';
-import {goalScenarios, accountReturns, salesCSV, annualSales, blendPrices, gainTax, retirement, benchmarkRisk, longTerm, rebalance, reconcileCash, returns, risk, annualReturn, project, compareLots} from './reports.js';
+import {buysOnly, goalScenarios, accountReturns, salesCSV, annualSales, blendPrices, gainTax, retirement, benchmarkRisk, longTerm, rebalance, reconcileCash, returns, risk, annualReturn, project, compareLots} from './reports.js';
 
 const day = 86400000;
 const note = text => el('p', {class:'fine'}, text);
@@ -246,6 +246,7 @@ function allocation(items, cash) {
   if (prices.some(p => !(p > 0))) return el('details', {class:'part'}, title, note('Prices are needed for every holding.'));
   const values = held.map((i,j) => i.shares * prices[j]);
   const total = values.reduce((s,v) => s + v, cash || 0);
+  const noSales=el('input',{type:'checkbox'});
   const deposit = field('Additional cash ($)', 0);
   deposit.lastChild.step = '.01';
   const saved=held.some(i=>i.targetBps!=null);
@@ -259,13 +260,14 @@ function allocation(items, cash) {
   function update() {
     if ([deposit,...targets].some(l => !l.lastChild.validity.valid)) return result.replaceChildren(note('Enter positive amounts or zero with up to two decimals.'));
     const positions = held.map((i,j) => ({price:prices[j], shares:i.shares, weight:Math.round(targets[j].lastChild.valueAsNumber * 100)}));
-    const rows = rebalance(positions, cash || 0, deposit.lastChild.valueAsNumber);
+    let rows = rebalance(positions, cash || 0, deposit.lastChild.valueAsNumber);
     if (!rows) return result.replaceChildren(note('Check that your targets add up to 100% or less.'));
-    result.replaceChildren(grid(fact('Cash target', money(rows.at(-1).target)), fact('Cash change after deposit', change(rows.at(-1).delta))),
+    if (noSales.checked) rows=buysOnly(rows,cash||0,deposit.lastChild.valueAsNumber);
+    result.replaceChildren(grid(fact(noSales.checked?'Cash remaining':'Cash target', money(rows.at(-1).target)), fact('Cash change after deposit', change(rows.at(-1).delta))),
       ...held.map((item,j) => {
         const {target, delta} = rows[j];
         const units = target === 0 ? item.shares : Math.abs(delta) / prices[j];
-        return grid(fact(item.symbol + ' target', money(target)), fact(delta ? delta > 0 ? 'Buy' : 'Sell' : 'Hold',
+        return grid(fact(item.symbol + (noSales.checked?' projected':' target'), money(target)), fact(delta ? delta > 0 ? 'Buy' : 'Sell' : 'Hold',
           delta ? money(Math.abs(delta)) + ' · ≈ ' + units.toLocaleString('en-US',{maximumFractionDigits:8}) + ' units' : '—'));
       }));
   }
@@ -291,7 +293,9 @@ function allocation(items, cash) {
   if (saved) update();
   return el('details', {class:'part'}, title, el('div', {class:'stack', oninput:update},
     note('Set targets for current holdings. Any remaining percentage stays in cash. Uses prices when opened, fractional units and no fees or taxes. This preview does not change holdings or place orders.'),
-    deposit, el('div', {class:'plan'}, targets), button('Equal weights', () => {
+    deposit, el('label',{class:'toggle'},'Buy only · no sales',noSales),
+    note('Buy only distributes available cash above the reserve across underweight positions. Some targets may remain unmet.'),
+    el('div', {class:'plan'}, targets), button('Equal weights', () => {
       targets.forEach((t,i) => { t.lastChild.value = (Math.floor(10000/held.length) + Number(i < 10000 % held.length))/100; });
       update();
     }), button('Preview allocation', update), result,

@@ -531,3 +531,13 @@ test('dividend reconciliation flags ambiguous amounts without posting estimated 
   assert.equal(item.trades.length,2);
   assert.equal(dividendReview(item)[0],undefined);
 });
+
+import {buysOnly} from '../js/reports.js';
+test('buy-only allocation preserves reserve and conserves available pennies',()=>{
+  const positions=[{price:90,shares:1,weight:3000},{price:1,shares:1,weight:3000},{price:1,shares:1,weight:3000}];
+  const rows=rebalance(positions,10,10.01);
+  const proposal=buysOnly(rows,10,10.01);
+  assert.deepEqual(proposal.map(r=>r.delta),[0,4.41,4.4,-8.81]);
+  assert.equal(proposal.at(-1).target,11.2);
+  assert.equal(buysOnly(rows,0,0)[0].target,90);
+});

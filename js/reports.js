@@ -284,3 +284,21 @@ export function accountReturns(points, flows) {
   }
   return transfers.size ? [] : rows;
 }
+
+// Fund positive gaps in proportion to their size, keeping the requested
+// cash reserve. Distribute leftover pennies by largest remainder.
+export function buysOnly(rows,cash,deposit) {
+  const cents=n=>Math.round(n*100);
+  const available=cents(cash)+cents(deposit);
+  const needs=rows.slice(0,-1).map(r=>Math.max(0,cents(r.delta)));
+  const total=needs.reduce((a,b)=>a+b,0);
+  const spend=Math.min(total,Math.max(0,available-cents(rows.at(-1).target)));
+  const parts=needs.map((need,i)=>{
+    const product=BigInt(need)*BigInt(spend), divisor=BigInt(total||1);
+    return {i,paid:Number(product/divisor),extra:Number(product%divisor)};
+  });
+  const left=spend-parts.reduce((n,p)=>n+p.paid,0);
+  for(const p of [...parts].sort((a,b)=>b.extra-a.extra).slice(0,left)) p.paid++;
+  return [...parts.map(p=>({target:(cents(rows[p.i].target)-cents(rows[p.i].delta)+p.paid)/100,delta:p.paid/100})),
+    {target:(available-spend)/100,delta:-spend/100}];
+}
