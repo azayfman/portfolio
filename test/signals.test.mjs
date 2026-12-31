@@ -474,3 +474,13 @@ test('only identifiable news leads count toward multi-group priority',()=>{
   assert.deepEqual(leadGroups(list),[[first]]);
   assert.equal(leadGroups([...list,article('Alpha weighs offer for Delta',now-1,'BBC')]).length,2);
 });
+
+test('forecast date balance prevents one busy day from dominating model error',()=>{
+  const f=d=>[d*DAY,.9,.1,-.1,.1,30,.5];
+  const h={points:[[0,100],[30*DAY,110],[60*DAY,100]]};
+  const {paired}=review({a:[f(0),f(30)],b:[f(0)]},{a:h,b:h});
+  assert.equal(paired.dates,2);
+  assert.ok(Math.abs(paired.dailyModel-.41)<1e-8);
+  assert.equal(paired.dailyBaseline,.25);
+  assert.ok(paired.dailyModel>paired.model);
+});

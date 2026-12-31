@@ -74,7 +74,7 @@ export function noteEstimate(log, id, o) {
 export function review(log, history) {
   const r = {n: 0, up: 0, rose: 0, fall: 0, fell: 0, inside: 0};
   const paired = {n:0, model:0, baseline:0, symbols:0, dates:0};
-  const dates = new Set();
+  const dates = new Map();
   for (const [id, list] of Object.entries(log)) {
     let next = -Infinity;
     const points = history[id]?.points;
@@ -100,7 +100,11 @@ export function review(log, history) {
           [usual,up].every(v => Number.isFinite(v) && v >= 0 && v <= 1)) {
         if (next === -Infinity) paired.symbols++;
         next = due;
-        dates.add(day);
+        const daily = dates.get(day) ?? {n:0,error:0,baseline:0};
+        daily.n++;
+        daily.error += (up-Number(end>start))**2;
+        daily.baseline += (usual-Number(end>start))**2;
+        dates.set(day,daily);
         paired.n++;
         paired.model += (up - Number(end > start)) ** 2;
         paired.baseline += (usual - Number(end > start)) ** 2;
@@ -110,6 +114,12 @@ export function review(log, history) {
   }
   for (const k of ['up', 'rose', 'fall', 'fell', 'inside']) r[k] /= r.n || 1;
   paired.dates = dates.size;
+  paired.dailyModel=0;
+  paired.dailyBaseline=0;
+  for (const d of dates.values()) {
+    paired.dailyModel+=d.error/d.n/dates.size;
+    paired.dailyBaseline+=d.baseline/d.n/dates.size;
+  }
   paired.model /= paired.n || 1;
   paired.baseline /= paired.n || 1;
   r.paired = paired;
