@@ -652,3 +652,15 @@ fieldset.stack select { min-width:0; max-width:100%; }
 .patterns .pattern-controls select { padding-inline:5px; }
 .patterns input[type=search] { margin:0; }
 @media(max-width:360px){ .patterns .pattern-controls { grid-template-columns:1fr; } }
+
+/* Keep the action legible without relying on hue or the chart palette. */
+.patterns [data-signal="Buy"] { --signal:#38d987; }
+.patterns [data-signal="Sell"] { --signal:#ff686f; }
+.patterns [data-signal="Hold"] { --signal:#ffd342; }
+.patterns :is(.pattern-row,.pattern-card)[data-signal] {
+  border-inline-start:4px solid var(--signal);
+  background:color-mix(in srgb,var(--signal) 8%,var(--sunk));
+}
+.patterns .pattern-row[aria-pressed=true] { box-shadow:inset 0 0 0 2px var(--ink); }
+.signal-heading { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:6px; }
+.trade-badge { display:inline-block; border-radius:999px; padding:4px 13px; background:var(--signal); color:#111; font-size:.85rem; font-weight:800; }

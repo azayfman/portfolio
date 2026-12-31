@@ -1,3 +1,4 @@
+import {classify,threshold,advantage} from './strategy-signal.js';
 import {el,button,dateName,store} from './core.js';
 import {getJSON} from './providers.js';
 import {dailyURL} from './daily.js';
@@ -9,6 +10,16 @@ const DAY=86400000, url=dailyURL(location)+'s/_strategies.json';
 const latest=type=>type==='stock'?lastClosed():(Math.floor(Date.now()/DAY)-1)*DAY;
 const pct=x=>(100*x).toFixed(1)+'%';
 const fine=text=>el('p',{class:'fine'},text);
+const badge=signal=>signal?el('span',{class:'trade-badge','data-signal':signal.label},signal.label):null;
+function reason(signal,k){
+  const {bulls,bears,direction,rate,usual}=signal;
+  const votes=k?'':bulls+' bullish · '+bears+' bearish. ';
+  if(!direction) return votes+'No majority among qualifying patterns.';
+  const outcome=direction>0?'Rise':'Fall';
+  const target=Math.max(threshold,100*usual+advantage);
+  return votes+outcome+' rate '+pct(rate)+' vs usual '+pct(usual)+'. '+
+    (target>100?'The required advantage is unreachable.':'Needs '+target.toFixed(1)+'% for '+(direction>0?'Buy':'Sell')+'.');
+}
 const options=(label,list,value)=>el('select',{'aria-label':label},list.map(([id,name])=>
   el('option',{value:id,selected:id===value},name)));
 const chooser=()=>options('Strategy',[[0,'All strategies · average'],...rules.map(([title],i)=>[i+1,title])],0);
@@ -64,7 +75,9 @@ function breakdown(row,k,h,select){
   if(stale(row)) return el('div',{},main,fine('History is too old for a rating.'));
   const card=el('section',{class:'pattern-card',role:'status'});
   if(value){
-    card.append(el('b',{},k?status(rows[k])+' · '+rows[k][3]+' matches':value.count+' of '+rules.length+' patterns averaged'),
+    const signal=classify(rows,k,value);
+    card.dataset.signal=signal.label;
+    card.append(el('div',{class:'line'},el('b',{},'Strategy signal'),badge(signal)),fine(reason(signal,k)),el('b',{},k?status(rows[k])+' · '+rows[k][3]+' matches':value.count+' of '+rules.length+' patterns averaged'),
       el('div',{class:'line pattern-rates'},el('strong',{class:'up'},'Rise '+pct(value.up)),el('strong',{class:'down'},'Fall '+pct(value.down))),
       el('meter',{min:0,max:1,value:value.up,'aria-label':'Historical rise rate'}),
       fine('Flat '+pct(Math.max(0,1-value.up-value.down))+' · Usual rise rate '+pct(base[1]/base[3])+' in '+base[3]+' windows'));
@@ -72,9 +85,9 @@ function breakdown(row,k,h,select){
   }else card.append(el('b',{},note(row,k,h)),fine('Rates require at least '+minimum+' completed matches per active pattern.'));
   main.append(card,fine('Past outcomes only. Future prices can move differently.'),method(),el('h3',{},'Pattern breakdown'));
   for(let i=1;i<rows.length;i++){
-    const r=rows[i], v=rating(rows,i);
-    main.append(button([el('b',{},rules[i-1][0]),el('span',{class:'fine'},status(r)+(r[0]?' · '+r[3]+' matches':'')),
-      v?el('span',{},'Rise '+pct(v.up)+' · Fall '+pct(v.down)):null],()=>select(i),'pattern-row',{'aria-pressed':i===k}));
+    const r=rows[i], v=rating(rows,i), signal=classify(rows,i,v);
+    main.append(button([el('span',{class:'signal-heading'},el('b',{},rules[i-1][0]),badge(signal)),el('span',{class:'fine'},status(r)+(r[0]?' · '+r[3]+' matches':'')),
+      v?el('span',{},'Rise '+pct(v.up)+' · Fall '+pct(v.down)):null],()=>select(i),'pattern-row',{'aria-pressed':i===k,'data-signal':signal?.label}));
   }
   return main;
 }
@@ -107,7 +120,8 @@ export function strategyBoard(scope='all'){
   const region=el('div',{class:'stack patterns'}), body=el('div',{class:'stack'});
   const rule=chooser(), horizon=periods();
   const universe=options('Asset group',[['all','All assets'],['stock','Stocks & ETFs'],['crypto','Crypto'],['mine','My watchlist']],scope);
-  const sort=options('Rank by',[['up','Highest rise rate'],['down','Highest fall rate'],['name','Symbol A–Z']],'up');
+  const action=options('Signal',[['all','All signals'],['Buy','Buy'],['Hold','Hold'],['Sell','Sell'],['none','Unrated']],'all');
+  const sort=options('Rank by',[['up','Rise rate ↓'],['down','Fall rate ↓'],['name','Symbol A–Z']],'up');
   const search=el('input',{type:'search',placeholder:'Search symbols','aria-label':'Search symbols',autocomplete:'off'});
   const caption=el('div',{role:'status'});
   const controls=el('div',{class:'pattern-controls'},horizon,universe);
@@ -119,30 +133,33 @@ export function strategyBoard(scope='all'){
     const k=+rule.value,h=+horizon.value,q=search.value.trim().toUpperCase().replace(/^\$/,'');
     const group=universe.value, key=sort.value;
     const list=rows.filter(r=>(group==='all'||r.type===group||group==='mine'&&r.mine)&&r.symbol.includes(q))
-      .map(row=>({row,v:row.s&&!stale(row)?rating(row.s[h],k):null}));
+      .map(row=>{
+        const v=row.s&&!stale(row)?rating(row.s[h],k):null;
+        return {row,v,signal:v?classify(row.s[h],k,v):null};
+      }).filter(({signal})=>action.value==='all'||action.value===(signal?.label??'none'));
     list.sort((a,b)=>(key==='name'?0:(b.v?.[key]??-1)-(a.v?.[key]??-1))||a.row.symbol.localeCompare(b.row.symbol));
     const count=list.filter(x=>x.v).length;
     caption.replaceChildren(fine(count.toLocaleString()+' rated of '+list.length.toLocaleString()+' assets · Past outcomes only'));
-    const items=list.slice(0,limit).map(({row,v})=>{
+    const items=list.slice(0,limit).map(({row,v,signal})=>{
       const sample=row.s?.[h][k];
       return button([
-        el('span',{class:'line'},el('b',{},row.symbol),el('span',{class:'fine'},row.type==='crypto'?'Crypto':'Stock / ETF')),
+        el('span',{class:'line'},el('b',{},row.symbol),badge(signal)??el('span',{class:'fine'},'Unrated')),
         v?el('span',{class:'line pattern-pair'},el('span',{class:'up'},'Rise '+pct(v.up)),el('span',{class:'down'},'Fall '+pct(v.down))):null,
         el('span',{class:'fine'},v?(k?status(sample)+' · '+sample[3]+' matches':v.count+' patterns · Usual rise '+pct(sample[1]/sample[3])) : note(row,k,h)),
-        row.s?el('span',{class:'fine'},dateName(row.s.at)+(row.local?' · Device':'')):null
+        el('span',{class:'fine'},(row.type==='crypto'?'Crypto':'Stock / ETF')+(row.s?' · '+dateName(row.s.at)+(row.local?' · Device':''):''))
       ],e=>{
         const source=e.currentTarget;
         detail(row,()=>{show();source.focus();source.scrollIntoView({block:'center'});},k,h);
-      },'pattern-row');
+      },'pattern-row',{'data-signal':signal?.label});
     });
     body.replaceChildren(explanation(k),...items,...(list.length?[]:[fine('No matching symbols in this group.')]),
       ...(list.length>limit?[button('Show more ratings',()=>{limit+=30;render();})]:[]));
   }
   function reset(){limit=30;render();}
   search.oninput=reset;
-  for(const input of [rule,horizon,universe,sort]) input.onchange=reset;
+  for(const input of [rule,horizon,universe,sort,action]) input.onchange=reset;
   const warning=el('div');
-  region.append(rule,controls,search,sort,caption,warning,method(),body);
+  region.append(rule,controls,search,el('div',{class:'pattern-controls'},action,sort),caption,warning,method(),body);
   show();
   async function load(){
     caption.replaceChildren(fine('Checking the daily market file…'));
