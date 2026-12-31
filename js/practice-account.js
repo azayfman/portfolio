@@ -67,21 +67,29 @@ export function oneTapActive(book,id){
   const p=book.oneTap;
   return p?.enabled===true&&(p.mode!=='units'||p.id===id);
 }
+// Capture VWAP at paint time. The exchange book inside the quote keeps
+// changing while a finger is down, so retaining the quote alone is unsafe.
+export function oneTapEstimate(b,side,id,q,v){
+  const {mode,amount,sell}=b.oneTap;
+  const {max,cut,unit,dollars}=orderSizing(b,id,side,'Market',q.price,q,v);
+  const qty=side==='sell'?(sell===100?max:cut(max*sell/100)):
+    mode==='power'?cut(max*amount/100):mode==='dollars'?dollars(amount):amount;
+  return {qty,price:unit(qty)};
+}
 // Run on the same transaction copy as a reviewed order. No bypass of
 // liquidity, delay, fresh price, position, risk or margin rules.
 export function oneTapOrder(b,side,id,q,now,live,shown){
   if(!oneTapActive(b,id)||!['buy','sell'].includes(side)) throw Error('Review your one-tap settings.');
-  const {mode,amount,sell}=validateOneTap(b.oneTap,b.wholeShares);
+  validateOneTap(b.oneTap,b.wholeShares);
   if(live&&isExtended(id,now)) throw Error('Use a limit order outside regular hours.');
   if(!q||q.id!==id||shown?.quote?.id!==id||!fresh(q,now,b.maxAge??5)) throw Error('Wait for a fresh price on this symbol.');
   if((b.positions[id]?.qty??0)!==shown.held) throw Error('Position changed. Check the new size and tap again.');
   if(b.orders.some(o=>o.id===id&&o.kind==='Market'&&o.side===side)) throw Error('A market '+side+' order is still pending.');
-  const {max,cut,unit,dollars}=orderSizing(b,id,side,'Market',q.price,q);
-  const qty=side==='sell'?(sell===100?max:cut(max*sell/100)):
-    mode==='power'?cut(max*amount/100):mode==='dollars'?dollars(amount):amount;
+  const {qty,price}=oneTapEstimate(b,side,id,q);
+  if(q.depth&&(!Number.isFinite(qty)||!Number.isFinite(price))) throw Error('Insufficient Coinbase depth for this size.');
   if(!(qty>0)) throw Error('Order size rounds to zero. Check your one-tap settings and buying power.');
-  const prior=priceFor(b,side,shown.quote.price,shown.quote,qty);
-  if(movedBeyondLimit(b,prior,unit(qty))) throw Error('Price moved. Check the latest quote and tap again.');
+  const prior=shown.prices?.[side]??priceFor(b,side,shown.quote.price,shown.quote,qty);
+  if(!Number.isFinite(prior)||movedBeyondLimit(b,prior,price)) throw Error('Price moved. Check the latest quote and tap again.');
   const tag=b.challenge==='Buy the rumor'?'Rumor':b.challenge;
   return submitOrder(b,{id,side,qty,kind:'Market',live,tag:tags.includes(tag)?tag:'Manual',emotion:'Unspecified',
     expires:live&&id.startsWith('stock:')?sessionEnd(id,now):undefined},q,now);

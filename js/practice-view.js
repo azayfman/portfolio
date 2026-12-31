@@ -2,7 +2,7 @@ import {$,el,button,icon,store,toast,link,app} from './core.js';
 import {price,money,percent,tone,change} from './math.js';
 import {openSheet,closeSheet} from './sheet.js';
 import {actions,totals,trailing,flatten,liquidation,riskLock,protect} from './practice-engine.js';
-import {exercise,challenge,isExtended,extendedHours,accountName,oneTapActive,oneTapOrder} from './practice-account.js';
+import {exercise,challenge,isExtended,extendedHours,accountName,oneTapActive,oneTapEstimate,oneTapOrder} from './practice-account.js';
 import {practiceChart} from './practice-chart.js';
 import {marketTools} from './practice-market.js';
 import {stockSession} from './market.js';
@@ -318,9 +318,9 @@ export function workspace(ctx){
     if(fillKey!==fills){
       fillKey=fills;
       recent.replaceChildren(...(b.fills.length?b.fills.slice(-4).reverse().map(f=>el('div',{class:'pt-record'},
-        row(el('b',{},actions[f.side]+' '+f.qty+' '+label(f.id)),f.profit!=null?pnl(f.profit):price(f.price)),
-        hint(time(f.at)+' · '+f.reason+' · '+price(f.price)+(f.partial?' · Partial':'')+(f.ambiguous?' · Path dependent':'')+(f.catchUp?' · 1m estimate':'')),
-        f.gross!=null&&hint('Gross '+money(f.gross)+' · Fees '+price(f.fee)+' · Net P&L '+money(f.net)))):[hint('No fills yet.')]));
+        row(el('b',{},actions[f.side]+' '+f.qty+' '+label(f.id)),f.profit!=null?el('span',{},'Realized ',pnl(f.profit)):price(f.price)),
+        hint(time(f.at)+' · '+f.reason+(f.liquidity?' · '+f.liquidity:'')+' · '+price(f.price)+(f.partial?' · Partial':'')+(f.ambiguous?' · Path dependent':'')+(f.catchUp?' · 1m estimate':'')),
+        f.gross!=null&&hint('Gross '+money(f.gross)+' · Fees '+price(f.fee)+' · Net P&L '+change(f.net,Math.abs(f.net)<.01)))):[hint('No fills yet.')]));
     }
   }
   function update(){
@@ -372,11 +372,15 @@ export function workspace(ctx){
     text(spread,quoteInfo(b,q));
     set(key,'hidden',!!(replay()||store.state.key||!id.startsWith('stock:')));
     const noHistory=!replay()&&!store.state.chartKey&&id.startsWith('stock:');
-    const note=ctx.done()?'All positions closed. Open Results to review.':ctx.historyError()|| (noHistory?'Chart builds from live trades. Add Twelve Data in Settings for earlier bars.':'');
+    const note=p?.pendingExit?p.pendingExit+' triggered · waiting for executable depth':ctx.done()?'All positions closed. Open Results to review.':ctx.historyError()|| (noHistory?'Chart builds from live trades. Add Twelve Data in Settings for earlier bars.':'');
     text(notice,note);set(notice,'hidden',!note||note===src);
     shortcuts.update(id,p);
     const enabled=oneTapActive(b,id),direct=enabled&&!(p?.qty<0)&&(replay()||!isExtended(id,Date.now()));
     shown={id,quote:q,held:p?.qty??0,key:presetKey(b.oneTap),direct};
+    if(direct&&q?.depth&&!blocker) shown.prices={
+      buy:oneTapEstimate(b,'buy',id,q,v).price,
+      sell:oneTapEstimate(b,'sell',id,q,v).price
+    };
     const config=b.oneTap;
     const size=direct?(config.mode==='dollars'?'$'+config.amount:config.mode==='power'?config.amount+'%':config.amount):'';
     text(sides.buy,direct?'Buy '+size:'Buy');

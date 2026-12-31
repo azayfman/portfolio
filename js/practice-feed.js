@@ -134,7 +134,7 @@ function service(stock,slots,key,onQuote,onStatus,extended,onDepth) {
       ws.onmessage=event=>{
         if (socket!==ws) return;
         let m;
-        try { m=JSON.parse(event.data); } catch { return; }
+        try { m=JSON.parse(event.data); } catch { if(!stock) disconnect();return; }
         lastPacket=Date.now();
         if (m?.type==='error') { disconnect(); return; }
         if (stock && m?.type==='trade' && Array.isArray(m.data)) {
@@ -170,7 +170,7 @@ function service(stock,slots,key,onQuote,onStatus,extended,onDepth) {
     if (signal.aborted || blocked) return;
     if (socket && now-lastPacket>(stock&&socket.readyState===1?45000:10000)) disconnect();
     if (!socket && now>=reconnect) open();
-    if (!stock || now<nextPoll || (stock && !isOpen(now) && !(extended && stockSession(now)))) return;
+    if (!stock || now<nextPoll || (!isOpen(now) && !(extended && stockSession(now)))) return;
     // Pick the longest-waiting symbol. Respect the existing app-wide key quota.
     let due;
     for (const s of slots.values()) {

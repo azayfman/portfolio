@@ -5,7 +5,7 @@ export function depthBook(){
   return {bids:side(-1),asks:side(1),at:0,version:0};
 }
 function change({sign,prices,sizes},price,size,snapshot){
-  if(size>0===sizes.has(price)){
+  if((size>0)===sizes.has(price)){
     if(size>0) sizes.set(price,size);
     return;
   }
@@ -81,5 +81,5 @@ export function depthSize(book,side,budget,mid=0,leverage=1,rate=0){
     if(take<=size) return qty+Math.max(0,take);
     qty+=size;spent+=size*price;
   }
-  return qty;
+  return mid||spent+1e-8>=budget?qty:NaN;
 }

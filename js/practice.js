@@ -266,9 +266,10 @@ function start(){
     enableSounds,ping,gap:()=>gap,ack:()=>{gap='';paint();},seconds:()=>replay()?[]:seconds[run().id]||[],
     scan:ids=>{scanIds=ids;subscribe();},series:id=>history[id]||[],status:id=>status[id],
     prints:()=>prints,playing:()=>!!player,watch:fn=>{watcher=fn;},error:()=>failure,historyError:()=>ohlcError};
-  function suspend(){
+  function suspend(event){
     recovery?.abort();recovery=null;
-    stop();lock(false);
+    stop();
+    if(document.hidden||event?.type==='pagehide') lock(false);
     if(!failure&&state().lastActiveTime==null){
       // Same atomic profile record as all live accounts. Never write an
       // unencrypted second copy of positions or timestamps.

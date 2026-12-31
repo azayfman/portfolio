@@ -182,6 +182,7 @@ function capacity(b,o,required){
   if(opening(side)){
     const v=totals(b),lock=riskLock(b,v);
     check(!lock,lock+'. New positions are blocked.');
+    check(!p?.pendingExit,'An exit is pending on this position.');
     check(!v.marginCall&&!b.liquidating,'Resolve the margin call before adding exposure.');
     check(side!=='short'||(!b.noShort&&!b.cashOnly),'Short selling is disabled.');
     check(!p || (p.qty>0)===(side==='buy'),'Close the opposite position first.');
@@ -321,6 +322,7 @@ export function order(b,ticket,q,now){
     emotion:String(ticket.emotion??'').slice(0,40),num:b.next};
   if(ticket.live&&id.startsWith('crypto:')){
     check(readyDepth(q.depth,now,b.maxAge),'Wait for live Coinbase depth.');
+    check(!b.liquidating&&!b.positions[id]?.pendingExit,'An automatic exit is pending.');
     o.coinbase=true;
   }
   if(ticket.extended){
@@ -482,5 +484,5 @@ export function flatten(b,id,q,reason,now=q.at){
     throw Error('Waiting for sufficient Coinbase depth.');
   }
   b.orders=b.orders.filter(o=>o.id!==id);
-  return p?fill(b,{id,side:p.qty>0?'sell':'cover',qty:Math.abs(p.qty)},q,now,reason):null;
+  return p?fill(b,{id,side:p.qty>0?'sell':'cover',qty:Math.abs(p.qty)},q,now,b.liquidating?'Margin call':p.pendingExit||reason):null;
 }

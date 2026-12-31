@@ -101,3 +101,15 @@ test('old accounts migrate prospectively without repricing past fills',()=>{
   assert.equal(current.positions[id].entryPrice,b.fills[0].price);
   assert.deepEqual(current.fills,b.fills);
 });
+
+import {oneTapEstimate,oneTapOrder} from '../js/practice-account.js';
+test('one-tap freezes the displayed VWAP even as the same book changes under a pressed button',()=>{
+  const b=newBook(),q=quote();
+  b.oneTap={enabled:true,id,mode:'units',amount:2,sell:100};
+  const shown={quote:q,held:0,prices:{buy:oneTapEstimate(b,'buy',id,q).price}};
+  applyDepth(q.depth,{type:'update',updates:[{side:'offer',price_level:101,new_quantity:0}]},at+1);
+  assert.throws(()=>oneTapOrder(b,'buy',id,q,at+1,true,shown),/Price moved/);
+  b.oneTap={...b.oneTap,mode:'dollars',amount:1000};
+  assert.throws(()=>oneTapOrder(b,'buy',id,q,at+1,true,shown),/depth/);
+  assert.equal(b.fills.length,0);
+});

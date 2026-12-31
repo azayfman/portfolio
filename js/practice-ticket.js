@@ -188,6 +188,7 @@ export function ticket(ctx,side,id,existing,shortcut=''){
     if(required&&pending&&!(mid>0)) throw Error('Enter a positive '+kind.value.toLowerCase()+' price.');
     const {cut,unit,max,dollars}=orderSizing(b,id,side,kind.value,mid,q,v);
     const qty=method.value===units?size.valueAsNumber:dollars(size.valueAsNumber);
+    if(q?.depth&&method.value!==units&&size.valueAsNumber>0&&!Number.isFinite(qty)) throw Error('Insufficient Coinbase depth for this size.');
     const bracket=g?.read(required);
     const spec={id,side,qty,kind:kind.value,target:pending?mid:undefined,live:!ctx.replay(),extended,
       expires:pending&&duration.value==='Day'?sessionEnd(id,now,extended):!pending&&stock&&!ctx.replay()?sessionEnd(id,now):undefined,
@@ -214,7 +215,7 @@ export function ticket(ctx,side,id,existing,shortcut=''){
       const lines=[row('Last price',el('b',{},q?price(q.price):'—')),hint(feed),
         hint(quoteInfo(b,q)),row(open?'Buying power':'Position',el('b',{},open?money(v.available):held()+' '+units.toLowerCase()))];
       if(block) lines.push(el('b',{class:'down'},block));
-      else if(!ctx.replay()&&(age>=limit*.6||!q.source.includes('stream'))) lines.push(el('b',{class:'down'},'Delayed or polling · prices may skip trades.'));
+      else if(!ctx.replay()&&(age>=limit*.6||!q.depth&&!q.source.includes('stream'))) lines.push(el('b',{class:'down'},'Delayed or polling · prices may skip trades.'));
       if(outside()&&!spec.extended) lines.push(el('b',{class:'down'},'Only limit orders outside regular hours.'));
       if(spec.extended) lines.push(hint('Includes extended hours. Linked exits operate during regular hours.'));
       submit.disabled=!!block||outside()&&!spec.extended;
