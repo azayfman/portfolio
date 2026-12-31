@@ -37,10 +37,12 @@ export function practiceCSV({book,blind}){
     const safe=/^[=+\-@＝＋－＠]/u.test(text)?"'"+text:text;
     return '"'+safe.replaceAll('"','""')+'"';
   }
-  const header='Time UTC,Asset,Symbol,Side,Quantity,Fill USD,Reference USD,Execution cost incl fee USD,Fee USD,Realized P&L USD,Entry UTC,Reason,Strategy,Note';
+  const utc=at=>at==null?'':new Date(at).toISOString();
+  const header='Time UTC,Asset,Symbol,Side,Quantity,Fill USD,Reference USD,Execution cost incl fee USD,Fee USD,Realized P&L USD,Entry UTC,Reason,Trade ID,Order number,Submitted UTC,Quote UTC,Partial fill,Closed position,Ambiguous bar,Best open P&L USD,Worst open P&L USD,Leverage limit,Emotion,Reflection,Strategy,Note';
   return [header,...book.fills.map(f=>[
     new Date(f.at).toISOString(),...f.id.split(':'),actions[f.side],f.qty,f.price,f.reference,f.cost,f.fee??0,
-    f.profit,f.since==null?'':new Date(f.since).toISOString(),f.reason,f.tag,f.note
+    f.profit,utc(f.since),f.reason,f.tradeId,f.orderNum,utc(f.submittedAt),utc(f.quoteAt),f.partial,f.closed,f.ambiguous,
+    f.mfe,f.mae,f.leverage,f.emotion,f.reflection,f.tag,f.note
   ].map(quote).join(','))].join('\r\n')+'\r\n';
 }
 
@@ -277,17 +279,68 @@ function results({book,benchmark,blind}){
     fine('Ranked by realized P&L. Hours and emotions use the first entry in Eastern time.'+(tags.some(r=>r.title==='Mixed')?' Mixed combines positions built with different tags.':''))];
 }
 
-function fillItem(f,blind){
+function notes(f,{book,blind,mode,edit}){
+  if(blind) return null;
+  const root=el('div'),readout=el('div'),status=el('p',{role:'status',class:'fine'});
+  const start=edit?button('Edit journal',open):null;
+  function show(){
+    readout.replaceChildren();
+    if(f.emotion&&f.emotion!=='Unspecified') readout.append(fine('Emotion · '+f.emotion));
+    if(f.note) readout.append(el('p',{class:'ps-note'},f.note));
+    if(f.reflection) readout.append(el('p',{class:'ps-note'},el('strong',{},'Reflection · '),f.reflection));
+    if(start) readout.append(start);
+  }
+  function open(){
+    status.textContent='';
+    const mood=el('select',{},emotions.map(name=>el('option',{value:name,selected:name===f.emotion},name)));
+    const note=el('textarea',{rows:2,maxlength:160},f.note??'');
+    const reflection=el('textarea',{rows:3,maxlength:400,placeholder:'What would you repeat or change?'},f.reflection??'');
+    function finish(){show();start.focus();}
+    function save(){
+      const patch={emotion:mood.value,note:note.value.trim(),reflection:reflection.value.trim()};
+      const index=book.fills.indexOf(f);
+      try{
+        edit((data,run)=>{
+          const live=run?.book.fills[index];
+          const keys=['id','tradeId','orderNum','side','qty','price','at','emotion','note','reflection'];
+          if(data.mode!==mode||!live||keys.some(k=>f[k]!==live[k])) throw Error('Trade changed. Reopen Results and try again.');
+          Object.assign(live,patch);
+        });
+      }catch(error){status.textContent=error.message;return;}
+      Object.assign(f,patch);
+      finish();
+      status.textContent='Journal saved.';
+    }
+    readout.replaceChildren(el('div',{class:'ps-editor'},
+      el('label',{},'Emotion',mood),el('label',{},'Trade notes',note),el('label',{},'Reflection',reflection),
+      button('Save journal',save,'primary'),button('Cancel',finish)));
+    mood.focus();
+  }
+  show();
+  root.append(readout,status);
+  return root;
+}
+function elapsed(ms){
+  return ms<0?'—':ms<1000?Math.round(ms)+' ms':ms<60000?(ms/1000).toFixed(2)+'s':duration(ms);
+}
+function fillItem(f,data){
+  const {blind}=data;
   const label=actions[f.side]+(blind?'':' '+symbol(f.id));
   return el('details',{class:'ps-fill'},el('summary',{},
     el('span',{},label,el('small',{},time(f.at,blind))),
     f.profit==null?el('b',{},price(f.price)):pnl(f.profit)),
-    fine(f.reason+' · '+f.tag),grid(
+    fine([f.reason,f.tag,f.partial?'Partial fill':'',f.closed===false?'Partial exit':'',f.closed?'Position closed':''].filter(Boolean).join(' · ')),
+    f.ambiguous?fine('The order of prices within this bar could change the execution.'):null,
+    grid(
       metric('Quantity',qty(f.qty)),metric('Fill',price(f.price)),
       metric('Reference',price(f.reference)),metric('Cost incl. fee',money(f.cost)),
       metric('Notional',money(f.price*f.qty)),metric('Fee',money(f.fee??0)),
-      f.since!=null?[metric('Held',duration(f.at-f.since)),metric('Exit return',f.basis>0?percent(f.profit,f.basis):'—')]:null),
-    !blind && f.note?el('p',{class:'ps-note'},f.note):null);
+      f.since!=null?[metric('Held',duration(f.at-f.since)),metric('Exit return',f.basis>0?percent(f.profit,f.basis):'—')]:null,
+      f.submittedAt!=null?metric('Order to fill',elapsed(f.at-f.submittedAt)):null,
+      f.quoteAt!=null?metric('Quote age at fill',elapsed(f.at-f.quoteAt)):null,
+      excursions(f),
+      f.leverage?metric('Leverage limit',f.leverage+'×'):null),
+    notes(f,data));
 }
 
 function journal(data){
@@ -300,7 +353,7 @@ function journal(data){
   let rows=[],offset=0;
   function append(){
     const page=rows.slice(offset,offset+30);
-    list.append(...page.map(f=>fillItem(f,blind)));
+    list.append(...page.map(f=>fillItem(f,data)));
     offset+=page.length;
     more.hidden=offset>=rows.length;
   }
@@ -344,8 +397,8 @@ function exits({book,blind,id,bars}){
     list,more];
 }
 
-export function practiceStats({book,blind=false,bars=[],id,mode,benchmark}){
-  const data=structuredClone({book,blind,bars,id,mode,benchmark});
+export function practiceStats({book,blind=false,bars=[],id,mode,benchmark,edit}){
+  const data={...structuredClone({book,blind,bars,id,mode,benchmark}),edit};
   const body=el('div',{class:'ps-panel'});
   const tabs=el('div',{class:'ps-tabs',role:'group','aria-label':'Trading reports'});
   const views=[['Results',results],['Journal',journal],['Exit review',exits]];

@@ -43,9 +43,12 @@ test('Blind export is blocked and CSV text stays within a quoted, non-formula ce
   const book=newBook();
   trade(book,'buy',100,0,'News','\uFEFF\r\t =SUM(1,2)"\n@a');
   trade(book,'sell',99,1,'Manual','  +1');
+  book.fills[0].reflection='=SUM(1,2)';
+  book.fills[0].emotion='Calm';
   assert.throws(()=>practiceCSV({book,blind:true}),/Reveal/);
   const rows=practiceCSV({book}).split('\r\n');
   assert.equal(rows.length,4);
+  assert.ok(rows[1].includes(`"Calm","'=SUM(1,2)"`));
   assert.ok(rows[1].endsWith(`"News","'=SUM(1,2)"" @a"`));
   assert.ok(rows[2].endsWith(`"News","'+1"`));
   assert.ok(rows[2].includes(','+book.fills[1].profit+','));

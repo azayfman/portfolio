@@ -9,7 +9,7 @@ try{
     const {page,sheet,click,fits,errors}=await mobileFixture(browser,width,theme);
     if(!await page.locator('link[href*="practice-stats.css"]').count()) await page.addStyleTag({url:"./css/practice-stats.css"});
     await page.evaluate(async()=>{
-      const {practiceStats}=await import('./js/practice-stats.js');
+      const {practiceStats,equityWidget}=await import('./js/practice-stats.js');
       const {order,newBook}=await import('./js/practice-engine.js');
       const {openSheet}=await import('./js/sheet.js');
       const id='stock:AAPL',t=Date.parse('2025-09-03T14:05:00Z'),bars=[],book=newBook();
@@ -19,7 +19,14 @@ try{
           note:i===33?'AAPL <img>'+('longNote_'.repeat(20)):'my note'},{id,price,at},at);
         bars.push([at,price,price,price,price,at,2]);
       }
-      window.showPractice=blind=>openSheet('Results',practiceStats({book,mode:'replay',id,bars,blind,benchmark:0.015}));
+      const mini=equityWidget();
+      mini.update(book);mini.update(book);
+      if(mini.node.querySelectorAll('svg').length!==1) throw Error('Incorrect widget count');
+      mini.destroy();
+      book.daily.unshift([Date.UTC(2025,7,31),book.initial,book.initial]);
+      window.book=book;
+      const edit=fn=>fn({mode:'replay'},{book});
+      window.showPractice=blind=>openSheet('Results',practiceStats({book,mode:'replay',id,bars,blind,benchmark:0.015,edit}));
       window.showPractice(true);
     });
     const report=sheet.locator('.ps-panel');
@@ -30,6 +37,21 @@ try{
       await fits(sheet);
     }
     await page.evaluate(()=>window.showPractice(false));
+    const scrub=report.getByRole('slider',{name:'Inspect equity'});
+    await scrub.press('Home');
+    assert.match(await scrub.getAttribute('aria-valuetext'),/10:05:00/);
+    const open=async text=>report.locator('summary').filter({hasText:text}).first().click();
+    await open('Daily P&L');
+    assert.match(await report.innerText(),/September 2025/);
+    await click('Previous active month');
+    assert.match(await report.innerText(),/August 2025/);
+    await click('Next active month');
+    assert.equal(await report.locator('.ps-day[aria-pressed=true]').count(),1);
+    await open('Positions & excursions');
+    assert.match(await report.innerText(),/Best open P&L/);
+    await open('Leverage comparison');
+    assert.match(await report.innerText(),/Worst trade/);
+    await fits(sheet);
     await click('Journal');
     assert.equal(await report.locator('.ps-fill').count(),30);
     await click('Show more fills');
@@ -41,6 +63,23 @@ try{
     await report.locator('.ps-fill summary').first().click();
     assert.match(await report.innerText(),/AAPL <img>/);
     await fits(sheet);
+    await click('Edit journal');
+    await report.getByLabel('Emotion').selectOption('Calm');
+    await report.getByLabel('Trade notes').fill('Edited entry');
+    await report.getByLabel('Reflection').fill('Review setup on Friday');
+    await fits(sheet);
+    await click('Save journal');
+    assert.deepEqual(await page.evaluate(()=>{
+      const {note,emotion,reflection}=window.book.fills.at(-1);
+      return {note,emotion,reflection};
+    }),{note:'Edited entry',emotion:'Calm',reflection:'Review setup on Friday'});
+    assert.match(await report.innerText(),/Journal saved/);
+    await click('Edit journal');
+    await page.evaluate(()=>window.book.fills.at(-1).note='Changed');
+    await click('Save journal');
+    assert.match(await report.innerText(),/Trade changed/);
+    assert.equal(await page.evaluate(()=>window.book.fills.at(-1).note),'Changed');
+    await click('Cancel');
     const downloaded=page.waitForEvent('download');
     await click('Download all fills as CSV');
     assert.equal((await downloaded).suggestedFilename(),'trades-replay-fills.csv');

@@ -109,3 +109,6 @@
 .ps-day { min-height:44px; padding:0; border-radius:10px; font-weight:700; background:var(--sunk) }
 .ps-day small { display:block; line-height:.9; font-size:.9rem; color:inherit }
 .ps-day[aria-pressed=true] { box-shadow:inset 0 0 0 2px currentColor }
+.ps-editor { display:grid; gap:8px }
+.ps-editor label > * { display:block; font-size:1rem; margin:4px 0 }
+.ps-fill .fine[role=status]:not(:empty) { margin-top:8px }
