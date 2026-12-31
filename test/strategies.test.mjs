@@ -41,3 +41,19 @@ test('equal decimal averages stay neutral at stock and fractional crypto prices'
     assert.equal(higher[5][7][0],-1); // Above the upper band is a reversion setup.
   }
 });
+
+import {classify} from '../js/strategy-signal.js';
+test('signals need a matching setup, a majority outcome and an advantage over usual rates',()=>{
+  const call=(rows,k=1)=>classify(rows,k,rating(rows,k))?.label;
+  const base=[1,50,50,100], bull=[1,11,9,20], bear=[-1,9,11,20];
+  assert.equal(call([base,bull]),'Buy');
+  assert.equal(call([base,bear]),'Sell');
+  assert.equal(call([base,bull,bear],0),'Hold');
+  assert.equal(call([base,bull,bull],0),'Buy');
+  assert.equal(call([base,bear,bear],0),'Sell');
+  assert.equal(call([[1,54,46,100],bull]),'Hold');
+  assert.equal(call([base,[1,8,12,20]]),'Hold');
+  assert.equal(call([base,[1,10,0,10]]),undefined);
+  assert.equal(call([base,[0,0,0,0]]),undefined);
+  assert.equal(call([[1,40,40,100],[-1,9,11,21]]),'Hold');
+});
