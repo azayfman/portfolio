@@ -27,6 +27,9 @@ try {
   const {study,rules}=await import('../js/strategies.js');
   const end=Math.floor(Date.now()/86400000)-1;
   const sample=study(Array.from({length:320},(_,i)=>[(end-319+i)*86400000,100+i]),true);
+  sample[5][0]=[1,32,31,63];
+  sample[5][3]=[-1,6,24,30];
+  sample[5][4]=[1,15,15,30];
   await page.route('**/_strategies.json',route=>route.fulfill({json:{version:1,labels:rules.map(r=>r[0]),stocks:{},crypto:{BTC:sample}}}));
   await click('Strategy ratings');
   await sheet.locator('.pattern-card').waitFor();
@@ -173,11 +176,31 @@ try {
   await sheet.getByLabel('Rank by').selectOption('down');
   await sheet.getByLabel('Search symbols').fill('btc');
   const coin=sheet.locator('.pattern-row').first();
-  assert.match(await coin.innerText(),/Rise 100.0%/);
+  assert.match(await coin.innerText(),/Rise 87[.]0%/);
+  const chooseRule=sheet.getByLabel('Strategy',{exact:true});
+  for(const [id,label] of [['2','Buy'],['3','Sell'],['4','Hold']]){
+    await chooseRule.selectOption(id);
+    assert.equal(await coin.locator('.trade-badge').innerText(),label);
+  }
+  await chooseRule.selectOption('3');
+  await sheet.getByLabel('Signal',{exact:true}).selectOption('Sell');
+  await click('Explain this strategy');
+  await sheet.getByRole('heading',{name:'EMA ribbon'}).waitFor();
+  await fits(sheet);
+  await click('Back');
+  assert.equal(await chooseRule.inputValue(),'3');
+  assert.equal(await sheet.getByLabel('Signal',{exact:true}).inputValue(),'Sell');
   await coin.click();
   await sheet.getByText('BTC patterns',{exact:true}).waitFor();
   await sheet.getByLabel('Strategy',{exact:true}).selectOption('2');
   assert.match(await sheet.locator('.pattern-card').innerText(),/24 matches/);
+  assert.equal(await sheet.locator('.pattern-card .trade-badge').innerText(),'Buy');
+  await sheet.getByLabel('Outcome period').selectOption('1');
+  assert.equal(await sheet.locator('.pattern-card .trade-badge').innerText(),'Hold');
+  await click('Explain this strategy');
+  await sheet.getByRole('heading',{name:'Next session'}).waitFor();
+  await click('Back to ratings');
+  assert.equal(await chooseRule.inputValue(),'2');
   await fits(sheet);
   await click('Back');
   assert.equal(await sheet.getByLabel('Search symbols').inputValue(),'btc');

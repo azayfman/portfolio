@@ -20,6 +20,8 @@ try {
   await click('Strategy ratings')
   await sheet.locator('.pattern-card').waitFor()
   await audit('symbol strategies')
+  await click('Explain this strategy')
+  await audit('strategy explanation')
   await click('Close')
   await click('Performance, cash & goals',view)
   await sheet.evaluate(n=>n.querySelectorAll('details').forEach(d=>d.open=true))
