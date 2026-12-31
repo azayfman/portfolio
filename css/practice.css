@@ -103,5 +103,28 @@
 .pt-check input { width:20px; height:20px; accent-color:var(--accent) }
 .pt-form.pt-ticket { gap:8px }
 .pt-ticket .pt-receipt { font-size:.82rem; gap:4px; padding:10px 12px }
-.pt-ticket>.primary { position:sticky; bottom:8px; z-index:1; box-shadow:0 2px 10px #0002 }
-.pt-ticket>.primary:disabled { opacity:1; color:var(--soft); background:var(--sunk) }
+.pt-submit { position:sticky; bottom:0; z-index:1; padding-block:9px 0; background:var(--surface); border-top:1px solid var(--line); box-shadow:0 18px var(--surface) }
+.pt-submit>.primary { width:100% }
+.pt-submit>.primary:disabled { opacity:1; color:var(--soft); background:var(--sunk) }
+.pt-ticket :is(input,select,summary) { scroll-margin-block:75px }
+.pt-gap { display:flex; align-items:center; gap:12px; justify-content:space-between; padding:6px 10px; border-radius:12px; background:var(--sunk) }
+.pt-gap .pt-hint { margin:0 }
+.pt-curve { margin:-6px 0 12px }
+.pt-curve summary { cursor:pointer; font-size:.79rem; color:var(--soft); font-weight:600; padding:6px 0 }
+.pt-action .pt-link { width:auto; text-align:center; color:var(--down); min-height:38px }
+.pt-action .pt-pair { display:flex }
+.pt-action .pt-pair>button { flex:1 }
+.pt-orders .pt-row>b { margin-right:auto }
+.pt-action .pt-row { flex-wrap:wrap; gap:0 8px; justify-content:space-between }
+.pt-active { text-align:left; font-size:.76rem }
+.pt-curve figure { margin:6px auto }
+@media (max-height:820px) and (max-width:699px) {
+  .pt-account { padding:0 0 8px }
+  .pt-curve { margin:0 0 2px }
+  .pt-curve>summary { padding:3px 0 }
+  .pt-market { padding-top:2px }
+  .pt-quote { gap:5px; margin-bottom:4px }
+  .pt-market .practice-chart { margin-top:6px }
+  .pt-player { padding-bottom:6px }
+  .pt-risk { padding:8px 11px; margin-bottom:6px }
+}

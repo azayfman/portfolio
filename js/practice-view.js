@@ -1,11 +1,13 @@
 import {$,el,button,icon,store,toast,link,app} from './core.js';
 import {price,money,percent,tone,change} from './math.js';
-import {openSheet} from './sheet.js';
-import {actions,totals,trailing,flatten} from './practice-engine.js';
-import {exercise,challenge} from './practice-account.js';
+import {openSheet,closeSheet} from './sheet.js';
+import {actions,totals,trailing,flatten,liquidation,riskLock,protect} from './practice-engine.js';
+import {exercise,challenge,isExtended,extendedHours,accountName} from './practice-account.js';
 import {practiceChart} from './practice-chart.js';
-import {practiceStats} from './practice-stats.js';
-import {ticket,protection,row,pair,options,hint,pnl} from './practice-ticket.js';
+import {marketTools} from './practice-market.js';
+import {stockSession} from './market.js';
+import {practiceStats,equityWidget} from './practice-stats.js';
+import {ticket,protection,row,pair,options,hint,pnl,number,field,errorBox,quoteInfo} from './practice-ticket.js';
 import {choose,replaySetup,setup} from './practice-setup.js';
 import {states,rules} from './strategies.js';
 import {headlines,ago} from './news.js';
@@ -34,13 +36,39 @@ function news(ctx){
     !list.length&&hint('No matching stories in the current feed.'),
     list.slice(0,25).map(n=>el('div',{class:'pt-record'},hint((labels[phase(n.t)]||'News')+' · '+n.s+' · '+ago(n.at)),link(n.u,n.t)))));
 }
+function alerts(ctx){
+  const {id,book}=ctx.run(),level=number(),direction=options(['At or above','At or below']),error=errorBox();
+  const list=book.alerts||[];
+  function add(){
+    try{
+      const target=level.valueAsNumber,above=direction.selectedIndex===0;
+      if(!(target>0&&target<=1e10)) throw Error('Enter a positive price.');
+      ctx.edit((d,r)=>{
+        const items=r.book.alerts??=[];
+        if(items.some(a=>a.id===id&&a.above===above&&a.target===target)) throw Error('Alert already set.');
+        if(items.length>=20) throw Error('Remove an alert before adding another.');
+        items.push({id,above,target});
+      });
+      closeSheet();toast('Price alert saved');
+    }catch(e){error.textContent=e.message;}
+  }
+  openSheet('Price alerts',el('div',{class:'pt-form'},
+    hint('Alerts fire once on an eligible trade while the app is visible. Enable sounds in Trading settings.'),
+    pair(field(ctx.label(id),direction),field('Price ($)',level)),error,button('Add alert',add,'primary'),
+    list.map(a=>row(el('b',{},ctx.label(a.id)+(a.above?' ≥ ':' ≤ ')+price(a.target)),small('Remove',()=>{
+      try{
+        ctx.edit((d,r)=>{r.book.alerts=r.book.alerts.filter(x=>x.id!==a.id||x.above!==a.above||x.target!==a.target);});
+        alerts(ctx);
+      }catch(e){error.textContent=e.message;}
+    })))));
+}
 function account(ctx){
   const {book:b}=ctx.run(),v=totals(b);
-  const entries={'Starting capital':b.initial,'Cash balance':b.cash,'Gross exposure':v.exposure,'Initial margin used':v.exposure/b.leverage,
+  const entries={'Starting capital':b.initial,'Cash balance':b.cash,'Reserved power':v.reserved,'Available power':v.available,'Gross exposure':v.exposure,'Initial margin used':v.exposure/b.leverage,
     'Maintenance required':v.required,'Equity cushion':v.value-v.required,'Overnight costs':b.financing,'Realized P&L':b.realized,'Open P&L':v.open};
   openSheet('Margin & balances',el('div',{class:'pt-form'},Object.entries(entries).map(([k,n])=>row(k,el('b',{},money(n)))),
-    hint('Buying power uses '+b.leverage+'× equity less gross exposure. Pending orders use available power at fill. A maintenance breach cancels orders and liquidates marked positions as fresh quotes arrive. Losses can exceed capital.'),
-    hint('Opening commissions are included in average cost. Marks use the last eligible trade and can be stale. Equity updates while this tab is visible.'),
+    hint('Buying power uses '+b.leverage+'× equity less gross exposure and reservations. Gaps can still prevent a fill. A margin call cancels orders and sells or covers enough to restore margin as prices arrive. Losses can exceed capital.'),
+    hint('Opening commissions are included in average cost. Marks use the last eligible trade and can be stale. Margin call estimates hold other positions fixed and exclude exit costs. Keep this app visible and connected.'),
     button('Trading settings',()=>setup(ctx))));
 }
 function replayControls(ctx){
@@ -69,13 +97,13 @@ function replayControls(ctx){
 }
 export function workspace(ctx){
   const {run,replay,edit,quote,block,label}=ctx;
-  const chart=practiceChart(),player=replayControls(ctx);
+  const chart=practiceChart(),player=replayControls(ctx),curve=equityWidget(),tools=marketTools(ctx,focus);
   const accountLine=div('account'),equity=div('amount'),gain=div('gain'),power=el('b'),today=el('b'),risk=div('risk');
   const tool=(label,path,fn)=>button([icon(path),el('span',{},label)],fn,'pt-tool',{'aria-label':label,title:label});
   const settings=tool('Settings','M3 7h9m5 0h4M3 17h4m5 0h9M12 7a2.5 2.5 0 1 0 5 0 2.5 2.5 0 1 0-5 0M7 17a2.5 2.5 0 1 0 5 0 2.5 2.5 0 1 0-5 0',()=>setup(ctx));
   const results=tool('Results','M3 3v18h18M8 16v-4m5 4V8m5 8V4',()=>{
     const {id,book}=run();
-    openSheet('Results',practiceStats({book,blind:ctx.blind(),bars:ctx.bars(),id,mode:ctx.state().mode,benchmark:ctx.benchmark()}));
+    openSheet('Results',practiceStats({book,blind:ctx.blind(),bars:ctx.bars(),id,mode:ctx.state().mode,benchmark:ctx.benchmark(),edit:ctx.edit}));
   });
   function switchTo(mode){
     if(mode===ctx.state().mode) return;
@@ -89,18 +117,25 @@ export function workspace(ctx){
   const last=div('price'),spread=div('spread'),source=div('source'),notice=div('notice');
   const goal=div('goal'),desc=hint(''),goalText=el('b');
   goal.append(goalText,desc);
-  accountLine.append(el('div',{},small('Equity',()=>account(ctx)),equity,gain),
+  const owner=hint(''),goalProgress=hint(''),gapMessage=hint('');
+  const gap=el('div',{class:'pt-gap'},gapMessage,small('Dismiss',ctx.ack));
+  const history=el('details',{class:'pt-curve'},el('summary',{},'Equity history'),curve.node);
+  accountLine.append(el('div',{},owner,small('Equity',()=>account(ctx)),equity,gain),
     el('div',{},hint('Buying power'),power,hint('Session P&L'),today));
   const sides=Object.fromEntries(Object.keys(actions).map(s=>[s,button(actions[s],()=>ticket(ctx,s,run().id),s==='buy'||s==='cover'?'primary':'secondary pt-sell')]));
-  const action=pair(...Object.values(sides));
+  const active=div('active');
+  const exit=button('Close position',quickExit,'pt-link');
+  const action=el('div',{class:'pt-action'},pair(...Object.values(sides)),row(active,exit));
+  chart.setActions(action);
+  const alarms=small('Alerts',()=>alerts(ctx));
   const headlinesBtn=small('News & rumors',()=>news(ctx)),studies=small('Minute signals',()=>signals(ctx));
   const key=small('Set up stock prices →',()=>app.go('settings','prices'));
-  const move=el('b'),priceLine=row(title,move,last),active=div('active'),prints=div('prints');
+  const move=el('b'),priceLine=row(title,move,last),prints=div('prints');
   const tapeList=el('details',{class:'pt-tape'},el('summary',{},'Time & sales'),prints,
     hint('Latest observed trades, newest first. Polling can skip trades. Colors show movement from the preceding price.'));
   const quoteLine=el('div',{class:'pt-quote'},el('div',{},priceLine,row(source,spread)),action);
-  const market=el('section',{class:'pt-market'},player.node,quoteLine,active,key,
-    chart.node,row(studies,headlinesBtn),notice,tapeList);
+  const market=el('section',{class:'pt-market'},player.node,quoteLine,key,
+    chart.node,row(studies,alarms,headlinesBtn),notice,tools.node,tapeList);
   let lastPrint;
   const printTime=new Intl.DateTimeFormat('en-US',{timeZone:'America/New_York',hour:'2-digit',minute:'2-digit',second:'2-digit',hourCycle:'h23'});
   function updatePrints(){
@@ -111,27 +146,46 @@ export function workspace(ctx){
   }
   tapeList.ontoggle=updatePrints;
   const positions=div('positions'),pending=div('orders'),recent=div('recent');
+  function closeNow(b,id,reason){
+    if(block(id)) throw Error(label(id)+' · '+block(id));
+    if(!replay()&&isExtended(id,Date.now())) throw Error('Use a limit order outside regular hours.');
+    const q=quote(id);
+    if(!b.positions[id]) throw Error('Position already closed.');
+    return flatten(b,id,q,reason,replay()?q.at:Date.now());
+  }
+  function quickExit(){
+    const {id,book}=run();
+    if(book.confirmClose!==false&&!confirm('Close '+label(id)+' at market and cancel all its orders?')) return;
+    try{
+      exit.disabled=true;
+      ctx.notify([edit((d,r)=>closeNow(r.book,id,'Quick exit'))]);
+    }catch(e){toast(e.message);exit.disabled=false;}
+  }
+  function shortcut(e){
+    if(!run().book.shortcuts||e.defaultPrevented||e.repeat||e.metaKey||e.altKey||e.ctrlKey||
+      e.target.closest?.('input,textarea,select,[contenteditable]')||document.querySelector('dialog[open]')) return;
+    const control={b:sides.buy,s:e.shiftKey?sides.short:sides.sell,c:sides.cover,x:exit}[e.key.toLowerCase()];
+    if(!control||control.disabled||control.hidden) return;
+    e.preventDefault();control.click();
+  }
   function exitAll(){
     if(!confirm('Cancel all orders and close all positions at market?')) return;
     try{
       const events=edit((data,{book:b})=>{
         b.orders=[];
-        return Object.keys(b.positions).map(id=>{
-          if(block(id)) throw Error(label(id)+' · '+block(id));
-          return flatten(b,id,quote(id),'Close all');
-        });
+        return Object.keys(b.positions).map(id=>closeNow(b,id,'Close all'));
       });
       ctx.notify(events);
     }catch(e){toast(e.message);}
   }
   const close=small('Close all',exitAll);
   const blurb=hint('');
-  const sidebar=el('section',{class:'pt-side'},goal,row(el('h3',{},'Positions'),close),positions,
+  const sidebar=el('section',{class:'pt-side'},goal,goalProgress,row(el('h3',{},'Positions'),close),positions,
     el('h3',{},'Open orders'),pending,el('h3',{},'Latest fills'),recent,blurb);
   const error=el('p',{class:'error',role:'alert'});
-  const node=el('div',{class:'practice'},error,accountLine,risk,el('div',{class:'pt-desk'},market,sidebar));
+  const node=el('div',{class:'practice'},error,gap,accountLine,history,risk,el('div',{class:'pt-desk'},market,sidebar));
   let listKey='',orderKey='',fillKey='',marks=[];
-  function reset(){listKey=orderKey=fillKey='';lastPrint=null;prints.replaceChildren();}
+  function reset(){tools.reset();chart.collapse();listKey=orderKey=fillKey='';lastPrint=null;prints.replaceChildren();}
   function focus(id){
     try{edit((d,r)=>{r.id=id;});ctx.restart();scrollTo(0,0);}catch(e){toast(e.message);}
   }
@@ -141,7 +195,9 @@ export function workspace(ctx){
       const p=run().book.positions[id],d=p.qty*(p.mark-p.avg);
       gain.textContent=change(d);gain.className=tone(d);
       mark.textContent=(qty>0?'Long ':'Short ')+Math.abs(qty)+' · Avg '+price(avg)+' · '+price(p.mark)+(block(id)?' last mark':'');
-      exits.textContent=g?[g.stop&&'Stop '+price(g.stop),g.take&&'Target '+price(g.take),g.trail&&'Trail '+price(trailing(p))].filter(Boolean).join(' · '):'';
+      const liq=liquidation(run().book,id);
+      exits.textContent=[g?.stop&&'Stop '+price(g.stop),g?.take&&'Target '+price(g.take),g?.trail&&'Trail '+price(trailing(p)),
+        liq&&'Margin call near '+price(liq)].filter(Boolean).join(' · ');
     });
     const side=qty>0?'sell':'cover';
     return el('div',{class:'pt-record'},row(replay()?el('b',{},label(id)):small(label(id),()=>focus(id)),gain),
@@ -151,8 +207,10 @@ export function workspace(ctx){
     const cancel=small('Cancel',()=>{
       try{edit((d,r)=>{r.book.orders=r.book.orders.filter(x=>x.num!==o.num);});}catch(e){toast(e.message);}
     });
-    return el('div',{class:'pt-record'},row(el('b',{},actions[o.side]+' '+o.qty+' '+label(o.id)),cancel),
-      hint(o.kind+' '+price(o.target)+' · '+(o.expires?'Day':'GTC')+(o.bracket?' · Linked exits':'')));
+    const modify=o.kind!=='Market'&&!o.partial&&!o.activated&&small('Edit',()=>ticket(ctx,o.side,o.id,o));
+    return el('div',{class:'pt-record'},row(el('b',{},actions[o.side]+' '+o.qty+' '+label(o.id)),modify,cancel),
+      hint([o.kind+(o.target?' '+price(o.target):''),o.partial?'Remaining':o.activated?'Triggered':o.readyAt>Date.now()?'Queued':'Working',
+        o.expires?'Day':'GTC',o.extended&&'Extended',o.bracket&&'Linked exits'].filter(Boolean).join(' · ')));
   }
   function updateLists(b){
     const ids=Object.keys(b.positions);
@@ -165,7 +223,7 @@ export function workspace(ctx){
       positions.replaceChildren(...(ids.length?ids.map(position):[hint('No open positions.')]));
     }
     marks.forEach(fn=>fn());
-    const orders=JSON.stringify(b.orders.map(o=>o.num));
+    const orders=JSON.stringify(b.orders.map(o=>[o.num,o.qty,o.activated,o.readyAt>Date.now()]));
     if(orderKey!==orders){
       orderKey=orders;pending.replaceChildren(...(b.orders.length?b.orders.map(orderRow):[hint('No pending orders.')]));
     }
@@ -174,7 +232,7 @@ export function workspace(ctx){
       fillKey=fills;
       recent.replaceChildren(...(b.fills.length?b.fills.slice(-4).reverse().map(f=>el('div',{class:'pt-record'},
         row(el('b',{},actions[f.side]+' '+f.qty+' '+label(f.id)),f.profit!=null?pnl(f.profit):price(f.price)),
-        hint(time(f.at)+' · '+f.reason+' · '+price(f.price)))):[hint('No fills yet.')]));
+        hint(time(f.at)+' · '+f.reason+' · '+price(f.price)+(f.partial?' · Partial':'')+(f.ambiguous?' · Path dependent':'')))):[hint('No fills yet.')]));
     }
   }
   function update(){
@@ -182,7 +240,12 @@ export function workspace(ctx){
     const priceBars=ctx.bars(),gainValue=v.value-b.initial;
     error.hidden=!ctx.error();text(error,ctx.error());
     live.setAttribute('aria-pressed',String(!replay()));past.setAttribute('aria-pressed',String(replay()));
-    player.update();headlinesBtn.hidden=replay();
+    player.update();headlinesBtn.hidden=alarms.hidden=replay();
+    gap.hidden=!ctx.gap();text(gapMessage,ctx.gap());
+    text(owner,ctx.state().others?.length?accountName(ctx.state()):'');
+    curve.update(b);tools.update();
+    text(goalProgress,b.goal>0?'Profit target · '+change(gainValue)+' of '+money(b.goal)+(gainValue>=b.goal?' · Reached':''):'');
+    text(alarms,'Alerts'+(b.alerts?.length?' ('+b.alerts.length+')':''));
     const amount=money(v.value);
     if(equity.textContent!==amount) equity.replaceChildren(amount.slice(0,-3),el('small',{},amount.slice(-3)));
     gain.className='pt-gain '+tone(gainValue);text(gain,change(gainValue)+' ('+percent(gainValue,b.initial)+')');
@@ -192,40 +255,56 @@ export function workspace(ctx){
       text(goalText,b.challenge+' · '+challenge(b,ctx.benchmark(),Date.now(),replay()));
       text(desc,exercise[b.challenge]);
     }
-    risk.hidden=!v.exposure;
-    text(risk,(v.marginCall?'Margin call · ':'')+b.leverage+'× · Exposure '+money(v.exposure)+' · Cushion '+money(v.value-v.required));
-    risk.classList.toggle('down',v.marginCall);
+    const lock=riskLock(b);
+    risk.hidden=!v.exposure&&!v.reserved&&!lock;
+    text(risk,[lock,v.marginCall&&'Margin call',b.leverage+'×',v.exposure&&'Exposure '+money(v.exposure),
+      v.reserved&&'Reserved '+money(v.reserved),'Cushion '+money(v.value-v.required)].filter(Boolean).join(' · '));
+    risk.classList.toggle('down',!!lock||v.marginCall);
     text(title,label(id)+' ⌄');text(last,q?price(q.price):'—');
     title.title=replay()?'Choose another replay':'Choose a stock, ETF or cryptocurrency';
     const previous=priceBars.at(-2)?.[1];
     move.className='pt-move '+tone(previous&&q?q.price-previous:0);
     text(move,q&&previous?percent(q.price-previous,previous)+' · 1m':'');
     move.hidden=!previous||!q||priceBars.at(-1)[0]-priceBars.at(-2)[0]!==60000;
-    active.hidden=!p;
+    active.hidden=exit.hidden=!p;
+    exit.disabled=!!blocker||!replay()&&isExtended(id,Date.now());
     if(p){
       const pl=p.qty*(p.mark-p.avg);
       active.className='pt-active '+tone(pl);
-      text(active,(p.qty>0?'Long ':'Short ')+Math.abs(p.qty)+' · '+change(pl)+' open P&L');
+      text(active,(p.qty>0?'Long ':'Short ')+Math.abs(p.qty)+' · Avg '+price(p.avg));
+      text(exit,'Close '+label(id)+' · '+change(pl));
+      exit.setAttribute('aria-label','Close '+label(id)+' position');
     }
     tapeList.hidden=replay()||!ctx.prints().length;
     if(!tapeList.hidden) updatePrints();
-    const delay=q?Math.max(0,Math.round((Date.now()-q.at)/1000)):0;
-    const src=replay()?ctx.blind()?'Blind replay':tape.date+' · '+tape.source:blocker||q.source+' · '+delay+'s';
+    const delay=q?Math.max(0,(Date.now()-q.at)/1000).toFixed(1):0;
+    const src=replay()?ctx.blind()?'Blind replay':tape.date+' · '+tape.source:blocker||q.source+' · '+delay+'s'+(isExtended(id,Date.now())?' · '+stockSession(Date.now()):'');
     text(source,src);source.classList.toggle('pt-ready',!blocker);
-    text(spread,q?.bid?'Bid '+price(q.bid)+' · Ask '+price(q.ask):q?b.spread+' bps spread':'');
+    text(spread,quoteInfo(b,q));
     key.hidden=!!(replay()||store.state.key||!id.startsWith('stock:'));
     const noHistory=!replay()&&!store.state.chartKey&&id.startsWith('stock:');
     const note=ctx.done()?'All positions closed. Open Results to review.':ctx.historyError()|| (noHistory?'Chart builds from live trades. Add Twelve Data in Settings for earlier bars.':'');
     text(notice,note);notice.hidden=!note||note===src;
     for(const [s,btn] of Object.entries(sides)){
       btn.hidden=!p?s==='sell'||s==='cover':p.qty>0?s==='short'||s==='cover':s==='buy'||s==='sell';
-      btn.disabled=!!blocker;
+      if(s==='short'&&(b.noShort||b.cashOnly)) btn.hidden=true;
+      btn.disabled=!!blocker||!!lock&&(s==='buy'||s==='short');
     }
-    chart.update({id,bars:priceBars,fills:b.fills,orders:b.orders,position:p,blind:ctx.blind()});
+    chart.update({id,bars:priceBars,seconds:ctx.seconds(),source:src,label:label(id),replay:replay(),
+      fills:b.fills,orders:b.orders,position:p,blind:ctx.blind(),onProtect:(guard,original)=>edit((d,r)=>{
+        const current=r.book.positions[id];
+        if(r.id!==id||!current||current.qty!==original.qty||(current.tradeId??current.at)!==(original.tradeId??original.at))
+          throw Error('Position changed. Review exits.');
+        protect(r.book,id,guard);
+      })});
     updateLists(b);
-    if(replay()) text(blurb,'Replay uses one-minute bars. The exact price path within each bar is unknown. Positions close on the final bar.');
-    else text(blurb,'Keep Trade open and connected. Orders require a price from the last 15 seconds. US regular hours · Crypto 24/7.');
+    if(replay()) text(blurb,'One-minute replay · '+(b.replayPath==='favorable'?'Higher':'Lower')+' equity path when uncertain. '+(b.ambiguousBars||0)+' ambiguous bars. All positions close on the final bar.');
+    else text(blurb,'Monitoring continues across app screens. Hiding or closing the app pauses orders and alerts. Price limit '+(b.maxAge??5)+'s · US '+(extendedHours(b)?'extended limits':'regular hours')+' · Crypto 24/7.');
   }
   $('bar').append(bar);
-  return {node,update,reset,destroy:()=>{bar.remove();chart.destroy();}};
+  document.addEventListener('keydown',shortcut);
+  return {node,update,reset,destroy:()=>{
+    document.removeEventListener('keydown',shortcut);
+    bar.remove();tools.destroy();chart.destroy();curve.destroy();
+  }};
 }

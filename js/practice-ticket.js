@@ -165,7 +165,7 @@ export function ticket(ctx,side,id,existing){
     estimate,
     open&&el('details',{open:!!existing?.bracket},el('summary',{},'Stop-loss & take-profit'),g.nodes),
     el('details',{},el('summary',{},'Trade journal'),open&&field('Strategy',tag),field('Emotion',emotion),field('Note',note)),
-    alert,submit);
+    el('div',{class:'pt-submit'},alert,submit));
   refresh();
   openSheet((existing?'Edit · ':'')+name+' '+ctx.label(id),form);
   ctx.watch(()=>{if(!form.isConnected||submitted) return false;refresh();return true;});
