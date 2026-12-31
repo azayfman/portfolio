@@ -1,3 +1,4 @@
+import {leaderboard} from './leaderboard.js';
 import {models} from './factors.js';
 import {factorGuide,factorResult,factorDetail,missing,catalysts} from './factor-view.js';
 import {classify,threshold,advantage} from './strategy-signal.js';
@@ -45,7 +46,11 @@ async function download(){
   if(snapshot && until>Date.now()) return snapshot;
   if(inflight) return inflight;
   inflight=(async()=>{
-    const parse=data=>readStudies(data,latest('stock'),latest('crypto'));
+    const parse=data=>{
+      const rows=readStudies(data,latest('stock'),latest('crypto'));
+      rows.leaderboard=data.leaderboard;
+      return rows;
+    };
     try{
       const data=await getJSON(url), rows=parse(data);
       snapshot=rows; until=Date.now()+900000;
@@ -221,13 +226,16 @@ export function strategyBoard(scope='all'){
   for(const input of [rule,horizon,universe,sort,action]) input.onchange=reset;
   const warning=el('div'), methodNote=method();
   const learn=button('Explain this strategy',()=>guide(rule,horizon,show),'quiet');
-  learn.disabled=true;
-  region.append(rule,learn,controls,search,el('div',{class:'pattern-controls'},action,sort),caption,warning,methodNote,body);
+  let replay;
+  const compare=button('Leaderboard',()=>leaderboard(replay,show),'quiet');
+  learn.disabled=compare.disabled=true;
+  region.append(rule,el('div',{class:'pattern-controls'},learn,compare),controls,search,el('div',{class:'pattern-controls'},action,sort),caption,warning,methodNote,body);
   show();
   async function load(){
     caption.replaceChildren(fine('Checking the daily market file…'));
     const data=await download();
-    learn.disabled=false;
+    replay=data.leaderboard;
+    learn.disabled=compare.disabled=false;
     if(!region.isConnected) return;
     const cutoff={stock:latest('stock')-3*DAY,crypto:latest('crypto')-3*DAY};
     rows=[...withWatchlist(data).values()].map(row=>({...row,expired:row.s?.at<cutoff[row.type]}));
