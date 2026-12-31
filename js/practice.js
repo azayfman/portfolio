@@ -184,7 +184,7 @@ function start(){
       const triggered=watching?b.alerts.filter(a=>a.id===id&&(a.above?q.price>=a.target:q.price<=a.target)):[];
       if(triggered.length) b.alerts=b.alerts.filter(a=>!triggered.includes(a));
       if(desk?.book===b) refresh=true;
-      const events=liveTick(b,q,now);
+      const events=liveTick(b,q,now,id=>quotes[id]);
       dirty=true;
       if(events.length||triggered.length){
         persist();

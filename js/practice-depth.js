@@ -61,3 +61,25 @@ export function walkDepth(book,side,qty){
   }
   return NaN;
 }
+
+// Solve the dollar or margin budget one price level at a time. Power must
+// cover marked exposure plus any adverse slippage and notional fees.
+export function depthSize(book,side,budget,mid=0,leverage=1,rate=0){
+  const buy=side==='buy'||side==='cover',d=buy?1:-1;
+  const {prices,sizes}=buy?book.asks:book.bids;
+  let qty=0,spent=0;
+  for(const price of prices){
+    const size=sizes.get(price);
+    let take=(budget-spent)/price;
+    if(mid){
+      const base=mid*qty+rate*spent*leverage;
+      const slope=mid+rate*price*leverage;
+      const adverse=slope+d*(price-mid)*leverage;
+      take=(budget-base)/slope;
+      if(adverse>0) take=Math.min(take,(budget-base-d*(spent-mid*qty)*leverage)/adverse);
+    }
+    if(take<=size) return qty+Math.max(0,take);
+    qty+=size;spent+=size*price;
+  }
+  return qty;
+}

@@ -1,7 +1,7 @@
 // Keeps the app itself on the device so it opens with no connection. Prices are not handled here: see js/store.js.
 // VERSION is a fingerprint of the files below. Run "node tools/stamp.mjs" after changing any of them,
 // or installed copies will stay on the old version.
-const VERSION = '4ba3d1bef705';
+const VERSION = '96340cf03718';
 const FILES = [
   'index.html', 'manifest.webmanifest', 'css/app.css', 'fonts/dm-sans.woff2', 'fonts/manrope.woff2', 'js/pulse.js',
   'js/import.js', 'js/statement.js', 'js/accounts.js', 'js/reports.js', 'js/cash.js', 'js/insights.js', 'js/vault.js', 'js/snapshots.js', 'js/encrypted.js', 'js/lock.js', 'js/background.js', 'js/logos.js', 'js/app.js', 'js/theme.js', 'js/store.js', 'js/providers.js', 'js/sync.js', 'js/math.js',
@@ -88,10 +88,10 @@ const DIGESTS = {
   "js/settings.js": "59YCV3eiEwMc+DwBsTC+G2StglsmaoByOzMbABtU6I0=",
   "js/practice-market.js": "0YTr1NDC5H6ucJnt6DvATTgpG6lbYWy8ik/rJ0UNh7I=",
   "js/practice-performance.js": "EHwOEWPJ8fXabkTIGgimxvMoo8LEwNogPtCV8TtQiQY=",
-  "js/practice-account.js": "MpMrpJFR5L5dFXu4QgpDTs4pl9pwvKwK8a/0jZ47hhE=",
+  "js/practice-account.js": "2+++jKaXmb3nh0ppysKSpjiBq0YkgEUo5nOZETVqoak=",
   "js/practice-chart.js": "ut79l9bPd/bJ714Ovb37sRznAZ4zadRuw/qfTXDd3LQ=",
-  "js/practice-depth.js": "vpjnhA4gCX6B+HacpgceOuR+9AFTQJY30zBHEKaYr28=",
-  "js/practice-engine.js": "eD+77sZHSbX3iHdYBFJbHnGfcns32Ygtt6s7zTCJcRQ=",
+  "js/practice-depth.js": "0F04mu66tUCeIWYg+hAqWkwqRyua6dGLg/+apgHZb+Y=",
+  "js/practice-engine.js": "gpylEl30+NwnjaBdy5HtOeuJ/de4JIDmFcDP3cBCv0c=",
   "js/practice-feed.js": "CC9iPR8fB61zXW0s++5omF7bEP90/6KSmz75Z+o6OoM=",
   "js/practice-replay.js": "0e3+W1O2RWonC4kcz5B2jO6Ex3/7umglyKci1ucyMl8=",
   "js/practice-library.js": "SdX2uvbxknMcY86nUK/2L6S/CtCmIjQZ2Vo9X1k2Bns=",
@@ -100,7 +100,7 @@ const DIGESTS = {
   "js/practice-stats.js": "1jZN6Y8EvdUfPJC48JS4BAhav49eyp8dgnln1ij65G8=",
   "js/practice-ticket.js": "smSHOozP0xQQe8T9tLk9G6lHej1nTtRyrkrivFFKfQo=",
   "js/practice-view.js": "XwBEVdSkYjuft7LsGG/QnjGM5/bGy/8aynFAU+mjus0=",
-  "js/practice.js": "PbHQbyrdmb5uc0mWj3ZH9MkoL7jHK+PJuf17MRzEXcc=",
+  "js/practice.js": "OaH6/2zeS4EMaXWOYvM8Qynsfhl0LOZ5rhKwQPYP58s=",
   "css/practice-market.css": "9Zg1fon4UKiXXiv8hjRESGDzFKe0a30/eCV27rX3bVQ=",
   "css/practice.css": "qX9/+kCu8fyaiBPHiBnf3kCbuIpIOMvX5WXs3Cgn7Cw=",
   "css/practice-chart.css": "6M6I6DiirrpeZMJ6iJrfabZIH9UU0KGNMNEjXFeCvwI=",

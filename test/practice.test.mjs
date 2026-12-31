@@ -4,7 +4,7 @@ import {newBook,order,totals,tick,protect,flatten,priceFor} from '../js/practice
 const id='stock:SPY', quote=(price,at=1000)=>({price,at,id});
 const submit=(b,side,qty,price,opts={})=>order(b,{id,side,qty,kind:'Market',...opts},quote(price),1000);
 test('paper longs, partial exits, average basis and costs reconcile',()=>{
- const b=newBook(2000);
+ const b=newBook(2000);settings(b,{makerFee:0,takerFee:0});
  submit(b,'buy',2,100); submit(b,'buy',2,110);
  assert.equal(b.positions[id].avg,priceFor(b,'buy',105));
  submit(b,'sell',1,115);
@@ -81,7 +81,8 @@ test('margin uses gross exposure, accrues financing and liquidates on maintenanc
  assert.ok(overnight(b,5)>1);
  assert.throws(()=>submit(b,'buy',3,100));
  assert.equal(tick(b,quote(50,3000))[0].reason,'Margin call');
- assert.ok(b.positions[id].qty>0&&b.positions[id].qty<18);
+ assert.equal(b.positions[id],undefined);
+ assert.ok(b.fills.at(-1).liquidationFee>0);
  assert.equal(totals(b).marginCall,false);
  flatten(b,id,quote(50,3001),'Manual');
  assert.equal(totals(b).open,0);
@@ -90,7 +91,7 @@ test('margin uses gross exposure, accrues financing and liquidates on maintenanc
 });
 test('book prices replace simulated spread, commissions enter basis, attached stops and limits expire',()=>{
  const b=newBook();
- settings(b,{commission:1,slip:0});
+ settings(b,{commission:1,slip:0,makerFee:0,takerFee:0});
  const f=order(b,{id,kind:'Market',side:'buy',qty:2,bracket:{take:105,trail:2}},{...quote(100),bid:99,ask:101},1000);
  assert.equal(f.price,101);
  submit(b,'sell',1,100,{kind:'Limit',target:110,expires:1500});
@@ -139,7 +140,7 @@ test('linked stops work on the entry leg, including a gap past both prices',()=>
   assert.deepEqual(events.map(e=>e.price),[99,98]);
   submit(b,'buy',1,100,{kind:'Limit',target:99,bracket:{stop:98}});
   assert.deepEqual(tick(b,quote(90,2000)).map(e=>e.reason),['Limit','Stop-loss']);
-  assert.equal(b.realized,-1);
+  assert.equal(b.realized,-1.1318);
 });
 test('resting orders ignore delayed trades from before submission',()=>{
   const b=newBook();

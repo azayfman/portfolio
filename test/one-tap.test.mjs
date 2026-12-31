@@ -1,4 +1,5 @@
 import test from 'node:test';
+import {depthBook,applyDepth} from '../js/practice-depth.js';
 import assert from 'node:assert/strict';
 import {newBook,order,totals} from '../js/practice-engine.js';
 import {oneTapActive,oneTapOrder,validateOneTap,sessionEnd,openPractice} from '../js/practice-account.js';
@@ -26,7 +27,7 @@ test('one-tap uses the same order ledger as a reviewed market ticket, including 
 test('power sizing respects leverage, reservations, whole shares and the unused buffer',()=>{
   const b=setup({mode:'power',amount:50},{leverage:2,wholeShares:true,buffer:10});
   order(b,{id,qty:100,kind:'Limit',target:90,side:'buy'},q,at);
-  assert.equal(totals(b).available,11000);
+  assert.equal(totals(b).available,10996.4);
   assert.equal(tap(b).qty,49);
   assert.equal(tap(b,'sell').qty,24);
   b.oneTap.sell=100;
@@ -43,7 +44,9 @@ test('one-tap is opt-in, units stay on their ticker, and invalid amounts fail cl
     {mode:'units',id,amount:2.5},{mode:'units',id,amount:1e-9}]){
     assert.throws(()=>validateOneTap({...preset,...bad},true));
   }
-  const btc={...q,id:'crypto:BTC'},b=setup({mode:'units',id:btc.id,amount:.125},{wholeShares:true});
+  const depth=depthBook();
+  applyDepth(depth,{type:'snapshot',updates:[{side:'bid',price_level:99,new_quantity:2},{side:'offer',price_level:101,new_quantity:2}]},at);
+  const btc={...q,id:'crypto:BTC',depth},b=setup({mode:'units',id:btc.id,amount:.125},{wholeShares:true});
   assert.throws(()=>tap(b),/settings/);
   assert.equal(tap(b,'buy',btc).qty,.125);
   b.oneTap.enabled=false;

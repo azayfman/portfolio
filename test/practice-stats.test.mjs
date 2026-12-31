@@ -12,7 +12,7 @@ function trade(book,side,price,offset,tag='Rumor',note=''){
 }
 test('Trading costs, exit tags and net profitability use the actual ledger',()=>{
   const b=newBook();
-  settings(b,{commission:1,slip:0,spread:0});
+  settings(b,{commission:1,slip:0,spread:0,takerFee:0});
   trade(b,'buy',90,0);
   trade(b,'sell',100,1,'News');
   trade(b,'short',100,2,'News');

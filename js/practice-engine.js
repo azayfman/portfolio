@@ -1,5 +1,6 @@
 // Independent trading ledger. All monetary accounting uses USD, quantities
 // are signed on positions and positive on orders and fills.
+import {walkDepth,readyDepth,depthSize} from './practice-depth.js';
 import {recordEquity} from './practice-performance.js';
 
 const round=x=>Math.round(x*1e8)/1e8 + 0;
@@ -12,16 +13,16 @@ export const actions={buy:'Buy',sell:'Sell',short:'Short',cover:'Cover'};
 export const tags=['Manual','Momentum','Breakout','Scalp','Rumor','News','Reversal','Trend','Risk control'];
 
 const optionsDefault={
-  impact:0,latency:0,participation:0,maxTradeLoss:0,maxDayLoss:0,maxDrawdown:0,maxAge:5,
+  makerFee:.02,takerFee:.05,impact:0,latency:0,participation:0,maxTradeLoss:0,maxDayLoss:0,maxDrawdown:0,maxAge:5,
   buffer:5,noShort:false,wholeShares:false,cashOnly:false,extended:false,replayPath:'adverse'
 };
 export function settings(book,options){
   const b={...book},prior=book.leverage;
-  const limits={leverage:10,maintenance:100,commission:100,spread:500,slip:500,borrow:100,shortRate:100,
+  const limits={leverage:10,maintenance:100,makerFee:100,takerFee:100,commission:100,spread:500,slip:500,borrow:100,shortRate:100,
     impact:500,latency:10000,participation:100,maxTradeLoss:1e10,maxDayLoss:1e10,maxDrawdown:100,maxAge:15,buffer:100};
   for(const [name,max] of Object.entries(limits)){
     const value=options[name]??b[name]??optionsDefault[name];
-    const min=name==='leverage'||name==='maxAge'?1:name==='maintenance'?.1:0;
+    const min=name==='leverage'||name==='maxAge'?1:name==='maintenance'?.5:0;
     check(Number.isFinite(value)&&value>=min&&value<=max,'Check '+name+' ('+min+' to '+max+').');
     b[name]=value;
   }
@@ -47,7 +48,7 @@ export function settings(book,options){
 export function newBook(initial=10000){
   check(positive(initial) && initial>=1,'Enter a starting balance from $1 to $10 billion.');
   return {initial,cash:initial,positions:{},orders:[],fills:[],next:1,realized:0,
-    leverage:1,maintenance:25,commission:0,borrow:8,shortRate:3,financing:0,
+    leverage:1,maintenance:.5,commission:0,borrow:8,shortRate:3,financing:0,
     spread:4,slip:1,peak:initial,drawdown:0,challenge:'Standard',start:null,baseline:null,...optionsDefault};
 }
 
@@ -57,6 +58,7 @@ function impact(b,q,qty){
   return b.impact && q?.volume>0?b.impact*Math.min(1,qty/q.volume):0;
 }
 export function priceFor(b,side,price,q,qty=0){
+  if(q?.depth) return round(walkDepth(q.depth,side,qty));
   const d=direction(side);
   const book=positive(q?.bid)&&positive(q?.ask)&&q.bid<=q.ask;
   const reference=book?(d>0?q.ask:q.bid):price;
@@ -68,11 +70,15 @@ export function orderSizing(b,id,side,kind,mid,q,v=totals(b)){
   const scale=whole(b,id)?1:1e8;
   const cut=n=>Math.floor(n*scale)/scale;
   const unit=n=>mid>0?(kind==='Limit'?mid:priceFor(b,side,mid,kind==='Market'?q:null,n)):0;
-  const ceiling=unit(Infinity),cost=Math.max(0,(ceiling-mid)*direction(side));
-  const max=opening(side)?(ceiling?Math.max(0,v.available*(1-(b.buffer??5)/100)-b.commission*b.leverage)/(mid+cost*b.leverage):0)
-    :Math.abs(b.positions[id]?.qty??0);
-  return {cut,unit,max,dollars:amount=>ceiling?cut(amount/ceiling):0};
+  const depth=kind==='Market'&&q?.depth,rate=feeRate(b,kind);
+  const power=Math.max(0,v.available*(1-(b.buffer??5)/100)-b.commission*b.leverage);
+  const ceiling=depth?unit(0):unit(Infinity),cost=Math.max(0,(ceiling-mid)*direction(side));
+  const max=opening(side)?depth?depthSize(depth,side,power,mid,b.leverage,rate):
+    ceiling?power/(mid+(cost+rate*ceiling)*b.leverage):0:Math.abs(b.positions[id]?.qty??0);
+  return {cut,unit,max,dollars:amount=>ceiling?cut(depth?depthSize(depth,side,amount):amount/ceiling):0};
 }
+const feeRate=(b,kind)=>(kind==='Limit'?(b.makerFee??.02):(b.takerFee??.05))/100;
+export const fillFee=(b,kind,notional)=>round(b.commission+feeRate(b,kind)*notional);
 export function movedBeyondLimit(b,shown,px){
   const bps=b.maxDrift??10;
   return !!shown&&bps>0&&Math.abs(px/shown-1)*10000>bps;
@@ -81,7 +87,9 @@ export function fresh(q,now,seconds=15){
   return !!q && positive(q.price) && Number.isFinite(q.at) && q.at<=now+2000 && now-q.at<=seconds*1000;
 }
 function execution(b,o,q){
+  if(o.kind==='Limit'&&(o.coinbase||q.marketTrade||q.historical)) return o.target;
   const px=priceFor(b,o.side,q.price,q,o.qty);
+  if(q.depth) check(positive(px),'Insufficient Coinbase depth for this size.');
   check(positive(px),'Invalid fill price.');
   return px;
 }
@@ -89,7 +97,7 @@ function execution(b,o,q){
 // Reserve gross exposure plus the buying power lost to the estimated fill
 // costs. A gap or an account loss can still make execution unaffordable.
 function need(b,o,px,mid){
-  const cost=Math.max(0,(px-mid)*direction(o.side))*o.qty+b.commission;
+  const cost=Math.max(0,(px-mid)*direction(o.side))*o.qty+fillFee(b,o.kind,px*o.qty);
   return o.qty*mid+cost*b.leverage;
 }
 // Replay has trades and volume but no bid/ask. Solve for the trade
@@ -98,9 +106,11 @@ function limitCrossing(b,side,target,q,qty){
   return target/(1+direction(side)*(b.spread/2+b.slip+impact(b,q,qty))/10000);
 }
 export function crossing(b,o,q){
+  if(o.coinbase||q?.historical) return o.target;
   return o.kind==='Limit'?limitCrossing(b,o.side,o.target,q,availableQty(b,o,q)):o.target;
 }
 export function takeCrossing(b,p,q){
+  if(q?.historical) return p.guard?.take;
   if(p.guard?.take) return limitCrossing(b,p.qty>0?'sell':'cover',p.guard.take,q,Math.abs(p.qty));
 }
 function commitment(b,o){
@@ -172,7 +182,7 @@ function capacity(b,o,required){
   if(opening(side)){
     const v=totals(b),lock=riskLock(b,v);
     check(!lock,lock+'. New positions are blocked.');
-    check(!v.marginCall,'Resolve the margin call before adding exposure.');
+    check(!v.marginCall&&!b.liquidating,'Resolve the margin call before adding exposure.');
     check(side!=='short'||(!b.noShort&&!b.cashOnly),'Short selling is disabled.');
     check(!p || (p.qty>0)===(side==='buy'),'Close the opposite position first.');
     check(required<=v.available+1e-8,'Insufficient buying power.');
@@ -194,19 +204,27 @@ export const exitProfit=(p,qty,price,fee)=>round((price-p.avg)*qty*Math.sign(p.q
 function fill(b,o,q,now,reason=o.kind){
   const {id,side,qty}=o,px=execution(b,o,q);
   const p=b.positions[id],sign=direction(side);
+  const liquidationFee=reason==='Margin call'?round(px*qty*.005):0;
+  const fee=round(fillFee(b,o.kind,px*qty)+liquidationFee);
   const f={id,qty,side,price:px,at:now,quoteAt:q.at,submittedAt:o.submittedAt??o.placed??now,
     orderNum:o.num,tradeId:p?.tradeId??p?.at??o.num,reason,tag:o.tag,note:o.note,emotion:o.emotion,
-    reference:q.price,fee:b.commission,cost:Math.abs(px-q.price)*qty+b.commission,leverage:b.leverage};
+    reference:q.price,fee,cost:Math.abs(px-q.price)*qty+fee,leverage:b.leverage,
+    liquidity:o.kind==='Limit'?'Maker':'Taker',gross:0,net:-fee||0,
+    ...(liquidationFee&&{liquidationFee}),...(q.historical&&{catchUp:true})};
   if(p){p.mark=q.price;p.asOf=q.at;track(p);}
   if(opening(side)){
     const units=round(qty+Math.abs(p?.qty??0));
-    const avg=((p?Math.abs(p.qty)*p.avg:0)+qty*px+sign*b.commission)/units;
-    b.positions[id]={...p,qty:units*sign,avg,at:p?.at??now,mark:q.price,asOf:q.at,tradeId:f.tradeId,
+    const entryPrice=((p?Math.abs(p.qty)*(p.entryPrice??p.avg):0)+qty*px)/units;
+    const avg=((p?Math.abs(p.qty)*p.avg:0)+qty*px+sign*fee)/units;
+    b.positions[id]={...p,qty:units*sign,avg,entryPrice,at:p?.at??now,mark:q.price,asOf:q.at,tradeId:f.tradeId,
       tag:p && p.tag!==o.tag?'Mixed':o.tag,guard:p?.guard??null};
     if(o.bracket) b.positions[id].guard={...o.bracket,best:q.price};
     track(b.positions[id]);
   }else{
-    f.profit=exitProfit(p,qty,px,b.commission);
+    f.profit=exitProfit(p,qty,px,fee);
+    f.gross=round((px-(p.entryPrice??p.avg))*qty*Math.sign(p.qty));
+    f.net=round(f.gross-fee);
+    f.entryFee=round(f.net-f.profit);
     f.basis=p.avg*qty;
     f.since=p.at;
     f.tag=p.tag;
@@ -216,6 +234,7 @@ function fill(b,o,q,now,reason=o.kind){
     f.closed=!p.qty;
     if(f.closed){
       delete b.positions[id];
+      if(b.liquidating&&!Object.keys(b.positions).length) delete b.liquidating;
       // Stop a partially executed entry from re-opening a position that
       // has already been closed. Independent, unfilled entries survive.
       b.orders=b.orders.filter(x=>x.id!==id || (opening(x.side)&&!x.partial));
@@ -223,7 +242,7 @@ function fill(b,o,q,now,reason=o.kind){
   }
   const tracked=b.positions[id]??p;
   f.mfe=tracked.mfe;f.mae=tracked.mae;
-  b.cash=round(b.cash-sign*px*qty-b.commission);
+  b.cash=round(b.cash-sign*px*qty-fee);
   b.start??=now;
   b.fills.push(f);
   mark(b,now);
@@ -232,6 +251,8 @@ function fill(b,o,q,now,reason=o.kind){
 function triggered(b,o,q){
   if(o.activated||o.kind==='Market') return true;
   const d=direction(o.side);
+  if(o.kind==='Limit'&&q.historical) return (q.price-o.target)*d<=0;
+  if(o.kind==='Limit'&&(o.coinbase||q.marketTrade)) return !!q.marketTrade&&(q.price-o.target)*d<0;
   if(o.kind==='Limit') return (execution(b,{...o,qty:availableQty(b,o,q)},q)-o.target)*d<=0;
   return (q.price-o.target)*d>=0;
 }
@@ -258,10 +279,12 @@ function execute(b,o,q,now){
   if(qty&&opening(o.side)){
     // A small position with a large commission can hit the configured
     // loss limits before the next print. Reject that entry up front.
-    const p=b.positions[o.id],cost=direction(o.side)*(px-q.price)*qty+b.commission;
+    const p=b.positions[o.id],cost=direction(o.side)*(px-q.price)*qty+fillFee(b,o.kind,px*qty);
     const projected=v.value+(p?(q.price-p.mark)*p.qty:0)-cost;
+    const projectedExposure=v.exposure+(p?Math.abs(p.qty)*(q.price-p.mark):0)+qty*q.price;
     const lock=lockReason(b,round(projected));
     check(!lock,lock+' would be reached on entry.');
+    check(projected+1e-8>=projectedExposure*b.maintenance/100,'Entry would breach maintenance margin.');
     const profit=p?(p.realized??0)+(q.price-p.avg)*p.qty:0;
     check(!(b.maxTradeLoss>0&&round(profit-cost)<=-b.maxTradeLoss),'Trade loss limit would be reached on entry.');
   }
@@ -296,6 +319,10 @@ export function order(b,ticket,q,now){
   const o={id,side,kind,target,qty:round(ticket.qty),placed:Math.max(now,q.at),submittedAt:now,
     tag:tags.includes(ticket.tag)?ticket.tag:'Manual',note:String(ticket.note??'').slice(0,160),
     emotion:String(ticket.emotion??'').slice(0,40),num:b.next};
+  if(ticket.live&&id.startsWith('crypto:')){
+    check(readyDepth(q.depth,now,b.maxAge),'Wait for live Coinbase depth.');
+    o.coinbase=true;
+  }
   if(ticket.extended){
     check(kind==='Limit'&&id.startsWith('stock:')&&b.extended&&b.challenge!=='Day trading',
       'Extended hours require an eligible stock limit order.');
@@ -307,7 +334,8 @@ export function order(b,ticket,q,now){
     o.expires=ticket.expires;
   }
   if(ticket.live&&b.latency>0) o.readyAt=now+b.latency;
-  const px=execution(b,o,q),crossed=triggered(b,o,q);
+  const px=o.coinbase&&kind!=='Market'?target:execution(b,o,q);
+  const crossed=!(o.coinbase&&kind==='Limit')&&triggered(b,o,q);
   if(!crossed||o.readyAt||availableQty(b,o,q)<o.qty) check(b.orders.length<100,'Cancel a pending order before adding another.');
   if(kind==='Stop') check(!crossed,'Place the stop beyond the current price.');
   if(ticket.bracket&&opening(side)){
@@ -371,36 +399,41 @@ function guardExit(b,q,p,now){
   if(!g||q.extended) return;
   if((q.price-g.best)*d>0) g.best=q.price;
   const trail=trailing(p),side=d>0?'sell':'cover',qty=Math.abs(p.qty);
-  // Stop-market triggers watch the last trade. A take-profit limit must
-  // actually be executable at the target or better, including spread,
-  // slippage and size impact. Closing removes both exits in the same fill.
-  const reason=g.stop&&(q.price-g.stop)*d<=0?'Stop-loss':trail&&(q.price-trail)*d<=0?'Trailing stop':
-    g.take&&(priceFor(b,side,q.price,q,qty)-g.take)*d>=0?'Take-profit':null;
-  if(reason) return fill(b,{id:q.id,side,qty},q,now,reason);
+  const stop=g.stop&&(q.price-g.stop)*d<=0?'Stop-loss':trail&&(q.price-trail)*d<=0?'Trailing stop':null;
+  if(stop) return forceExit(b,q,p,stop,now);
+  if(!g.take) return;
+  const hit=q.historical?(q.price-g.take)*d>=0:q.marketTrade?(q.price-g.take)*d>0:
+    !q.depth&&(priceFor(b,side,q.price,q,qty)-g.take)*d>=0;
+  if(hit) return fill(b,{id:q.id,side,qty,kind:'Limit',target:g.take},q,now,'Take-profit');
 }
 
-function marginExit(b,q,p,v,now){
-  // Sell only what restores initial margin, targeting at least one extra
-  // percentage point above maintenance. Account for the exit fee and spread.
-  b.orders=[];
-  const side=p.qty>0?'sell':'cover',d=direction(side);
-  const target=Math.min(1,Math.max(1/b.leverage,b.maintenance/100+.01));
-  const cost=d*(priceFor(b,side,q.price,q,Math.abs(p.qty))-q.price);
-  const freed=target*q.price-cost,scale=whole(b,q.id)?1:1e8;
-  const qty=freed<=0?Infinity:Math.ceil((target*v.exposure-v.value+b.commission)*scale/freed)/scale;
-  return fill(b,{id:q.id,side,qty:Math.min(Math.abs(p.qty),qty)},q,now,'Margin call');
+function canSweep(b,q,side,qty,now){
+  return readyDepth(q.depth,now,b.maxAge)&&positive(walkDepth(q.depth,side,qty));
+}
+function forceExit(b,q,p,reason,now){
+  // Latch mandatory exits through a stale or insufficient book. A rebound
+  // before the next valid print must not disarm a triggered stop.
+  if(q.marketTrade&&!canSweep(b,q,p.qty>0?'sell':'cover',Math.abs(p.qty),now)){
+    p.pendingExit=reason;
+    b.orders=b.orders.filter(o=>o.id!==q.id);
+    return;
+  }
+  return flatten(b,q.id,q,reason,now);
 }
 function safety(b,q,p,now,lock,v){
-  if(lock) return flatten(b,q.id,q,lock,now);
+  if(v.marginCall||b.liquidating){
+    b.liquidating=true;
+    b.orders=[];
+    return forceExit(b,q,p,'Margin call',now);
+  }
+  if(p.pendingExit||lock) return forceExit(b,q,p,p.pendingExit||lock,now);
   if(b.maxTradeLoss>0&&(p.realized??0)+(p.mark-p.avg)*p.qty<=-b.maxTradeLoss)
-    return flatten(b,q.id,q,'Trade loss limit',now);
-  const guard=guardExit(b,q,p,now);
-  if(guard) return guard;
-  if(v.marginCall) return marginExit(b,q,p,{...v,value:round(v.value)},now);
+    return forceExit(b,q,p,'Trade loss limit',now);
+  return guardExit(b,q,p,now);
 }
 export function tick(b,q,now=q.at){
   const {id,price,at}=q,events=[];
-  if(!fresh(q,now,b.maxAge??5)) return events;
+  if(q.indicative||!fresh(q,now,b.maxAge??5)) return events;
   if(q.extended&&(!b.extended||b.challenge==='Day trading')) return events;
   if(b.orders.some(o=>o.expires&&o.expires<=now)) b.orders=b.orders.filter(o=>!o.expires||o.expires>now);
   const p=b.positions[id];
@@ -414,6 +447,7 @@ export function tick(b,q,now=q.at){
   // replacement the original entries are known to be pending.
   const pending=b.orders;
   for(const o of pending){
+    if(q.historical&&(opening(o.side)||o.kind==='Market')) continue;
     if(o.id!==id||at<=o.placed||(b.orders!==pending&&!b.orders.includes(o))) continue;
     if(q.extended&&(!o.extended||o.kind!=='Limit')) continue;
     if(o.readyAt&&(now<o.readyAt||at<o.readyAt)) continue;
@@ -421,6 +455,10 @@ export function tick(b,q,now=q.at){
     // the buying power set aside for every other order on the account.
     try{
       if(!triggered(b,o,q)) continue;
+      if(q.marketTrade&&o.kind!=='Limit'&&!canSweep(b,q,o.side,availableQty(b,o,q)||o.qty,now)){
+        if(o.kind==='Stop'){o.activated=true;o.expected=o.target;o.reference=q.price;}
+        continue;
+      }
       b.orders=b.orders.filter(x=>x!==o);
       const f=execute(b,o,q,now);
       if(!f.price) continue;
@@ -439,6 +477,10 @@ export function tick(b,q,now=q.at){
 }
 export function flatten(b,id,q,reason,now=q.at){
   const p=b.positions[id];
+  if(p&&q.marketTrade&&!canSweep(b,q,p.qty>0?'sell':'cover',Math.abs(p.qty),now)){
+    if(reason==='Day close'||reason==='Late exit'){p.pendingExit=reason;return null;}
+    throw Error('Waiting for sufficient Coinbase depth.');
+  }
   b.orders=b.orders.filter(o=>o.id!==id);
   return p?fill(b,{id,side:p.qty>0?'sell':'cover',qty:Math.abs(p.qty)},q,now,reason):null;
 }

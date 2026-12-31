@@ -10,7 +10,7 @@ const id='stock:SPY',crypto='crypto:BTC';
 const quote=(price,at=1000,fields={})=>({id,price,at,...fields});
 function setup(options={},initial=1000){
   const b=newBook(initial);
-  settings(b,{spread:0,slip:0,...options});
+  settings(b,{spread:0,slip:0,makerFee:0,takerFee:0,...options});
   return b;
 }
 const market=(side='buy',qty=1,fields={})=>({id,kind:'Market',side,qty,...fields});
@@ -155,21 +155,24 @@ test('trade limits include realized losses while daily and peak drawdown stops l
   assert.throws(()=>submit(peak),/Drawdown/);
 });
 
-test('cross-margin liquidation covers only enough to restore the account, while a short gap leaves an explicit deficit',()=>{
+test('cross-margin liquidation closes all units, including short gaps with an explicit deficit',()=>{
   const b=setup({leverage:2,maintenance:25});
   submit(b,market('short',20));
   assert.equal(liquidation(b,id),120);
   assert.deepEqual(tick(b,quote(120,1200)),[]);
   const [f]=tick(b,quote(125,1300));
   assert.equal(f.reason,'Margin call');
-  assert.equal(f.qty,12);
-  assert.equal(totals(b).available,0);
+  assert.equal(f.qty,20);
+  assert.equal(f.liquidationFee,12.5);
+  assert.equal(totals(b).available,975);
   assert.equal(totals(b).marginCall,false);
-  const [loss]=tick(b,quote(200,1400));
-  assert.equal(loss.reason,'Equity exhausted');
-  assert.equal(b.cash,-100);
-  assert.equal(totals(b).available,0);
-  assert.throws(()=>submit(b),/Equity exhausted/);
+  const gap=setup({leverage:2,maintenance:25});
+  submit(gap,market('short',20));
+  const [loss]=tick(gap,quote(200,1400));
+  assert.equal(loss.reason,'Margin call');
+  assert.equal(gap.cash,-1020);
+  assert.equal(totals(gap).available,0);
+  assert.throws(()=>submit(gap),/Equity exhausted/);
 });
 
 const tape=(open=100,volume=8)=>({id,bars:[

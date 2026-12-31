@@ -127,10 +127,10 @@ try {
   const bought=await book();
   assert.equal(bought.fills.length,1);
   assert.equal(bought.positions['crypto:BTC'].qty,.125);
-  assert.equal(bought.fills[0].price,10602.0601); // $10,601 ask + 1 bp
+  assert.equal(bought.fills[0].price,10601); // Actual ask
   assert.equal(bought.fills[0].note,'Follow the breakout');
   assert.equal(bought.fills[0].tag,'Momentum');
-  assert.equal(bought.cash,bought.initial-.125*10602.0601);
+  assert.equal(bought.cash,8674.2124375);
   assert.deepEqual(await ledger(),saved);
 
   await tab('portfolio');
@@ -151,14 +151,14 @@ try {
   await emit(11000);
   await click('Sell',view);
   assert.equal(await amount.inputValue(),'0.125');
-  await sheet.getByText('+$49.48',{exact:true}).waitFor();
+  await sheet.getByText('+$48.40',{exact:true}).waitFor();
   await click('Place sell order');
   await close();
   const sold=await book();
   assert.equal(sold.fills.length,2);
-  assert.equal(sold.fills[1].price,10997.9001); // $10,999 bid - 1 bp
+  assert.equal(sold.fills[1].price,10999); // Actual bid
   assert.deepEqual(sold.positions,{});
-  assert.equal(sold.realized,49.48);
+  assert.equal(sold.realized,48.40);
   assert.equal(sold.cash,sold.initial+sold.realized);
   await click('Results',header);
   await checkLabels();
@@ -387,7 +387,7 @@ try {
   assert.equal((await book()).positions['crypto:BTC'].guard.stop,9700);
   await click('Exit fullscreen',full);
   await page.clock.setFixedTime(new Date(start+35750));await emit(10600);
-  assert.equal((await book()).positions['crypto:BTC'].qty,.25,'bid is below the target');
+  assert.equal((await book()).positions['crypto:BTC'].qty,.25,'a print at the target does not trade through');
   await page.clock.setFixedTime(new Date(start+36750));await emit(10610,9500);
   assert.deepEqual((await book()).positions,{});
   assert.equal((await book()).fills.at(-1).reason,'Take-profit');

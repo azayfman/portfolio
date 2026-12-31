@@ -121,7 +121,7 @@ export function rollover(b,at){
   }
   if(b.orders.some(o=>o.expires&&o.expires<=at)) b.orders=b.orders.filter(o=>!o.expires||o.expires>at);
 }
-export function liveTick(b,q,now){
+export function liveTick(b,q,now,lookup){
   if(!eligible(b,q,now)) return [];
   const {id}=q,p=b.positions[id];
   if(p && p.asOf>q.at) return [];
@@ -134,7 +134,15 @@ export function liveTick(b,q,now){
       return f?[f]:[];
     }
   }
-  return tick(b,isExtended(id,now)?{...q,extended:true}:q,now);
+  const events=tick(b,isExtended(id,now)?{...q,extended:true}:q,now);
+  // One cross-margin breach closes the account, including other symbols
+  // with fresh executable quotes. Missing markets stay latched until tradable.
+  if(b.liquidating&&lookup) for(const other of Object.keys(b.positions)){
+    if(other===id) continue;
+    const quote=lookup(other);
+    if(eligible(b,quote,now)&&!quote.indicative) events.push(...tick(b,quote,now));
+  }
+  return events;
 }
 export function liveBar(series,q,interval=60000){
   const t=Math.floor(q.at/interval)*interval;
@@ -157,6 +165,25 @@ export function openPractice(disk,focus='crypto:BTC'){
   // Preserve existing live, replay and archived accounts under the new mode name.
   for(const item of accountsOf(state)) for(const entry of [item.live?.book,item.replay?.book,...item.history]){
     if(entry?.challenge==='Free practice') entry.challenge='Standard';
+  }
+  // Prospective rates only. Keep realized history, cash and custom maintenance.
+  for(const owner of accountsOf(state)) for(const run of [owner.live,owner.replay]){
+    const b=run?.book;
+    if(!b||b.makerFee!=null) continue;
+    b.makerFee=.02;b.takerFee=.05;
+    b.maintenance=b.maintenance===25?.5:Math.max(.5,b.maintenance??.5);
+    if(run===owner.live) for(const o of b.orders) if(o.id.startsWith('crypto:')) o.coinbase=true;
+    // The old average included entry commissions. Rebuild raw weighted
+    // prices for any position which is still open without changing its basis.
+    for(const [id,p] of Object.entries(b.positions)){
+      let held=0,avg=0;
+      for(const f of b.fills) if(f.id===id&&f.at>=p.at){
+        if(f.side==='buy'||f.side==='short'){
+          avg=(held*avg+f.qty*f.price)/(held+f.qty);held+=f.qty;
+        }else held=Math.max(0,held-f.qty);
+      }
+      p.entryPrice=avg||p.avg;
+    }
   }
   function save(next=state){
     if(disk.getItem(key)!==saved) throw Error('Trading account changed in another tab. Reload to continue.');
