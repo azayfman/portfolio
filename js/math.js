@@ -166,12 +166,20 @@ export function holdingsSeries(items, history, quotes) {
   const worth = h => h.shares * h.points.at(-1)[1], half = held.reduce((sum, h) => sum + worth(h), 0) / 2, YEAR = 365 * DAY;
   let known = 0, from = Infinity;
   for (const h of [...dated].sort((a, b) => a.points[0][0] - b.points[0][0])) { from = h.points[0][0]; if ((known += worth(h)) >= half) break; }
-  const days = [...new Set(dated.flatMap(h => h.points.map(p => p[0])))].filter(d => d >= from).sort((a, b) => a - b);
-  const at = held.map(() => 0);
-  const sums = days.map(d => [d, held.reduce((sum, h, n) => {
-    while (at[n] + 1 < h.points.length && h.points[at[n] + 1][0] <= d) at[n]++;
-    return sum + h.shares * h.points[at[n]][1];
-  }, 0)]);
+  const dates = new Set();
+  for (const {points} of dated) {
+    for (let i=pointStart(points,from);i<points.length;i++) dates.add(points[i][0]);
+  }
+  const days = [...dates].sort((a,b)=>a-b), sums = days.map(day=>[day,0]);
+  // Advance a single price cursor for each holding. Contributions still enter
+  // every sum in portfolio order, including constant-price holdings.
+  for (const {points,shares} of held) {
+    let at = 0;
+    for (const sample of sums) {
+      while (at+1<points.length && points[at+1][0]<=sample[0]) at++;
+      sample[1]+=shares*points[at][1];
+    }
+  }
   if (sums.length < 2) return null;
   sums.flat = held.filter(h => h.points.length < 2 || h.points[0][0] > Math.max(from, days.at(-1) - YEAR) + 10 * DAY).map(h => h.symbol);
   return sums;
@@ -186,8 +194,15 @@ export function gainSeries(items, history, quotes, facts) {
 // Build market value and profit in one pass. Missing costs prevent a
 // profit chart but don't prevent valuing dated share counts.
 export function tradeSeries(items, history, quotes, facts, extraDays = []) {
+  return tradeHistory(items,history,quotes,facts,extraDays)?.series ?? null;
+}
+
+// Portfolio and automatic cash can share one settlement and price pass.
+// Cash-only dates and the stricter five-day coverage rule must never affect
+// the independent invested-value or gain lines.
+function tradeHistory(items, history, quotes, facts, extraDays, includeCash=false) {
   let priced = true;
-  const days = new Set(extraDays), positions = [];
+  const days = new Set(), positions = [];
   for (const item of items) {
     const {trades, id} = item;
     if (!trades.length) continue;
@@ -200,20 +215,29 @@ export function tradeSeries(items, history, quotes, facts, extraDays = []) {
     const end = sum.shares ? latest : events.at(-1).d;
     const marketFrom=Math.max(adjusted?.adjustedFrom ?? -Infinity, adjusted?.converted ?? -Infinity);
     if (sum.shares && latest < marketFrom) return null;
-    const points = (history[id]?.points ?? []).filter(([d]) => d <= end && d >= marketFrom);
-    if (sum.shares) points.push([latest, q.price]);
-    for (const [d] of points) if (d >= trades[0].d) days.add(d);
+    const saved = history[id]?.points ?? [];
+    const first = pointStart(saved,marketFrom), last = pointIndex(saved,end);
+    const points = saved.slice(first,last+1);
+    if (sum.shares) points.push([latest,q.price]);
+    for (let i=pointStart(points,trades[0].d);i<points.length;i++) days.add(points[i][0]);
     for (const t of events) {
       days.add(t.d);
       if (t.k === 'buy') days.add(t.d - DAY); // keep the line flat while out of the market
     }
     positions.push({events, points, trade: 0, point: 0, shares: 0, cash: 0});
   }
-  const start = Math.min(...positions.map(p => p.events[0].d), ...extraDays);
-  const gains = [], invested = [];
-  for (const day of [...days].sort((a, b) => a - b)) {
-    if (day < start) continue;
-    let gain = 0, value = 0;
+  let start = Infinity;
+  for (const pos of positions) start=Math.min(start,pos.events[0].d);
+  const cashDays = includeCash ? new Set(days) : days;
+  for (const day of extraDays) {
+    if (!includeCash) start=Math.min(start,day);
+    cashDays.add(day);
+  }
+  const gains = [], invested = [], strict = [];
+  for (const day of [...cashDays].sort((a, b) => a - b)) {
+    const regular = day>=start && days.has(day);
+    if (!regular && !includeCash) continue;
+    let gain = 0, value = 0, stale=false;
     for (const pos of positions) {
       const {events, points} = pos;
       while (pos.trade < events.length && events[pos.trade].d <= day) {
@@ -226,35 +250,51 @@ export function tradeSeries(items, history, quotes, facts, extraDays = []) {
       if (pos.shares && !pos.point) value = NaN;
       else if (pos.shares) {
         const [at, price] = points[pos.point - 1];
-        if (day - at > 5 * DAY && (extraDays.length || events[pos.trade - 1]?.d === day)) value = NaN;
-        else value += pos.shares * price;
+        if (day - at > 5 * DAY) {
+          stale=true;
+          if ((!includeCash && extraDays.length) || events[pos.trade-1]?.d===day) value=NaN;
+        }
+        value += pos.shares * price;
       }
       gain += pos.cash;
     }
+    if (includeCash) {
+      if (stale || !Number.isFinite(value)) strict.length=0;
+      else strict.push([day,value]);
+    }
+    if (!regular) continue;
     if (Number.isFinite(value)) {
       invested.push([day, value]);
       if (priced) gains.push([day, value + gain]);
     } else invested.length = gains.length = 0; // don't draw across a gap
   }
-  return invested.length >= 2 ? {invested, gains: priced ? gains : null} : null;
+  const series = invested.length >= 2 ? {invested, gains: priced ? gains : null} : null;
+  return {series, strict};
 }
 
 // Cash after actual fills and transfers, paired with shares held on the
 // same date. Include transfer-only and cash-only dates. Never impute prices
 // before the first quote, or across a long gap in a held position.
 export function accountSeries(state, history, quotes, facts, end) {
-  if (!state.cashLedger) return null;
-  const {start, opening} = state.cashLedger;
-  const cash = reconcileCash(state, start, opening, end);
-  if (cash.balance == null || start >= end) return null;
+  return state.cashLedger ? portfolioHistory(state, history, quotes, facts, end).account : null;
+}
+
+export function portfolioHistory(state, history, quotes, facts, end) {
+  const {start, opening} = state.cashLedger ?? {};
+  const cash = start<end ? reconcileCash(state, start, opening, end) : null;
+  if (cash?.balance == null) return {series:tradeSeries(state.items, history, quotes, facts),account:null};
   const days = [start,end,...cash.history.map(row => row.d)];
-  const data = tradeSeries(state.items, history, quotes, facts, days);
-  if (!data) return null;
+  const data = tradeHistory(state.items, history, quotes, facts, days, true);
+  if (!data) return {series:null,account:null};
+  return {series:data.series,account:withCash(data.strict,cash.history,start,opening,end)};
+}
+
+function withCash(invested, history, start, opening, end) {
   let balance = opening, at = 0;
   const points = [];
-  for (const [d,value] of data.invested) {
+  for (const [d,value] of invested) {
     if (d < start || d > end) continue;
-    while (at < cash.history.length && cash.history[at].d <= d) balance = cash.history[at++].balance;
+    while (at < history.length && history[at].d <= d) balance = history[at++].balance;
     if (balance == null) return null;
     points.push([d,value+balance]);
   }

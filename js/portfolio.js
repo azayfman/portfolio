@@ -9,7 +9,7 @@ import {openActivity} from './activity.js';
 import {tradeAmount, today, looksSplit, sameMoney, spending} from './trades.js';
 import MODEL from './outlook-model.js';
 import {isBondFund} from './outlook.js';
-import {accountSeries, change, dayOf, dayReturn, tradeSeries, gainText, holdingsSeries, isHeld, maskedPercent, money, moved, percent, portfolioQuotes, position, price, rough, allocationMap, slices, sortHeld, tone, totals, when} from './math.js';
+import {portfolioHistory, change, dayOf, dayReturn, marketValue, gainText, holdingsSeries, isHeld, maskedPercent, money, moved, percent, portfolioQuotes, position, price, rough, allocationMap, slices, sortHeld, tone, totals, when} from './math.js';
 
 export function removeSymbol(item) {
   if (item.trades.length && !confirm(`Remove ${item.symbol} and all its activity from your portfolio and watchlist? To keep your history, record a sale instead.`)) return null;
@@ -25,7 +25,7 @@ export function keyNotice(items = store.state.items) {
 
 export function rowNote(item, quote) {
   const problem = sync.problems[item.id];
-  if (item.sum?.marketFrom != null && !position(item,quote)) return 'Waiting for a post-action price';
+  if (item.sum?.marketFrom != null && marketValue(item,quote) === null) return 'Waiting for a post-action price';
   if (problem === 'unknown' && !quote) return 'Symbol not found';
   if (!quote) return problem === 'key' && store.facts[item.id] ? null : 'No price yet'; // the notice above the list covers a missing key
   if (!quote.at) return 'Price time unavailable';
@@ -69,14 +69,16 @@ function breakdown(items) {
   const list = slices(items, store.quotes, ways[way], cash);
   if (list.length < 1) return null;
   const top = list.slice(0, 8), rest = list.slice(8), other = rest.reduce((s, x) => s + x.share, 0);
-  const one = slices(items.filter(i => kindName(i) === 'Companies' || i.type === 'crypto'), store.quotes, holding), whole = slices(items, store.quotes, holding, cash), big = whole.find(w => w.share >= .25 && one.some(o => o.name === w.name));
-  const field = slices(items, store.quotes, sectorName, cash).find(s => s.share >= .4 && !['Funds', 'Bond funds', 'Cash', 'Sector not known'].includes(s.name));
+  const companies = new Set(items.filter(i => (kindName(i) === 'Companies' || i.type === 'crypto') && marketValue(i,store.quotes[i.id]) !== null).map(holding));
+  const whole = way === 'company' ? list : slices(items, store.quotes, holding, cash);
+  const big = whole.find(w => w.share >= .25 && companies.has(w.name));
+  const field = !big && (way === 'sector' ? list : slices(items, store.quotes, sectorName, cash)).find(s => s.share >= .4 && !['Funds', 'Bond funds', 'Cash', 'Sector not known'].includes(s.name));
   const warning = big ? `${big.name} is ${Math.round(big.share * 100)}% of everything here. If it falls by half, so does ${Math.round(big.share * 50)}% of your total.`
     : field ? `${Math.round(field.share * 100)}% is in ${field.name === 'Crypto' ? 'crypto' : field.name.toLowerCase()}, so one bad stretch there would be felt across your portfolio.` : null;
   const rows = [...top, ...(rest.length ? [{name: rest.length + ' more', share: other}] : [])];
   const weight = s => s.share < .01 ? 'Under 1%' : Math.round(s.share * 100) + '%';
   const map = store.state.treemap === true;
-  const missing = items.some(i => isHeld(i) && !position(i, store.quotes[i.id]));
+  const missing = items.some(i => isHeld(i) && marketValue(i, store.quotes[i.id]) === null);
   const tiles = map && el('div', {class:'allocation-map', 'aria-hidden':'true'}, allocationMap(rows).map(s => {
     const tile = el('div', {}, el('span', {}, s.name), el('b', {}, weight(s)));
     Object.assign(tile.style, {left:s.x+'%', top:s.y+'%', width:s.w+'%', height:s.h+'%'});
@@ -101,11 +103,25 @@ function backupNudge() {
   return nudge(last ? 'Time for a new backup' : 'Back up your portfolio', last ? `Your last one was ${dayName(last)}` : 'It is only stored on this device', 'backup');
 }
 
+// Keep only the last valuation. Store edits replace item, history, facts and
+// flow records. Quotes may tick within a session, so compare price and day.
+let lastCharts;
+function chartValues(active, items) {
+  const {state,history,quotes,facts} = store, end = today();
+  const inputs = [state.flows,state.cashLedger?.start,state.cashLedger?.opening,end];
+  for (const item of active) {
+    const {id,type} = item, q = quotes[id];
+    inputs.push(item,history[id]?.points,facts[id],dayOf(type,q?.at),q?.price);
+  }
+  if (lastCharts && inputs.length === lastCharts.inputs.length && inputs.every((v,i) => v === lastCharts.inputs[i])) return lastCharts;
+  const worth = holdingsSeries(items.filter(i => marketValue(i,quotes[i.id]) !== null), history, quotes);
+  lastCharts = {inputs,worth,...portfolioHistory(state,history,quotes,facts,end)};
+  return lastCharts;
+}
+
 let compareMarket = false;
-function portfolioChart(items, active, worth, sp, complete) {
-  const history = tradeSeries(active, store.history, store.quotes, store.facts);
+function portfolioChart(items, active, {worth,series:history,account}, sp, complete) {
   const gains = complete && history?.gains, invested = history?.invested;
-  const account = accountSeries(store.state, store.history, store.quotes, store.facts, today());
   if (!worth && !invested && !account) return items.length ? el('p', {class: 'fine'}, chartGap(items)) : null;
   const modes = [];
   if (account) modes.push(['account','Account value']);
@@ -181,6 +197,7 @@ export function portfolioView() {
   const items = store.state.items.filter(isHeld), {hidden, holdSort, cash} = store.state;
   const active = store.state.items.filter(i => i.trades.length);
   if (!active.length && !cash && !store.state.cashLedger) {
+    lastCharts = null;
     return [el('section', {class: 'empty'}, el('h2', {}, 'No holdings yet'),
       el('p', {}, 'Add something you own, with how much of it you have, to see its value here.'),
       button('Add a holding', () => app.openAdd(), 'primary'), button('Add cash', () => app.openCash(), 'quiet'))];
@@ -189,7 +206,7 @@ export function portfolioView() {
   const t = totals(store.state.items, quotes, cash), priced = t.held - t.unpriced, notes = [];
   const hasCost = priced > t.uncosted;
   const pendingSplits = items.filter(i => i.type === 'stock' && looksSplit(store.quotes[i.id], store.history[i.id]?.points)).map(i => i.symbol);
-  const missing = items.filter(i => !position(i,store.quotes[i.id])).map(i => i.symbol);
+  const missing = items.filter(i => marketValue(i,store.quotes[i.id]) === null).map(i => i.symbol);
   const unpriced = hidden === 'all' ? 'unpriced holdings' : missing.length > 3 ? `${missing.length} holdings` : listed(missing);
   if (hasCost && t.uncosted) notes.push('Unrealized gain only includes holdings with a cost.');
   if (t.missingSales) notes.push('Enter missing trade prices or check sale quantities to see realized gain.');
@@ -199,25 +216,25 @@ export function portfolioView() {
     notes.push('Dividend estimates use available ex-dividend dates, before tax. Historical coverage may be incomplete.');
   }
   if (active.some(i => i.sum.short)) notes.push('Some sales exceed the shares on record. Check the trade order, quantities and splits in Activity.');
-  const worth = holdingsSeries(items.filter(i => position(i,store.quotes[i.id])), store.history, store.quotes), sp = market('stock') ?? store.history[MARKET.stock.id]?.points;
+  const charts = chartValues(active, items), {worth} = charts, sp = market('stock') ?? store.history[MARKET.stock.id]?.points;
   if (store.state.chartMode === 'mix' && worth?.flat.length) notes.push(`${listed(worth.flat)} ${worth.flat.length === 1 ? 'has' : 'have'} a shorter price history, so the chart holds the first known price before that.`);
   const ways = items.length > 1 ? chips('Holdings show', [['value', 'By size'], ['today', 'Past day'], ['gain', 'Gain so far']], holdSort, v => { store.set({holdSort: v}); app.render(); }) : null;
   const list = sortHeld(items, quotes, holdSort);
   app.order = list.map(i => i.id);
   // The fair test: the same money on the same days in the index.
-  const aligned = sp?.length && items.every(i => {
+  const aligned = !store.state.hideIndexCard && sp?.length && items.every(i => {
     const quote = store.quotes[i.id];
     return quote && dayOf(i.type, quote.at) === sp.at(-1)[0];
   });
   const same = aligned && !pendingSplits.length && t.paid && t.totalGain !== null ? sameMoney(active.map(i => i.trades), sp) : null, gained = t.gain + t.realized;
   const score = holdSort === 'gain' ? i => { const p = position(i, quotes[i.id]); return p?.paid ? p.gain / p.paid : null; } : i => dayReturn(position(i, quotes[i.id]));
-  const scored = items.map(i => [i, score(i)]).filter(x => x[1] !== null).sort((a, b) => b[1] - a[1]), best = scored[0], worst = scored.at(-1);
+  const scored = hidden === 'all' ? [] : items.map(i => [i, score(i)]).filter(x => x[1] !== null).sort((a, b) => b[1] - a[1]), best = scored[0], worst = scored.at(-1);
   const one = (name, x) => el('div', {}, el('dt', {}, name), el('dd', {}, `${x[0].symbol} `, el('span', {class: tone(x[1])}, percent(x[1], 1)))), span = holdSort === 'gain' ? 'so far' : 'in the past day';
   const holdings = el('div', {class: 'stack positions'}, el('h2', {}, 'Holdings'), ways,
       el('ul', {class: 'list'}, list.map(i => row(i, {total: t.value, show: holdSort, quotes})),
         el('li', {}, el('button', {type: 'button', class: 'row', onclick: () => app.openCash()}, el('span', {class: 'who'}, el('b', {}, store.state.cashLedger ? 'Cash · automatic' : cash ? 'Cash' : 'Add cash')), el('span', {class: 'figures'}, el('b', {}, cash ? own(money(cash)) : ''))))));
   const spent = purchaseFacts(active.filter(i => i.type === 'stock'), true);
-  const chart = portfolioChart(items, active, worth, sp, t.totalGain !== null);
+  const chart = portfolioChart(items, active, charts, sp, t.totalGain !== null);
   const stat = (label, value, base) => el('div', {}, el('dt', {}, label), el('dd', {class: tone(value)}, gainText(value, base, hidden)));
   return [
     el('section', {class: 'hero'},
