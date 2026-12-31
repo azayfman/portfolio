@@ -16,22 +16,85 @@ export function options(entries,value){
 }
 export const pnl=n=>el('b',{class:tone(n)},(n>0?'+':'')+money(n));
 export const errorBox=()=>el('p',{class:'error',role:'alert'});
-function guards(g){
-  const stop=number(g?.stop,'Optional'),take=number(g?.take,'Optional'),trail=number(g?.trail,'Optional');
-  return {nodes:[pair(field('Stop-loss ($)',stop),field('Take-profit ($)',take)),field('Trailing stop (%)',trail),
-    hint('First trigger closes the entire position at market. Gaps can move the fill past your stop. Changing the trailing distance resets its reference.')],
-    read:()=>Object.fromEntries(Object.entries({stop,take,trail}).filter(([,v])=>v.value!=='').map(([k,v])=>[k,v.valueAsNumber]))};
+export function exitPlan(g){
+  if(g?.take) return g.stop||g.trail?'oco':'take';
+  return g?.stop||g?.trail?'stop':'none';
 }
-export function protection(ctx,id){
-  const g=guards(ctx.run().book.positions[id].guard),error=errorBox();
-  function save(value){
+export function exitSummary(g){
+  return [g?.stop&&'Stop '+price(g.stop),g?.take&&'Take profit '+price(g.take),g?.trail&&'Trail '+g.trail+'%'].filter(Boolean).join(' · ');
+}
+function guards(g,entry,initial,change){
+  const stop=number(g?.stop),take=number(g?.take),trail=number(g?.trail,'Optional');
+  const loss=field('Stop-loss ($)',stop),profit=field('Take-profit ($)',take);
+  const levels=pair(loss,profit);
+  const trailingOption=el('details',{open:!!g?.trail},el('summary',{},'Trailing stop'),
+    field('Trailing distance (%)',trail),hint('Use a trailing stop alone or with a fixed stop. The first stop reached wins. Changing the distance resets the reference.'));
+  const info=hint(''),title=el('b'),note=el('div',{class:'pt-plan-info'},title,info);
+  const plans={...(entry?{none:'None'}:{}),stop:'Stop loss',take:'Take profit',oco:entry?'Bracket':'OCO'};
+  const buttons=Object.entries(plans).map(([value,label])=>button(label,()=>{select(value);change();},'pt-chip'));
+  const tabs=el('div',{class:'pt-quick pt-plan',role:'group','aria-label':'Exit plan'},buttons);
+  let mode;
+  function select(value){
+    mode=value;
+    buttons.forEach((btn,i)=>btn.setAttribute('aria-pressed',String(Object.keys(plans)[i]===mode)));
+    note.hidden=levels.hidden=mode==='none';
+    loss.hidden=trailingOption.hidden=mode==='take'||mode==='none';
+    profit.hidden=mode==='stop'||mode==='none';
+    levels.classList.toggle('pt-single',mode!=='oco');
+    title.textContent=mode==='oco'?(entry?'Bracket order · OCO':'OCO · One cancels the other'):
+      mode==='stop'?'Stop market':'Take-profit limit';
+    info.textContent=mode==='oco'?'The first exit to fill cancels the other. The target is a limit. The stop becomes a market order and can fill past the stop price.':
+      mode==='stop'?'The stop triggers a market order. Gaps can move the fill past your stop.':
+      'Closes only at the target price or better. A fill is not guaranteed.';
+  }
+  select(initial);
+  function read(required=false){
+    const values={};
+    for(const [key,input] of Object.entries({stop,take,trail})){
+      if(key==='take'?profit.hidden:loss.hidden) continue;
+      if(input.validity.badInput) throw Error('Enter valid exit prices.');
+      if(input.value!=='') values[key]=input.valueAsNumber;
+    }
+    if(required){
+      if(!loss.hidden&&values.stop==null&&values.trail==null) throw Error('Enter a stop-loss price or trailing distance.');
+      if(!profit.hidden&&values.take==null) throw Error('Enter a take-profit limit price.');
+    }
+    return values;
+  }
+  return {nodes:[tabs,levels,note,trailingOption],read,mode:()=>mode};
+}
+export function protection(ctx,id,link=false){
+  const original=ctx.run().book.positions[id];
+  if(!original) return;
+  const error=errorBox(),saveButton=button('Save linked exits',()=>save(false),'primary');
+  const g=guards(original.guard,false,link?'oco':original.guard?exitPlan(original.guard):'stop',refresh);
+  const marker=el('b'),summary=row((original.qty>0?'Sell ':'Cover ')+Math.abs(original.qty)+' '+ctx.label(id),marker);
+  function current(book){
+    const p=book.positions[id];
+    return p&&p.qty===original.qty&&(p.tradeId??p.at)===(original.tradeId??original.at)?p:null;
+  }
+  function refresh(){
+    const p=current(ctx.run().book);
+    if(!p){error.textContent='Position changed. Reopen exits to review.';saveButton.disabled=true;return;}
+    marker.textContent=price(p.mark)+(ctx.block(id)?' · last mark':'');
+    saveButton.textContent=g.mode()==='oco'?'Save OCO exits':'Save linked exits';
+  }
+  function save(remove){
     try{
-      ctx.transact(r=>protect(r.book,id,value));
+      const value=remove?{}:g.read(true);
+      ctx.transact(r=>{
+        if(!current(r.book)) throw Error('Position changed. Reopen exits to review.');
+        protect(r.book,id,value);
+      });
       closeSheet();
     }catch(e){error.textContent=e.message;}
   }
-  openSheet(ctx.label(id)+' exits',el('div',{class:'pt-form'},g.nodes,error,
-    button('Save linked exits',()=>save(g.read()),'primary'),button('Remove all exits',()=>save({}))));
+  const form=el('div',{class:'pt-form'},summary,g.nodes,
+    hint('Applies to the full remaining position until closed or removed.'+(id.startsWith('stock:')&&!ctx.replay()?' Exits wait for regular hours.':'')),
+    error,saveButton,original.guard&&button('Remove all exits',()=>save(true)));
+  refresh();
+  openSheet(ctx.label(id)+' exits',form);
+  ctx.watch(()=>{if(!form.closest('dialog[open]')) return false;refresh();return true;});
 }
 
 export function quoteInfo(b,q){
@@ -59,7 +122,7 @@ function riskRows(b,id,open){
     if(g){
       const stop=[g.stop,g.trail&&trailing(p)].filter(Boolean).sort((a,b)=>sign*(b-a))[0];
       const profitAt=x=>exitProfit(p,Math.abs(p.qty),priceFor(b,side,x),b.commission);
-      const loss=stop&&-profitAt(stop),gain=g.take&&profitAt(g.take);
+      const loss=stop&&-profitAt(stop),gain=g.take&&exitProfit(p,Math.abs(p.qty),g.take,b.commission);
       if(stop) items.push(row('At stop',pnl(-loss)));
       if(g.take) items.push(row('At target',pnl(gain)));
       if(loss>0&&gain>0) items.push(row('Risk / reward',el('b',{},'1 to '+(gain/loss).toFixed(2))));
@@ -73,22 +136,25 @@ function riskRows(b,id,open){
   if(warning) items.push(el('b',{class:'down'},'Margin warning · A 1% move or less could force a sale. Reduce size.'));
   return items;
 }
-export function ticket(ctx,side,id,existing){
+export function ticket(ctx,side,id,existing,shortcut=''){
   const open=side==='buy'||side==='short',name=actions[side],stock=id.startsWith('stock:'),units=stock?'Shares':'Coins';
   const current=()=>ctx.run().book,held=()=>Math.abs(current().positions[id]?.qty??0);
   const defaults=current(),dollars=!existing&&open&&defaults.defaultDollars;
   const outside=()=>!ctx.replay()&&isExtended(id,Date.now());
   const size=number(existing?.qty??(open?dollars||'':held())),method=options([units,'Dollars'],dollars?'Dollars':units);
-  const kind=options(['Market','Limit','Stop'],existing?.kind??(outside()?'Limit':'Market')),target=number(existing?.target);
+  const initial=shortcut==='Limit'||shortcut==='Stop'?shortcut:outside()?'Limit':'Market';
+  const kind=options({Market:'Market',Limit:name+' limit',Stop:'Stop market'},existing?.kind??initial),target=number(existing?.target);
+  const heading=el('span'),guidance=hint(''),planNote=hint('');
+  const g=open?guards(existing?.bracket,true,shortcut==='Bracket'?'oco':exitPlan(existing?.bracket),refresh):null;
   const duration=options(['Day','Good till canceled'],existing&&!existing.expires?'Good till canceled':'Day');
   const suggested=defaults.challenge==='Buy the rumor'?'Rumor':defaults.challenge;
   const tag=options(tags,existing?.tag??suggested),emotion=options(emotions,existing?.emotion),
     note=el('input',{maxlength:160,placeholder:'What’s your thesis?',value:existing?.note}),
-    alert=errorBox(),estimate=el('div',{class:'pt-receipt'}),g=guards(existing?.bracket),
+    alert=errorBox(),estimate=el('div',{class:'pt-receipt'}),
     trigger=el('span'),conditions=pair(field(trigger,target),field('Duration',duration));
   const submit=button(existing?'Replace order':'Place '+side+' order',place,'primary');
   let submitted=false,shown;
-  const compact=defaults.compactTicket&&!existing&&!outside();
+  const compact=defaults.compactTicket&&!existing&&!shortcut&&!outside();
   const typeFields=pair(field('Order type',kind),field('Size by',method));
   const orderOptions=el('details',{},el('summary',{},'Market order · '+method.value),typeFields,conditions);
   const summary=orderOptions.firstChild;
@@ -102,14 +168,14 @@ export function ticket(ctx,side,id,existing){
   const presets=open&&(defaults.quickDollars||[]).map(n=>button('$'+n,()=>{
     method.value='Dollars';size.value=n;refresh();
   },'pt-chip'));
-  function read(){
+  function read(required=false){
     const b=without(current(),existing),raw=ctx.quote(id),v=totals(b),pending=kind.value!=='Market';
     const q=raw&&outside()?{...raw,extended:true}:raw;
     const now=ctx.replay()?q.at:Date.now(),extended=stock&&!ctx.replay()&&extendedHours(b)&&kind.value==='Limit';
     const mid=pending?target.valueAsNumber:q?.price;
     const {cut,unit,max,dollars}=orderSizing(b,id,side,kind.value,mid,q,v);
     const qty=method.value===units?size.valueAsNumber:dollars(size.valueAsNumber);
-    const bracket=g.read();
+    const bracket=g?.read(required);
     const spec={id,side,qty,kind:kind.value,target:pending?mid:undefined,live:!ctx.replay(),extended,
       expires:pending&&duration.value==='Day'?sessionEnd(id,now,extended):!pending&&stock&&!ctx.replay()?sessionEnd(id,now):undefined,
       tag:tag.value,note:note.value,emotion:emotion.value,bracket:open&&Object.keys(bracket).length?bracket:undefined};
@@ -121,6 +187,14 @@ export function ticket(ctx,side,id,existing){
       const {b,q,now,spec,v,px}=read(),block=ctx.block(id),{qty}=spec;
       const age=q?Math.max(0,(now-q.at)/1000):0,limit=b.maxAge??5;
       conditions.hidden=kind.value==='Market';
+      const isLimit=kind.value==='Limit',stop=kind.value==='Stop',buy=side==='buy'||side==='cover';
+      const type=isLimit?name+' limit':stop?name+' stop market':name;
+      const linked=g?.mode()==='oco';
+      heading.textContent=(existing?'Edit · ':'')+(linked?'Bracket · '+name:type)+' '+ctx.label(id);
+      submit.textContent=existing?'Replace order':linked?'Place bracket order':conditions.hidden?'Place '+side+' order':'Place '+type.toLowerCase();
+      guidance.textContent=isLimit?(open?'':'Take profit · ')+(buy?'Buy at your limit or lower.':'Sell at your limit or higher.')+' A marketable limit can fill now.':
+        stop?(open?'':'Stop loss · ')+'Triggers '+(buy?'at or above':'at or below')+' your stop, then fills at market. The fill can differ from the stop.':'';
+      planNote.textContent=open&&g.mode()!=='none'?'Exits activate on the first fill and cover the whole position.'+(b.positions[id]?.guard?' Replaces existing exits.':''):'';
       if(compact) summary.textContent=kind.value+' order · '+method.value+(!conditions.hidden&&target.value?' at '+price(target.valueAsNumber):'');
       if(!conditions.hidden) trigger.textContent=kind.value+' price ($)';
       const feed=ctx.replay()?'Replay':q?q.source+' · '+age.toFixed(1)+'s / '+limit+'s':'';
@@ -152,7 +226,7 @@ export function ticket(ctx,side,id,existing){
   function place(){
     if(submitted) return;
     try{
-      const {q,now,spec,b,px}=read(),block=ctx.block(id);
+      const {q,now,spec,b,px}=read(true),block=ctx.block(id);
       if(block) throw Error(block);
       if(kind.value==='Market'&&movedBeyondLimit(b,shown,px)){
         refresh();throw Error('Price moved. Review the new estimate and submit again.');
@@ -169,13 +243,13 @@ export function ticket(ctx,side,id,existing){
     }
   }
   const form=el('div',{class:'pt-form pt-ticket',oninput:refresh,onchange:refresh},
-    compact?orderOptions:[typeFields,conditions],
+    compact?orderOptions:[typeFields,conditions],guidance,
     field('Amount',size),el('div',{class:'pt-quick'},quick),!!presets?.length&&el('div',{class:'pt-wrap'},presets),
+    open&&el('div',{class:'pt-exits'},el('b',{},'Linked exits'),g.nodes,planNote),
     estimate,
-    open&&el('details',{open:!!existing?.bracket},el('summary',{},'Stop-loss & take-profit'),g.nodes),
     el('details',{},el('summary',{},'Trade journal'),open&&field('Strategy',tag),field('Emotion',emotion),field('Note',note)),
     el('div',{class:'pt-submit'},alert,submit));
   refresh();
-  openSheet((existing?'Edit · ':'')+name+' '+ctx.label(id),form);
+  openSheet(heading,form);
   ctx.watch(()=>{if(!form.isConnected||submitted) return false;refresh();return true;});
 }

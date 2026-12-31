@@ -162,7 +162,7 @@ export function practiceChart(){
     const error=failure?failure:invalid?'Enter valid prices.':
       stop!=null&&(!(stop>0)||(mark-stop)*direction<=0)?'Stop must be '+(qty>0?'below ':'above ')+price(mark)+'.':
       take!=null&&(!(take>0)||(take-mark)*direction<=0)?'Target must be '+(qty>0?'above ':'below ')+price(mark)+'.':'';
-    updateLabel(hint,error||'Drag or type a price. Clear to remove. First trigger closes the full position.'+
+    updateLabel(hint,error||'Stop market and take-profit limit cover the full position. With both set, one cancels the other. Clear a level to remove it.'+
       (data.position.guard?.trail?' Trailing stop stays active.':''));
     hint.classList.toggle('down',!!error);
     const guard=data.position.guard;

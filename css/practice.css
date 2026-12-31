@@ -128,3 +128,27 @@
 .pt-reviewed { display:flex; align-items:center; gap:12px }
 .pt-reviewed .pt-hint { margin:0 auto 0 0 }
 .pt-action .pt-reviewed .pt-link { color:var(--accent); min-height:36px; padding:0; font-size:.78rem }
+
+/* Keep the same reviewed order shortcuts beside both chart sizes. */
+.pt-order-types { display:grid; grid-auto-columns:minmax(0,1fr); grid-auto-flow:column; margin-top:6px; border:1px solid var(--line); border-radius:14px }
+.pt-action .pt-order-type { position:relative; padding:3px 2px; color:var(--ink); font-size:.78rem; font-weight:650; line-height:1.25 }
+.pt-order-type+.pt-order-type::before { content:''; position:absolute; left:0; top:20%; height:60%; width:1px; background:var(--line) }
+.pt-order-type small { display:block; margin-top:2px; font-size:.7rem; font-weight:500; color:var(--soft) }
+.pt-order-type:is(:active,:focus-visible) { color:var(--accent); background:var(--sunk); border-radius:12px }
+.pt-exits { display:grid; gap:7px; font-size:.82rem; padding-block:6px }
+.pt-plan .pt-chip { font-size:.77rem; padding-inline:1px }
+.pt-form .pt-plan .pt-chip { background:transparent; color:var(--soft) }
+.pt-form .pt-plan .pt-chip[aria-pressed=true] { background:var(--surface); color:var(--accent); box-shadow:0 1px 4px #0001 }
+.pt-plan-info { padding:10px 12px; border-radius:12px; background:var(--sunk); font-size:.82rem }
+.pt-plan-info .pt-hint { margin:3px 0 0 }
+.pt-exits .pt-hint,.pt-ticket>.pt-hint { margin:0 }
+.pt-exits summary { font-size:.81rem }
+.pt-pair.pt-single { grid-template-columns:1fr }
+.pt-linked .pt-hint { margin:2px 0 }
+@media (max-width:365px) {
+  .pt-action .pt-order-type { font-size:.73rem }
+  .pt-order-type small { font-size:.64rem }
+}
+@media (min-width:1000px) {
+  .pt-quote { grid-template-columns:minmax(0,1fr) minmax(285px,42%); column-gap:16px }
+}

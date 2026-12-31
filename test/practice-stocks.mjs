@@ -51,9 +51,9 @@ try{
   await sheet.getByLabel('Amount',{exact:true}).fill('1.2');
   await sheet.getByText(/Only whole shares/).waitFor();
   await sheet.getByLabel('Amount',{exact:true}).fill('2');
-  await sheet.getByText('Stop-loss & take-profit',{exact:true}).click();
+  await click('Stop loss');
   await sheet.getByLabel('Stop-loss ($)').fill('98');
-  await click('Place buy order');await close();
+  await click('Place buy limit');await close();
   assert.equal((await book()).positions['stock:SPY'].qty,2);
   await quote(96);
   assert.equal((await book()).fills.length,1);
