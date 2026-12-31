@@ -55,42 +55,44 @@ test('Finnhub sends all fresh crossings in order and a slower REST response cann
   assert.equal(f.status['stock:SPY'],'Finnhub stream');
 });
 
-test('keyless Coinbase ticker preserves trade time and spread, then counts each match once',async t=>{
-  let request;
-  const f=await feed(t,['stock:AAPL','crypto:BTC','crypto:../bad'],null,async url=>{
-    request=url;
-    return response({time:new Date(now-14000),price:'100',size:'0.5',trade_id:42,bid:'99',ask:'101'});
-  });
+const product_id='BTC-USD';
+const trade={product_id,price:'105',time:new Date(now),size:'1',trade_id:'9'};
+const packet=(sequence_num,channel,event)=>({sequence_num,channel,timestamp:new Date(now),events:[event]});
+const prints=(n,...trades)=>packet(n,'market_trades',{type:'update',trades});
+const snapshot=packet(0,'l2_data',{type:'snapshot',product_id,updates:[
+  {side:'bid',price_level:'104',new_quantity:'3'},{side:'offer',price_level:'106',new_quantity:'5'}]});
+test('Coinbase Advanced Trade streams depth and deduplicated prints without polling',async t=>{
+  let calls=0;
+  const f=await feed(t,['stock:AAPL','crypto:BTC','crypto:../bad'],null,async()=>{calls++;});
   assert.match(f.status['stock:AAPL'],/Finnhub key/);
   assert.match(f.status['crypto:../bad'],/Invalid/);
-  assert.equal(request,'https://api.exchange.coinbase.com/products/BTC-USD/ticker');
-  assert.deepEqual(f.quotes,[{id:'crypto:BTC',at:now-14000,price:100,volume:.5,tradeId:42,bid:99,ask:101,source:'Coinbase ticker'}]);
   const [ws]=f.sockets;
   ws.open();
-  assert.deepEqual(ws.sent[0].product_ids,['BTC-USD']);
-  assert.ok(ws.sent[0].channels.includes('matches'));
-  const trade={time:new Date(now),product_id:'BTC-USD',price:'105',trade_id:43};
-  ws.emit({...trade,type:'last_match'});
-  ws.emit({...trade,type:'ticker',best_bid:'104',best_ask:'106',last_size:'2'});
-  ws.emit({...trade,type:'match',size:'2'});
-  ws.emit({...trade,type:'match',trade_id:44,size:'1'});
-  ws.emit({...trade,type:'match',trade_id:45,price:'107'});
-  ws.emit({...trade,type:'ticker',trade_id:46,product_id:'ETH-USD'});
-  assert.deepEqual(f.quotes.slice(1).map(q=>[q.price,q.ask,q.volume]),[[105,106,2],[105,106,1],[107,undefined,undefined]]);
+  assert.equal(ws.url.hostname,'advanced-trade-ws.coinbase.com');
+  assert.deepEqual(ws.sent.map(x=>x.channel),['level2','ticker','market_trades','heartbeats']);
+  assert.ok(ws.sent.every(x=>x.product_ids.join()==='BTC-USD'));
+  ws.emit(snapshot);
+  ws.emit(packet(1,'market_trades',{type:'snapshot',trades:[trade]}));
+  assert.equal(f.quotes.length,0);
+  ws.emit(packet(2,'ticker',{type:'snapshot',tickers:[trade]}));
+  assert.equal(f.quotes[0].indicative,true);
+  ws.emit(prints(3,trade,trade,{...trade,trade_id:'10',size:'2'}));
+  assert.deepEqual(f.quotes.slice(1).map(q=>[q.marketTrade,q.price,q.ask,q.volume]),[[true,105,106,1],[true,105,106,2]]);
+  ws.emit(packet(4,'l2_data',{type:'update',product_id,updates:[{side:'bid',price_level:'104',new_quantity:'8'}]}));
+  assert.equal(f.quotes[1].depth.bids.sizes.get(104),8);
+  ws.emit(prints(6,trade));
+  assert.ok(ws.closed);
+  assert.equal(f.quotes[1].depth.at,0);
+  await f.advance(6000);
+  assert.equal(calls,0);
 });
 
-test('stale tickers never fill, sockets retry, and cleanup aborts inflight requests and ignores late packets',async t=>{
-  let signal;
-  const f=await feed(t,['crypto:BTC'],null,async (url,options)=>{
-    if(!signal) {
-      signal=options.signal;
-      return response({time:new Date(now-60000),price:'100'});
-    }
-    signal=options.signal;
-    return new Promise((resolve,reject)=>signal.addEventListener('abort',()=>reject(new Error('abort'))));
-  });
-  assert.match(f.status['crypto:BTC'],/Delayed/);
+test('stale trades never fill, silent sockets retry, cleanup ignores late packets',async t=>{
+  const f=await feed(t,['crypto:BTC'],null,async()=>response({}));
   const [ws]=f.sockets;
+  ws.open();
+  ws.emit(prints(0,{...trade,time:new Date(now-60000)}));
+  assert.match(f.status['crypto:BTC'],/Delayed/);
   ws.onerror();
   assert.ok(ws.closed);
   await f.advance(1500);
@@ -99,11 +101,9 @@ test('stale tickers never fill, sockets retry, and cleanup aborts inflight reque
   assert.equal(f.sockets.length,2);
   await f.advance(11000);
   assert.ok(f.sockets[1].closed);
-  assert.equal(signal.aborted,false);
   f.stop();
-  assert.ok(signal.aborted);
   assert.equal(f.timers.size,0);
-  ws.emit({type:'ticker',time:new Date(now+13000),product_id:'BTC-USD',price:'101'});
+  ws.emit(prints(1,{...trade,time:new Date(now+13000)}));
   await f.advance(10000);
   assert.equal(f.sockets.length,2);
   assert.deepEqual(f.quotes,[]);
@@ -205,14 +205,13 @@ test('moving between symbols preserves active connections, trade IDs and subscri
   const f=await feed(t,['crypto:BTC'],null,async()=>response({}));
   const [ws]=f.sockets;
   ws.open();
-  const trade={product_id:'BTC-USD',type:'match',price:'99',time:new Date(now),trade_id:9};
-  ws.emit(trade);
+  ws.emit(prints(0,trade));
   f.stop.update(['crypto:BTC','crypto:ETH']);
-  ws.emit(trade);
-  ws.emit({...trade,trade_id:10});
+  ws.emit(prints(1,trade,{...trade,trade_id:'10'}));
   f.stop.update(['crypto:BTC']);
-  ws.emit({...trade,product_id:'ETH-USD'});
-  assert.deepEqual(f.quotes.map(q=>q.tradeId),[9,10]);
-  assert.deepEqual(ws.sent.slice(1).map(m=>[m.type,m.product_ids]),[['subscribe',['ETH-USD']],['unsubscribe',['ETH-USD']]]);
+  ws.emit(prints(2,{...trade,product_id:'ETH-USD'}));
+  assert.deepEqual(f.quotes.map(q=>q.tradeId),['9','10']);
+  assert.deepEqual(ws.sent.slice(4).map(m=>[m.type,m.product_ids]),
+    ['subscribe','unsubscribe'].flatMap(type=>Array(3).fill([type,['ETH-USD']])));
   assert.ok(!ws.closed);
 });

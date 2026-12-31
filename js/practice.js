@@ -5,6 +5,7 @@ import {el,store,toast} from './core.js';
 import {price} from './math.js';
 import {actions,fresh} from './practice-engine.js';
 import {accountsOf,accountName,eligible,extendedHours,isExtended,activeIds,liveBar,liveTick,openPractice,rollover,tradable,sessionEnd} from './practice-account.js';
+import {readyDepth} from './practice-depth.js';
 import {connectPractice,minuteBars} from './practice-feed.js';
 import {advance,replayQuote} from './practice-replay.js';
 
@@ -66,6 +67,7 @@ function start(){
     if(!tradable(id,now,extendedHours(b))) return extendedHours(b)?'US market closed':'US market closed · regular hours only';
     if(run().book.challenge==='Day trading'&&sessionEnd(id,now)-now<=60000) return 'Closing positions for the day';
     if(!eligible(b,quotes[id],now)) return quotes[id]?'Price stale · waiting for a new trade':status[id]||'Waiting for a fresh price';
+    if(id.startsWith('crypto:')&&!readyDepth(quotes[id].depth,now,b.maxAge)) return 'Waiting for live Coinbase depth';
     return '';
   }
   function notify(events,owner=null){
@@ -113,7 +115,7 @@ function start(){
     if(watcher&&!watcher()) watcher=null;
   }
   function paintSoon(){
-    if(view&&!paintTimer) paintTimer=setTimeout(paint,65);
+    if(view&&!paintTimer) paintTimer=setTimeout(paint,150);
   }
   function pause(){clearInterval(player);player=null;}
   function stop(){
@@ -146,14 +148,25 @@ function start(){
     else if(!done()) player=setInterval(step,60000/run().speed);
     paint();
   }
+  function onDepth(id,depth){
+    const q=quotes[id];
+    if(q) quotes[id]={...q,depth,bid:depth.bids.prices[0],ask:depth.asks.prices[0]};
+    if(view&&!replay()&&run().id===id) paintSoon();
+  }
   function onQuote(q){
     if(failure||document.hidden||!navigator.onLine) return;
     const now=Date.now(),id=q.id,prior=quotes[id];
-    if(q.at<prior?.at||!fresh(q,now)||!tradable(id,q.at,feedExtended)||!tradable(id,now,feedExtended)) return;
+    if((!prior?.indicative&&q.at<prior?.at)||!fresh(q,now)||!tradable(id,q.at,feedExtended)||!tradable(id,now,feedExtended)) return;
     const desk=view&&!replay()?run():null;
     let refresh=desk?.id===id;
+    if(q.indicative){
+      quotes[id]=q;
+      if(q.depth) onDepth(id,q.depth);
+      if(refresh) paintSoon();
+      return;
+    }
     if(refresh){
-      prints.unshift({...q,move:q.price-(prior?.price??q.price)});
+      prints.unshift({price:q.price,volume:q.volume,at:q.at,move:q.price-(prior?.price??q.price)});
       if(prints.length>20) prints.pop();
     }
     quotes[id]=q;
@@ -202,7 +215,7 @@ function start(){
     for(const id of Object.keys(quotes)) if(!ids.includes(id)){delete quotes[id];delete status[id];}
     if(!ids.length){feed?.();feed=null;return;}
     if(feed) feed.update(ids);
-    else feed=connectPractice({ids,key,extended,onQuote,onStatus:(id,text)=>{status[id]=text;paintSoon();}});
+    else feed=connectPractice({ids,key,extended,onQuote,onDepth,onStatus:(id,text)=>{status[id]=text;paintSoon();}});
   }
   function clock(force=false){
     if(failure||document.hidden||(!view&&!feed&&!exposed())) return;
@@ -215,7 +228,7 @@ function start(){
     }
     if(Date.now()-lastSave>=3000) persist();
     subscribe();
-    if(force||!replay()) paint();
+    if(force) paint();else if(!replay()) paintSoon();
   }
   async function historyFor(id){
     if(!navigator.onLine||document.hidden||(id.startsWith('stock:')&&!store.state.chartKey)) return;

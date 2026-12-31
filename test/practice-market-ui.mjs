@@ -8,13 +8,7 @@ try{
   for(const [width,theme] of [[320,'light'],[390,'dark']]){
     const {page,errors,fits}=await mobileFixture(browser,width,theme);
     let reads=0;
-    await page.route('https://api.exchange.coinbase.com/products/*/book?level=2',route=>{
-      reads++;
-      const headers={'Access-Control-Allow-Origin':'*'};
-      if(reads===2) return route.fulfill({status:429,headers});
-      return route.fulfill({headers,json:{time:new Date(Date.now()-(reads===1?60000:0)).toISOString(),
-        bids:[['70001.12','.00212'],['70000','.000002']],asks:[[70002,1],[70003,4]]}});
-    });
+    page.on('request',r=>{if(r.url().includes('/book?')) reads++;});
     if(!await page.locator('link[href*="practice-market.css"]').count()) await page.addStyleTag({url:'./css/practice-market.css'});
     await page.evaluate(async()=>{
       const {marketTools}=await import('./js/practice-market.js');
@@ -62,12 +56,17 @@ try{
     await page.evaluate(()=>{window.q['stock:AAPL']={bid:99,ask:101};window.tools.update();});
     assert.match(await root.innerText(),/99\.00/);
     await page.evaluate(()=>{window.run.id='crypto:BTC';window.tools.update();});
-    await root.getByText(/Stale · Snapshot/).waitFor();
+    await root.getByText(/Waiting for live Coinbase depth/).waitFor();
+    await page.evaluate(async()=>{
+      const {depthBook,applyDepth}=await import('./js/practice-depth.js');
+      const b=window.q['crypto:BTC'].depth=depthBook();
+      applyDepth(b,{type:'snapshot',updates:[{side:'bid',price_level:70001.12,new_quantity:.00212},
+        {side:'offer',price_level:70002,new_quantity:1}]},Date.now());
+      window.tools.update();
+    });
+    await root.getByText(/Live · Coinbase Level 2/).waitFor();
     assert.match(await root.innerText(),/70,001\.12/);
-    await root.getByText('Refresh',{exact:true}).click();
-    await root.getByText(/Coinbase rate limit/).waitFor();
-    await root.getByText('Refresh',{exact:true}).click();
-    await root.getByText(/^Snapshot \d+s ago$/).waitFor();
+    assert.equal(reads,0);
     await fits(root);
     await page.evaluate(()=>{window.session.replay=true;window.tools.update();});
     assert.equal(await root.isVisible(),false);

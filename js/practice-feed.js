@@ -1,6 +1,7 @@
 // Market data only. Quotes retain provider time even when a REST request was just made.
 import {getJSON, getQuote, getToday, QuoteError} from './providers.js';
 import {closeOf, isOpen, stockSession, newYork, tradingDay} from './market.js';
+import {applyDepth,depthBook,readyDepth} from './practice-depth.js';
 import {validBar} from './bars.js';
 
 const MIN = 60000;
@@ -16,22 +17,20 @@ const errors = {
 };
 const problem = (kind,text=errors[kind]) => new QuoteError(kind,text);
 
-function cryptoQuote(data,stream) {
-  const at = Date.parse(data.time);
-  const bid = data.best_bid ?? data.bid, ask = data.best_ask ?? data.ask;
-  return {
-    price:data.price, at, volume:data.last_size ?? data.size, trade:data.trade_id,
-    source:stream?'Coinbase stream':'Coinbase ticker',
-    ...(positive(bid) && positive(ask) && +bid<=+ask && {bid:+bid,ask:+ask})
-  };
+const channels=['level2','ticker','market_trades','heartbeats'];
+function subscribeCoins(ws,type,products,initial=false){
+  for(const channel of channels){
+    if(channel==='heartbeats'&&!initial) continue;
+    ws.send(JSON.stringify({type,product_ids:products,channel}));
+  }
 }
 
 // One socket per service. Each symbol has independent freshness and polling state.
 // Only the UI may coalesce paints. Send every trade to the order engine, including
 // price reversals within the same millisecond in one Finnhub packet.
-function service(stock,slots,key,onQuote,onStatus,extended) {
+function service(stock,slots,key,onQuote,onStatus,extended,onDepth) {
   const controller = new AbortController(), {signal} = controller;
-  let socket, lastPacket=0, failures=0, reconnect=0, nextPoll=0, blocked=false;
+  let sequence, socket, lastPacket=0, failures=0, reconnect=0, nextPoll=0, blocked=false;
   function status(s,text) {
     if (!signal.aborted && s.status!==text) {
       s.status=text;
@@ -54,9 +53,6 @@ function service(stock,slots,key,onQuote,onStatus,extended) {
       s.streamed=now;
       failures=0;
     } else if (at===s.last || now-s.streamed<4000) return;
-    // The ticker and match channels can carry the very same Coinbase fill.
-    // Tickers supply the book, matches supply every trade. Do not replay
-    // the initial last_match snapshot on reconnect.
     if (trade!=null) {
       if (s.seen.has(trade)) return;
       if (s.seen.size>=256) s.seen.delete(s.seen.values().next().value);
@@ -66,19 +62,63 @@ function service(stock,slots,key,onQuote,onStatus,extended) {
     status(s,source);
     if (signal.aborted) return;
     onQuote({id:s.id,price:+price,at,source,
-      ...(trade!=null&&{tradeId:trade}),...(positive(volume)&&{volume:+volume}),...(q.bid&&{bid:q.bid,ask:q.ask})});
+      ...(!stock&&{depth:s.book,marketTrade:true}),...(trade!=null&&{tradeId:trade}),...(positive(volume)&&{volume:+volume}),...(q.bid&&{bid:q.bid,ask:q.ask})});
   }
   function disconnect() {
+    if(!stock) for(const s of slots.values()){
+      if(s.book) s.book.at=0;
+      s.book=null;
+      if(!signal.aborted) status(s,'Reconnecting to Coinbase…');
+    }
     const old=socket;
     socket=null;
     try { old?.close(); } catch {}
     reconnect=Date.now()+Math.min(60000,2000*2**Math.min(5,failures++));
   }
+  function coinPacket(m){
+    // Sequence numbers span ALL channels and products on this connection.
+    if(!Number.isSafeInteger(m?.sequence_num)||sequence!=null&&m.sequence_num!==sequence+1){
+      disconnect();return;
+    }
+    sequence=m.sequence_num;
+    const at=Date.parse(m.timestamp),now=Date.now();
+    if(!Array.isArray(m.events)||!Number.isFinite(at)) return;
+    if(m.channel==='heartbeats'){failures=0;return;}
+    const trades=[];
+    for(const event of m.events){
+      if(m.channel==='l2_data'||m.channel==='level2'){
+        const s=slots.get(event?.product_id);
+        if(!s) continue;
+        const book=s.book??=depthBook();
+        if(!applyDepth(book,event,at)){disconnect();return;}
+        onDepth(s.id,book);
+      }else if(m.channel==='ticker'){
+        for(const t of event.tickers||[]){
+          const s=slots.get(t.product_id);
+          // Seed the display between prints. Tickers are never matched,
+          // and cannot push the exchange trade watermark forward.
+          if(!s||!positive(t.price)||now-at>15000||at>now+2000||now-s.last<5000) continue;
+          onQuote({id:s.id,at,price:+t.price,depth:s.book,indicative:true,source:'Coinbase ticker'});
+        }
+      }else if(m.channel==='market_trades'&&event.type==='update'){
+        for(const t of event.trades||[]) if(t?.trade_id!=null&&positive(t.size))
+          trades.push({...t,at:Date.parse(t.time)});
+      }
+    }
+    for(const t of trades.sort((a,b)=>a.at-b.at||Number(a.trade_id)-Number(b.trade_id))){
+      const s=slots.get(t.product_id);
+      if(!s) continue;
+      const book=s.book;
+      deliver(s,{price:t.price,at:t.at,volume:t.size,trade:String(t.trade_id),source:'Coinbase stream',
+        ...(readyDepth(book,now,15)&&{bid:book.bids.prices[0],ask:book.asks.prices[0]})},true);
+    }
+  }
   function open() {
+    sequence=null;
     lastPacket=Date.now();
     try {
       const ws=socket=new WebSocket(stock?'wss://ws.finnhub.io?token='+encodeURIComponent(key)
-        :'wss://ws-feed.exchange.coinbase.com');
+        :'wss://advanced-trade-ws.coinbase.com');
       ws.onopen=()=>{
         if (socket!==ws) return;
         lastPacket=Date.now();
@@ -86,7 +126,7 @@ function service(stock,slots,key,onQuote,onStatus,extended) {
           if (stock) {
             for (const symbol of slots.keys()) ws.send(JSON.stringify({type:'subscribe',symbol}));
           } else {
-            ws.send(JSON.stringify({type:'subscribe',product_ids:[...slots.keys()],channels:['ticker','matches','heartbeat']}));
+            subscribeCoins(ws,'subscribe',[...slots.keys()],true);
           }
         } catch { disconnect(); }
       };
@@ -102,18 +142,7 @@ function service(stock,slots,key,onQuote,onStatus,extended) {
           for (const trade of trades) {
             deliver(slots.get(trade.s),{price:trade.p,at:trade.t,volume:trade.v,source:'Finnhub stream'},true);
           }
-        } else if (!stock && (m?.type==='ticker'||m?.type==='match')) {
-          const s=slots.get(m.product_id);
-          if (!s) return;
-          const q=cryptoQuote(m,true);
-          if (q.bid && q.at>=s.last && q.at<=Date.now()+2000) s.book=q;
-          // A recent spread is usable only while the trade still lies inside it.
-          const b=s.book;
-          if (!q.bid && b && q.at>=b.at && q.at-b.at<=1000 && q.price>=b.bid && q.price<=b.ask) {
-            q.bid=b.bid; q.ask=b.ask;
-          }
-          deliver(s,q,true);
-        }
+        } else if(!stock) coinPacket(m);
       };
     } catch { disconnect(); }
   }
@@ -121,9 +150,7 @@ function service(stock,slots,key,onQuote,onStatus,extended) {
     s.pending=true;
     s.next=Date.now()+3000;
     try {
-      const q=stock
-        ? {...await getQuote({symbol:s.symbol,type:'stock'},{key,signal}),source:'Finnhub quote'}
-        : cryptoQuote(await getJSON(coinURL+s.symbol+'-USD/ticker',signal),false);
+      const q={...await getQuote({symbol:s.symbol,type:'stock'},{key,signal}),source:'Finnhub quote'};
       if (!positive(q.price) || !positive(q.at)) throw problem('unknown');
       deliver(s,q,false);
     } catch (e) {
@@ -141,16 +168,16 @@ function service(stock,slots,key,onQuote,onStatus,extended) {
   function pump() {
     const now=Date.now();
     if (signal.aborted || blocked) return;
-    if (socket && now-lastPacket>(socket.readyState===1?45000:10000)) disconnect();
+    if (socket && now-lastPacket>(stock&&socket.readyState===1?45000:10000)) disconnect();
     if (!socket && now>=reconnect) open();
-    if (now<nextPoll || (stock && !isOpen(now) && !(extended && stockSession(now)))) return;
+    if (!stock || now<nextPoll || (stock && !isOpen(now) && !(extended && stockSession(now)))) return;
     // Pick the longest-waiting symbol. Respect the existing app-wide key quota.
     let due;
     for (const s of slots.values()) {
       if (!s.pending && now>=s.next && now-s.streamed>=4000 && (!due || s.next<due.next)) due=s;
     }
     if (due) {
-      nextPoll=now+(stock?1500:500);
+      nextPoll=now+1500;
       poll(due);
     }
   }
@@ -172,14 +199,14 @@ function service(stock,slots,key,onQuote,onStatus,extended) {
         for(const [type,products] of [['unsubscribe',removed],['subscribe',added]]){
           if(!products.length) continue;
           if(stock) for(const symbol of products) socket.send(JSON.stringify({type,symbol}));
-          else socket.send(JSON.stringify({type,product_ids:products,channels:['ticker','matches','heartbeat']}));
+          else subscribeCoins(socket,type,products);
         }
       }catch{disconnect();}
     }
   };
 }
 
-export function connectPractice({ids,key,onQuote,onStatus=()=>{},extended=false}) {
+export function connectPractice({ids,key,onQuote,onStatus=()=>{},onDepth=()=>{},extended=false}) {
   const services=new Map();
   let prior=new Set();
   function update(ids){
@@ -197,7 +224,7 @@ export function connectPractice({ids,key,onQuote,onStatus=()=>{},extended=false}
       const current=services.get(stock);
       if(!group.size){current?.close();services.delete(stock);}
       else if(current) current.update(group);
-      else services.set(stock,service(stock,group,key,onQuote,onStatus,extended));
+      else services.set(stock,service(stock,group,key,onQuote,onStatus,extended,onDepth));
     }
   }
   update(ids);

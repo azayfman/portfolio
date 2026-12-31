@@ -9,15 +9,15 @@ function exchange() {
   let sequence=0;
   window.WebSocket=class {
     constructor(url) {
-      if(new URL(url).origin!=='wss://ws-feed.exchange.coinbase.com') throw Error('Unexpected feed');
+      if(new URL(url).origin!=='wss://advanced-trade-ws.coinbase.com') throw Error('Unexpected feed');
       this.readyState=0;
       queueMicrotask(()=>{
         if(!this.readyState) {this.readyState=1; this.onopen();}
       });
     }
     send(message) {
-      const {type,product_ids,channels}=JSON.parse(message);
-      if(type==='subscribe' && product_ids.includes('BTC-USD') && channels.includes('ticker')) listeners.add(this);
+      const {type,product_ids,channel}=JSON.parse(message);
+      if(type==='subscribe' && product_ids.includes('BTC-USD') && channel==='market_trades') listeners.add(this);
     }
     close() {this.readyState=3; listeners.delete(this); this.onclose?.();}
   };
@@ -25,9 +25,14 @@ function exchange() {
     get connections(){return listeners.size;},
     trade(price,age=0){
       if(listeners.size!==1) throw Error('Expected one BTC subscription');
-      const data=JSON.stringify({type:'ticker',product_id:'BTC-USD',time:new Date(Date.now()-age).toISOString(),
-        price:String(price),best_bid:String(price-1),best_ask:String(price+1),last_size:'0.01',trade_id:++sequence});
-      for(const ws of listeners) ws.onmessage({data});
+      const timestamp=new Date(Date.now()-age).toISOString(),product_id='BTC-USD';
+      const emit=(channel,event)=>{
+        const data=JSON.stringify({channel,sequence_num:++sequence,timestamp,events:[event]});
+        for(const ws of listeners) ws.onmessage({data});
+      };
+      emit('l2_data',{type:'snapshot',product_id,updates:[
+        {side:'bid',price_level:price-1,new_quantity:50},{side:'offer',price_level:price+1,new_quantity:50}]});
+      emit('market_trades',{type:'update',trades:[{product_id,time:timestamp,price,size:'0.01',trade_id:sequence}]});
     }
   };
 }
@@ -39,11 +44,6 @@ try {
   const {page,view,sheet,click,fits,errors}=await mobileFixture(browser,320,'light',stamp);
   await page.addInitScript(exchange);
   await page.evaluate(exchange);
-  // A fallback HTTP request always returns a delayed trade. It must never
-  // unlock submission on its own, including after a reload.
-  await page.route('**/products/BTC-USD/ticker',route=>route.fulfill({json:{
-    price:'6000',time:new Date(start-60000).toISOString(),size:'1',bid:'5999',ask:'6001'
-  }}));
   const minute=Math.floor(start/60000)*60;
   const candles=Array.from({length:60},(_,i)=>[minute-60*(i+1),10000-i,10002-i,10001-i,10002-i,1]);
   await page.route('**/products/BTC-USD/candles?granularity=60',route=>route.fulfill({json:candles}));
