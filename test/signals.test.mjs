@@ -275,16 +275,17 @@ test('historical rumor summaries account for every date-labeled example and use 
 });
 
 import {eventArchive} from '../tools/publish_news.mjs';
-test('headline archive expires at 90 days, retains old rumors outside routine refresh and excludes body text',()=>{
+test('headline archive expires at 180 days, retains old rumors outside routine refresh and excludes body text',()=>{
   const n=article('Alpha in talks with Beta',now-30*DAY), stock={symbol:'ABC',name:'Alpha Inc.'};
-  const lost={...n,t:'Alpha reportedly weighs deal',at:now-91*DAY};
+  const lost={...n,t:'Alpha reportedly weighs deal',at:now-181*DAY};
   const fresh=article('Alpha denies talks with Beta',now-5);
   const list=eventArchive([n,lost],[{...fresh,body:'Do not retain'},fresh,article('Alpha weekly stock prices')],[stock],now);
   assert.equal(list.items.length,2);
   assert.equal(list.items[0].body,undefined);
   assert.deepEqual(list.items[1].tags,['ABC']);
   assert.deepEqual(eventArchive(list.items,[],[stock],now).items,list.items);
-  assert.equal(eventArchive(list.items,[],[],now+91*DAY).items.length,0);
+  assert.equal(eventArchive(list.items,[],[],now+100*DAY).items.length,2);
+  assert.equal(eventArchive(list.items,[],[],now+181*DAY).items.length,0);
   assert.throws(()=>eventArchive(null,[],[],now));
 });
 

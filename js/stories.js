@@ -191,11 +191,11 @@ export function story(n, full = false) {
 }
 
 const archive=archiveReader(location,()=>{ if (store.state.newsKind==='archive' && store.state.tab==='news') app.render(); });
-let kind='',windowDays=90;
+let kind='',windowDays=180;
 const archiveKind=el('select',{'aria-label':'Archive event type',onchange:e=>{kind=e.target.value;shown=40;app.render();}},
   [['','All events'],['rumor','Rumors'],['updates','Possible updates'],['adverse','Denials and cancellations'],['mine','My list']].map(([value,name])=>el('option',{value},name)));
 const archiveDays=el('select',{'aria-label':'Archive period',onchange:e=>{windowDays=Number(e.target.value);shown=40;app.render();}},
-  [90,30,14,7].map(n=>el('option',{value:n},'Last '+n+' days')));
+  [180,90,30,14,7].map(n=>el('option',{value:n},'Last '+n+' days')));
 function archived(query) {
   archive.load();
   const data=archive.data;

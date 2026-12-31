@@ -12,7 +12,7 @@ export function readArchive(input, now=Date.now()) {
   items.sort((a,b)=>b.at-a.at);
   return {made,items,limited:input.limited===true};
 }
-export function searchArchive(archive, state, {query='',kind='',age=90,now=Date.now()}={}) {
+export function searchArchive(archive, state, {query='',kind='',age=180,now=Date.now()}={}) {
   const terms=query.trim().toLowerCase().split(/\s+/);
   const watch=kind==='mine' ? companyIndex(state.items) : null;
   return archive.items.filter(n=>{

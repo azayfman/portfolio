@@ -166,7 +166,7 @@ export function eventArchive(previous, items, stocks, now=Date.now()) {
   const rows=new Map(), index=companyIndex(stocks);
   for (const n of [...previous,...items]) {
     const source=citation(n,now);
-    if (!source || source.at<=now-90*86400000 || !['news','official'].includes(n.k) || phase(n.t)==='news') continue;
+    if (!source || source.at<=now-180*86400000 || !['news','official'].includes(n.k) || phase(n.t)==='news') continue;
     const key=n.s.toLowerCase()+':'+n.t.toLowerCase().replace(/[^\p{L}\p{N}]+/gu,'');
     const old=rows.get(key);
     // Keep repeats that are far apart, including periodic earnings reports.
