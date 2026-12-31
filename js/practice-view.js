@@ -149,7 +149,7 @@ export function workspace(ctx){
   const live=button('Live',()=>switchTo('live'),'pt-chip'),past=button('Replay',()=>switchTo('replay'),'pt-chip');
   const mode=el('div',{class:'pt-mode'},live,past);
   const bar=el('div',{class:'pt-toolbar'},mode,el('div',{class:'pt-tools'},results,settings));
-  const title=button('Market',()=>replay()?replaySetup(ctx):choose(ctx),'pt-symbol');
+  const title=button('Market',()=>replay()?replaySetup(ctx):choose(ctx,tools.morning),'pt-symbol');
   const last=div('price'),spread=div('spread'),source=div('source'),notice=div('notice');
   const goal=div('goal'),desc=hint(''),goalText=el('b');
   goal.append(goalText,desc);
@@ -259,7 +259,7 @@ export function workspace(ctx){
   const sidebar=el('section',{class:'pt-side'},goal,goalProgress,row(el('h3',{},'Positions'),close),positions,
     el('h3',{},'Open orders'),pending,el('h3',{},'Latest fills'),recent,blurb);
   const error=el('p',{class:'error',role:'alert'});
-  const node=el('div',{class:'practice'},error,gap,accountLine,history,risk,el('div',{class:'pt-desk'},market,sidebar));
+  const node=el('div',{class:'practice'},error,gap,accountLine,history,risk,tools.morning.node,el('div',{class:'pt-desk'},market,sidebar));
   let listKey='',orderKey='',fillKey='',marks=[],lastChart=[];
   function reset(){pressed=lastTap=shown=null;tools.reset();chart.collapse();lastChart=[];listKey=orderKey=fillKey='';lastPrint=null;prints.replaceChildren();}
   function focus(id){

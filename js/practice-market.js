@@ -1,6 +1,7 @@
 // Read-only tools for the active market. Quotes, orders and account state stay
 // with the controller. No headline, scanner row or book level can trigger a fill.
 import {el,button,store,link,toast} from './core.js';
+import {morningReport} from './practice-morning.js';
 import {headlines,ago,lateBulletin} from './news.js';
 import {labels,phase} from './events.js';
 import {price,percent,tone} from './math.js';
@@ -71,31 +72,42 @@ function observation(ctx,id,now){
 function select(label,values){
   return el('select',{'aria-label':label},Object.entries(values).map(([value,text])=>el('option',{value},text)));
 }
-function scanner(ctx,focus){
-  const universe=select('Scanner list',{auto:'All',mine:'My list',liquid:'Popular',held:'Positions'});
+function scanner(ctx,focus,morning){
+  const universe=select('Scanner list',{auto:'All',am:'9 AM report',mine:'My list',liquid:'Popular',held:'Positions'});
   const sort=select('Sort scanner',{abs:'Biggest moves',move:'Gainers',loss:'Losers',volume:'Most volume',last:'Highest price',low:'Lowest price'});
   const list=el('div',{class:'pm-list'}),status=hint('');
+  const prev=button('Previous',()=>pageBy(-1),'pt-link'),next=button('Next',()=>pageBy(1),'pt-link');
+  const pages=el('div',{class:'pt-row',hidden:true},prev,next);
   const node=el('details',{class:'pt-tape'},el('summary',{},'Market movers'),
-    el('div',{class:'pm-controls'},universe,sort),status,
+    el('div',{class:'pm-controls'},universe,sort),status,pages,
     el('div',{class:'pm-columns pt-hint'},'Symbol',el('span',{},'Last'),el('span',{},'Move'),el('span',{},'Volume')),list,
-    hint('Up to 16 symbols. Change and volume use observed trades in the current minute and four prior minutes. Missing ticks and warm-up can distort both. Volume is in shares or coins. Stocks require a Finnhub key.'));
-  let subscription='',last=0;
+    hint('Up to 16 symbols per page. Change and volume use observed trades in the current minute and four prior minutes. Missing ticks and warm-up can distort both. Volume is in shares or coins. Stocks require a Finnhub key.'));
+  let subscription='',last=0,start=0,group='';
+  function pageBy(n){
+    start+=n*16;last=0;list.scrollTop=0;update(Date.now());
+  }
   function reset(){
     if(subscription) ctx.scan([]);
-    node.open=false;list.replaceChildren();subscription='';last=0;
+    node.open=false;list.replaceChildren();subscription='';last=start=0;
   }
   function update(now){
     if(!node.open||ctx.replay()){if(subscription) reset();return;}
     if(last&&now-last<1000) return;
     last=now;
     const {id,book}=ctx.run(),mine=store.state.items.map(i=>i.id),held=Object.keys(book.positions);
-    const choices={auto:[id,...held,...mine,...liquid],mine,held,liquid};
+    const am=universe.value==='am',date=am?morning.label():'';
+    const choices={auto:[id,...held,...mine,...liquid],am:am?morning.ids():[],mine,held,liquid};
     const all=[...new Set(choices[universe.value])];
-    const ids=all.slice(0,16);
+    if(group!==date||start>=all.length||start<0) start=0;
+    group=date;
+    const ids=all.slice(start,start+16);
+    pages.hidden=all.length<=16;
+    prev.disabled=!start;next.disabled=start+16>=all.length;
     if(subscription!==ids.join()){
       subscription=ids.join();ctx.scan(ids);list.replaceChildren();
     }
-    set(status,ids.length?'Showing '+ids.length+' of '+all.length+' · Up to 5 min':'No symbols in this list.');
+    const shown=start?(start+1)+'–'+(start+ids.length):ids.length;
+    set(status,(date?date+' · ':'')+(ids.length?'Showing '+shown+' of '+all.length+' · Up to 5 min':am?'No confirmed matches.':'No symbols in this list.'));
     const rows=ids.map(id=>observation(ctx,id,now));
     function value(r){
       if(r.stale) return -Infinity;
@@ -135,7 +147,8 @@ function scanner(ctx,focus){
       el('span',{},r.volume?size(r.volume):'—'));
     if(r.stale) b.append(el('small',{class:'pm-state'},r.status));
   }
-  node.ontoggle=universe.onchange=sort.onchange=()=>{last=0;update(Date.now());};
+  universe.onchange=()=>{start=0;last=0;update(Date.now());};
+  node.ontoggle=sort.onchange=()=>{last=0;update(Date.now());};
   return {node,update,reset};
 }
 
@@ -197,16 +210,18 @@ function depth(ctx){
 }
 
 export function marketTools(ctx,focus){
-  const parts=[bulletin(ctx),scanner(ctx,focus),depth(ctx)];
+  const morning=morningReport(focus);
+  const parts=[bulletin(ctx),scanner(ctx,focus,morning),depth(ctx)];
   const node=el('div',{class:'pm-tools',hidden:true},parts.map(p=>p.node));
   let dead=false;
-  function reset(){node.hidden=true;for(const p of parts) p.reset();}
+  function reset(){node.hidden=true;morning.reset();for(const p of parts) p.reset();}
   function update(){
     if(dead) return;
     if(ctx.replay()){if(!node.hidden) reset();return;}
     node.hidden=false;
     const now=Date.now();
+    morning.update(now);
     for(const p of parts) p.update(now);
   }
-  return {node,update,reset,destroy(){dead=true;reset();}};
+  return {node,morning,update,reset,destroy(){dead=true;reset();}};
 }

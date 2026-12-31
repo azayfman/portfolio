@@ -15,7 +15,7 @@ function id(type,input){
   if(!/^[A-Z0-9][A-Z0-9.-]{0,14}$/.test(s)) throw Error('Enter a ticker such as NVDA or BTC.');
   return type.value+':'+s;
 }
-export function choose(ctx){
+export function choose(ctx,morning){
   const type=options(types,ctx.run().id.split(':')[0]),ticker=symbol(),error=errorBox();
   function select(key){
     try{
@@ -28,6 +28,7 @@ export function choose(ctx){
   const watch=store.state.items.filter(i=>['crypto','stock'].includes(i.type)).map(i=>i.type+':'+i.symbol);
   openSheet('Choose market',el('form',{class:'pt-form',onsubmit:e=>{e.preventDefault();select();}},
     pair(field('Market',type),field('Symbol',ticker)),error,el('button',{type:'submit',class:'primary'},'Load ticker'),
+    morning?.picker(select),
     el('h3',{},'Stocks & ETFs'),chips(['SPY','QQQ','AAPL','NVDA','TSLA','MSFT','AMD','META'].map(s=>'stock:'+s)),
     hint(store.state.key?'Regular US hours · Finnhub. Add Twelve Data for earlier minute bars.':'Add a Finnhub key in Settings for live US prices.'),
     el('h3',{},'Crypto'),chips(['BTC','ETH','SOL','XRP','DOGE','ADA'].map(s=>'crypto:'+s)),hint('Coinbase USD markets · 24/7 · no key needed.'),

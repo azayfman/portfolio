@@ -1,0 +1,68 @@
+// Check the morning handoff on a live Trade screen without contacting a feed.
+import assert from 'node:assert/strict';
+import {createRequire} from 'node:module';
+import {mobileFixture} from './mobile-fixture.mjs';
+
+const browsers=createRequire(import.meta.url)('playwright');
+const browser=await browsers[process.env.ENGINE||'chromium'].launch();
+const stock=(symbol,i=0)=>({symbol,volume:1500000-i*32000,average:12000000,atr:3.88+i*.1,samples:8,total:2400000});
+const make=(iso,picks)=>({version:1,at:Date.parse(iso),active:2105,days:9,compared:332,missing:1,
+  picks,pending:[{...stock('NEW'),samples:2,total:1000000}]});
+const old=make('2026-03-06T13:56:24Z',[stock('OLD')]);
+const symbols=['AMD','SOFI','MSFT','NVDA','TSLA','META','NFLX','COIN','AAPL','PLTR','TSM','INTC','AVGO','GOOG','DIS','JPM','UBER'];
+const fresh=make('2026-03-09T12:56:01Z',symbols.map(stock));
+const none=make('2026-03-10T12:56:02Z',[]);
+try{
+  for(const [width,theme] of [[320,'light'],[390,'dark']]){
+    const {page,view,sheet,errors,click,fits}=await mobileFixture(browser,width,theme,'2026-03-09T12:59:30Z');
+    let data={report:fresh,previous:old};
+    await page.route('**/market/latest.json?minute=*',r=>data?r.fulfill({json:data}):r.abort());
+    await page.evaluate(()=>{window.WebSocket=class{close(){} send(){}};});
+    await page.locator('#tabs button[data-tab=trade]').click();
+    const panel=view.locator('.am-report');
+    await panel.getByText(/Mar 6 · 1 match/).waitFor();
+    await panel.locator(':scope > summary').click();
+    assert.match(await panel.innerText(),/OLD/);
+    assert.doesNotMatch(await panel.innerText(),/AMD/);
+    await view.locator('.pt-symbol').click();
+    const group=sheet.locator('.am-group');
+    await group.getByText('OLD').waitFor();
+    await page.clock.setFixedTime(new Date('2026-03-09T13:00:00Z'));
+    await group.getByText('AMD').waitFor();
+    assert.equal(await group.getByText('OLD').count(),0);
+    assert.equal(await group.locator('button').count(),17);
+    assert.equal(await group.getByText('NEW').count(),0);
+    await fits(sheet);
+    await click('Close');
+    await panel.getByText(/Mar 9 · 17 matches/).waitFor();
+    assert.match(await panel.innerText(),/5.00×/);
+    await fits(panel);
+    await fits(view);
+    if(process.env.SHOTS) await panel.screenshot({path:process.env.SHOTS+'/premarket-'+width+'.png'});
+    await view.getByText('Market movers',{exact:true}).click();
+    await view.getByLabel('Scanner list').selectOption('am');
+    await view.getByText(/Showing 16 of 17/).waitFor();
+    await click('Next',view.locator('.pm-tools'));
+    await view.locator('.pm-list').getByText('UBER',{exact:false}).waitFor();
+    await panel.getByRole('button',{name:/^AMD · /}).click();
+    await view.locator('.pt-symbol').getByText(/AMD/).waitFor();
+    await panel.locator(':scope > summary').click();
+    data=null;
+    await page.clock.setFixedTime(new Date('2026-03-10T13:00:00Z'));
+    await panel.getByText(/Refresh failed/).waitFor();
+    assert.match(await panel.innerText(),/Prior group shown/);
+    assert.match(await panel.innerText(),/AMD/);
+    data={report:none,previous:fresh};
+    await click('Refresh',panel);
+    await panel.getByText(/Mar 10 · 0 matches/).waitFor();
+    assert.doesNotMatch(await panel.innerText(),/AMD/);
+    assert.deepEqual(await page.evaluate(()=>JSON.parse(localStorage['pf:premarket']).picks),[]);
+    await view.locator('.pt-symbol').click();
+    await group.getByText('No confirmed matches.').waitFor();
+    assert.equal(await group.locator('button').count(),0);
+    assert.deepEqual(await page.evaluate(()=>JSON.parse(localStorage['pf:state']).items.map(i=>i.symbol)),['AAPL','MSFT','QQQ','SPY']);
+    assert.deepEqual(errors,[]);
+    await page.close();
+    console.log('Premarket handoff passed at '+width+'px.');
+  }
+}finally{await browser.close();}
