@@ -4,8 +4,8 @@ import {fundExposure, readStatement, statementComparison, statementHeader} from 
 import {app, button, dateName, el, own, store} from './core.js';
 import {openSheet} from './sheet.js';
 import {activity, today} from './trades.js';
-import {position, change, gainSeries, money, percent, totals} from './math.js';
-import {salesCSV, annualSales, blendPrices, gainTax, retirement, benchmarkRisk, longTerm, rebalance, reconcileCash, returns, risk, annualReturn, project, compareLots} from './reports.js';
+import {accountSeries, position, change, gainSeries, money, percent, totals} from './math.js';
+import {accountReturns, salesCSV, annualSales, blendPrices, gainTax, retirement, benchmarkRisk, longTerm, rebalance, reconcileCash, returns, risk, annualReturn, project, compareLots} from './reports.js';
 
 const day = 86400000;
 const note = text => el('p', {class:'fine'}, text);
@@ -66,6 +66,20 @@ function compareBenchmark(series) {
       note('Uses the last shared price date in each completed week, up to 52 weeks. Portfolio returns include recorded or estimated dividends. The benchmark excludes dividends. Trading hours can differ.'),
       note('Downside deviation measures annualized weekly losses relative to zero. Weeks ahead counts the share of weeks the portfolio beat the benchmark. Ties count as zero.'),
       note('Volatility and tracking error measure variation in weekly returns and differences from the benchmark, scaled to a year. Beta measures sensitivity to the benchmark. Correlation measures how closely they move together.')));
+}
+
+function accountPerformance() {
+  if (!store.state.cashLedger) return null;
+  const points=accountSeries(store.state,store.history,store.quotes,store.facts,today());
+  const series=accountReturns(points,store.state.flows ?? []), stats=risk(series);
+  if (!stats) return note('Account returns need linked cash and continuous dated balances.');
+  const start=series[0], end=series.at(-1), annual=annualReturn(series);
+  return section('Account return including cash',
+    note(dateName(start.date)+' – '+dateName(end.date)+'. Starts at the first available end-of-day balance. Deposits count at the start of the day and withdrawals at the end. Includes recorded dividends only.'),
+    grid(fact('Time-weighted return',percent(end.index-1,2)),
+      fact('Maximum drawdown',percent(stats.drawdown,2)),
+      annual===null?null:fact('Annual money-weighted return',percent(annual,2)),
+      store.state.hidden ? null : fact('Gain excluding transfers',change(end.gain))));
 }
 
 function performance(rows) {
@@ -555,6 +569,6 @@ function ledger() {
 export function openInsights() {
   const {items, hidden, cash} = store.state, t = totals(items, store.quotes, cash), rows = activity(items, store.facts);
   openSheet('Performance & planning',el('div',{class:'stack'},
-    hidden === 'all' ? note('Show percentages on Portfolio to view performance.') : [performance(rows),income(rows)],
+    hidden === 'all' ? note('Show percentages on Portfolio to view performance.') : [accountPerformance(),performance(rows),income(rows)],
     hidden ? note('Show amounts on Portfolio to plan goals and record cash transfers.') : [lotReport(items),taxEstimate(items),ledger(),reconciliation(),statementCheck(),exposureReport(),allocation(items,cash),simulation(items),plan(t),retirementPlan(t)]));
 }

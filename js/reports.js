@@ -226,3 +226,36 @@ export function salesCSV(rows) {
   }
   return lines.join('\r\n')+'\r\n';
 }
+
+// Start at the first recorded closing balance. Deposits are available at
+// the start of their day. Withdrawals leave at the end. Trades stay internal.
+export function accountReturns(points, flows) {
+  if (!points || points.length < 2) return [];
+  const first=points[0][0], last=points.at(-1)[0];
+  const transfers=new Map();
+  for (const {d,amount} of flows) {
+    if (d<=first || d>last) continue;
+    if (!Number.isFinite(amount)) return [];
+    const pair=transfers.get(d) ?? {paid:0,withdrawn:0};
+    if (amount>0) pair.paid+=amount;
+    else pair.withdrawn-=amount;
+    transfers.set(d,pair);
+  }
+  const rows=[];
+  let previous=0,index=1,gain=0;
+  for (const [date,value] of points) {
+    if (!Number.isFinite(value) || value<0 || !Number.isFinite(date) || date<=(rows.at(-1)?.date ?? -Infinity)) return [];
+    const {paid,withdrawn}=transfers.get(date) ?? {paid:0,withdrawn:0};
+    transfers.delete(date);
+    const capital=previous+paid;
+    const change=rows.length ? value+withdrawn-capital : 0;
+    if (capital===0 && Math.abs(change)>.005) return [];
+    const r=capital ? change/capital : 0;
+    if (index===0 && capital>0) return [];
+    index*=1+r;
+    gain+=change;
+    rows.push({date,value,change,index,gain,r,flow:rows.length ? withdrawn-paid : -value});
+    previous=value;
+  }
+  return transfers.size ? [] : rows;
+}

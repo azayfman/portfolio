@@ -468,3 +468,16 @@ test('reused tickers cannot erase earlier statement positions or silently overwr
   const duplicate={...later,trades:[buy(1,2,50)]};
   assert.match(check('OLD',[former,duplicate]).differences[0].issue,/Multiple records/);
 });
+
+import {accountReturns} from '../js/reports.js';
+test('account returns neutralize deposits and withdrawals but include cash and actual income',()=>{
+  const values=accountReturns([[1,100],[2,220],[3,170],[4,171]],[
+    {d:1,amount:100},{d:2,amount:100},{d:3,amount:-50}]);
+  assert.equal(values[1].r,.1);
+  assert.equal(values[2].r,0);
+  assert.equal(values.at(-1).gain,21);
+  assert.equal(values[0].flow,-100);
+  assert.deepEqual(accountReturns([[1,100],[3,120]],[{d:2,amount:20}]),[]);
+  assert.deepEqual(accountReturns([[1,0],[3,120]],[]),[]);
+  assert.equal(accountReturns([[1,100],[2,0],[3,200]],[{d:2,amount:-100},{d:3,amount:200}]).at(-1).index,1);
+});
