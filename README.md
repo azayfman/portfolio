@@ -65,8 +65,22 @@ Open **Trade** to trade with a separate local balance. Live and Replay have inde
 4. The shortcuts below Buy and Sell open a ticket in both the trading window and the expanded chart. **Buy limit** caps the purchase price. **Sell limit** sets a minimum sale price and can take profit on part or all of a position. **Stop market** triggers a purchase at or above a stop. With a long position, **Stop loss** triggers a market sale at or below the stop. A gap can move the fill past the stop. Shorts use the opposite direction. These shortcuts keep their review step when **One-tap** is enabled for market buys and sells. Pending entries reserve buying power. You can edit a resting limit or stop before activation or a partial fill. A failed replacement preserves the original. A book can have positions or pending orders in up to ten symbols.
 5. Choose **Bracket** before entering a position or choose **Bracket** under **Linked exits** in a Buy or Short ticket. A market, limit or stop entry activates the linked exits on its first fill. For an existing position, tap **OCO** (one cancels the other). The first exit to fill closes the full remaining position and cancels the other exit. A live crypto take-profit requires a trade through the target. Stock and replay targets account for the modeled spread and slippage. The stop loss or trailing stop exits at market. A new linked plan replaces the existing one for the symbol. Use **Open orders → Manage** to change or remove the exits, or drag the stop and target on the chart and confirm the change. Quick close cancels all orders for that symbol. **Close all** requires a tradable price for each position. Confirmations for single-position quick closes are on by default. Optional keyboard controls use B for Buy, S for Sell, Shift+S for Short, C for Cover and X for quick close.
 6. Tap **Equity** to review margin, reserved power, cash and overnight charges. **Equity history** shows recent marks. **Results** includes daily returns, streaks, trade sizing comparisons, favorable and adverse moves, recurring losses, costs and exit reviews. **Journal** records quote, submit and fill times. Edit notes, emotions and reflections there. Strategy and win-count challenges use completed positions from opening to flat, so partial exits count together.
-7. Expand the chart, zoom, scrub and choose lines or candles. Live 5, 15 and 30 second bars use observed trades. The one- and five-minute intervals can also include loaded history. Chart settings include moving averages, bands, volume, VWAP and trade markers. Minute signals use completed bars. **Market movers** follows up to 16 symbols and compares observed prices and volume within the last five minutes. Missing bars can shorten that window. Crypto depth displays the first five prices on each side of the live Coinbase Level 2 book. Stock depth depends on actual bid and ask data.
+7. Expand the chart, zoom, scrub and choose lines or candles. Live 5, 15 and 30 second bars use observed trades. The one- and five-minute intervals can also include loaded history. Chart settings include moving averages, bands, volume, VWAP and trade markers. Minute signals use completed bars. **Market movers** follows up to 16 symbols per page and compares observed prices and volume within the last five minutes. Missing bars can shorten that window. Crypto depth displays the first five prices on each side of the live Coinbase Level 2 book. Stock depth depends on actual bid and ask data.
 8. Set one-time price alerts and optional sounds. Check the headline timestamps and source links. Rumor tags reflect headline wording and cannot verify claims. Label entries Rumor or News to compare their outcomes in Results.
+
+### 9 AM premarket report
+
+Open [Trade → 9 AM report](https://azayfman.github.io/portfolio/#premarket) in Live mode. The same group appears under **Choose market** and in the **Market movers** list selector. Tap a row to load its chart. The group rolls over with each new report, including a day with zero matches. It leaves your personal list, orders and holdings alone.
+
+The screener ranks US common stocks and ADRs by relative volume. Every match must meet all three conditions.
+
+- **RVOL above 2×** compares reported cumulative premarket shares at 8:56 AM Eastern with the mean at the same minute over up to 20 earlier snapshots from the last 45 days. Only actual positive readings count. Each ticker needs at least three earlier observations.
+- **Liquidity** requires 500,000 premarket shares or a 10-day daily average of at least 5 million shares.
+- **Range** requires daily ATR (14) of at least 2% of the last regular close. There is no upper limit.
+
+The first three successful mornings establish a baseline. During warm-up, the report shows up to ten stocks meeting liquidity and range separately from the confirmed group. New or thinly traded stocks can need longer. These readings cannot establish institutional activity, predict price direction or ensure clean fills.
+
+GitHub Actions captures a TradingView US stock screen on trading days. The public `premarket-data` branch retains the latest two reports and rolling volume counts. Trade checks automatically when open, including at 9 AM New York time, and when reopened. Scheduled jobs can run late and the source can be delayed. A missed sampling minute, stale feed, failed fetch or holiday leaves the prior dated group in place. The **Refresh** button checks for publication. It cannot substitute a later quote for a missed morning.
 
 ### Pattern guide
 
@@ -237,6 +251,7 @@ The browser controls timing, can skip checks, and may delay delivery for days. T
 |---|---|
 | Closing prices, corporate actions, statements and filing metadata | [DefeatBeta Yahoo Finance data](https://huggingface.co/datasets/defeatbeta/yahoo-finance-data) under [ODC-By 1.0](https://opendatacommons.org/licenses/by/1-0/). The publisher transforms and compresses these records. Retain database attribution when reusing published files. |
 | Insider and shareholder research | Links to [SEC EDGAR](https://www.sec.gov/edgar/search/) use a matched issuer identifier. Form 4 can represent awards, tax withholding or sales. Schedules 13D and 13G cover large beneficial owners. These filings provide partial coverage. |
+| 9 AM report | [TradingView US stocks](https://www.tradingview.com/markets/stocks-usa/market-movers-pre-market-active/) on Nasdaq, NYSE and NYSE American. Public screener fields depend on coverage and availability. |
 | Stocks and ETFs | [Finnhub](https://finnhub.io/) for quotes, company news and on-demand analyst opinion. [Twelve Data](https://twelvedata.com/) for alternate quotes, intraday and extended sessions. Entitlements, listing coverage, delays and request limits vary by plan. |
 | Options, institutional positions and short interest | Links open Nasdaq pages. Verify the listing and date. The app does not copy option chains or ownership tables. |
 | Crypto | [Coinbase Exchange](https://docs.cdp.coinbase.com/exchange/) public USD market data. |
@@ -254,6 +269,7 @@ There is no build step or dependency. Serve the folder with any web server.
 | `js/app.js` | Start-up and moving between screens |
 | `js/portfolio.js`, `js/watchlist.js`, `js/forecast.js`, `js/stories.js`, `js/settings.js` | The main screens |
 | `js/screener.js`, `js/signals.js` | Daily scan, filters and ranking from `market-data/s/_screen.json` |
+| `js/practice-morning.js`, `js/premarket.js`, `tools/premarket.mjs`, `tools/publish_premarket.mjs` | Trade report, sample validation and daily publication to `premarket-data` |
 | `js/stock.js`, `js/sheet.js` | The page for one stock, the Add page, and the panel they slide up in |
 | `js/core.js` | What the screens share |
 | `js/trades.js`, `js/activity.js` | Trade accounting, activity filters and CSV export |
