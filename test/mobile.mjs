@@ -1,3 +1,4 @@
+import {mobileFixture} from './mobile-fixture.mjs';
 // Narrow touch layout and private-account regressions. No external network.
 import assert from 'node:assert/strict';
 import {createRequire} from 'node:module';
@@ -6,52 +7,7 @@ const browsers = createRequire(import.meta.url)('playwright');
 const engine = process.env.ENGINE || 'chromium';
 const browser = await browsers[engine].launch();
 try {
-  const page = await browser.newPage({viewport:{width:320,height:740},isMobile:true,hasTouch:true,
-    reducedMotion:'reduce',serviceWorkers:'block'});
-  const errors = [];
-  page.on('pageerror', e=>errors.push(e.message));
-  page.setDefaultTimeout(9000);
-  const root = new URL('../',import.meta.url);
-  await page.route('**/*',async route=>{
-    const url = new URL(route.request().url());
-    const path = url.pathname.slice('/portfolio/'.length) || 'index.html';
-    const contentType = {html:'text/html',js:'text/javascript',css:'text/css',woff2:'font/woff2',png:'image/png'}[path.split('.').pop()];
-    if (url.host !== 'localhost' || !contentType || !url.pathname.startsWith('/portfolio/')) return route.abort();
-    try { await route.fulfill({contentType,body:await readFile(new URL(path,root))}); }
-    catch { await route.abort(); }
-  });
-  await page.addInitScript(()=>{
-    window.pulses = [];
-    const localFiles=[];
-    window.showDirectoryPicker=async()=>({
-      name:'test',values:()=>localFiles.values(),
-      async getFileHandle(name){
-        let content;
-        const file={name,kind:'file',getFile:async()=>new Blob(content?[content]:[]),
-          createWritable:async()=>({write:async bytes=>{content=bytes;},close:async()=>{}})};
-        localFiles.push(file);
-        return file;
-      }
-    });
-    let reads=0;
-    window.showOpenFilePicker=async()=>[{getFile:async()=>new File([
-      'date,symbol,asset,quantity,basis_usd\n'+new Date().toISOString().slice(0,10)+',AAPL,stock,'+(reads++?5:6)+','
-    ],'export.csv')}];
-    Object.defineProperty(navigator,'vibrate',{value:ms=>window.pulses.push(ms)});
-    const day = 86400000, end = Math.floor(Date.now()/day)*day;
-    const symbols = ['AAPL','MSFT','QQQ','SPY'];
-    const trades = [{k:'buy',n:8,p:95,d:end-150*day},{k:'sell',n:2,p:110,d:end-70*day}];
-    localStorage['pf:state'] = JSON.stringify({v:3,tab:'portfolio',range:'1Y',cover:true,hideUnits:true,haptics:true,
-      items:symbols.map((symbol,i)=>({symbol,type:'stock',trades:i?[]:trades}))});
-    localStorage['pf:quotes'] = JSON.stringify({'stock:AAPL':{price:100,prev:98,at:Date.now(),fetchedAt:Date.now()}});
-    localStorage['pf:history'] = JSON.stringify(Object.fromEntries(symbols.map((symbol,i)=>['stock:'+symbol,{
-      points:Array.from({length:250},(_,j)=>[end-(250-j)*day,100+Math.sin(j/(3+i))*5]),fetchedAt:Date.now()}])));
-    localStorage['pf:facts'] = JSON.stringify({'stock:AAPL':{ownership:[['4',end/day-5,320193,'0001140361-26-049485']],reports:[end-5*day],dividends:[[end-25*day,1]]}});
-  });
-  await page.goto('http://localhost/portfolio/');
-  const sheet = page.locator('#sheet'), view = page.locator('#view');
-  const click = (name,root=sheet)=>root.getByRole('button',{name,exact:true}).click();
-  const fits = async root=>assert.ok(await root.evaluate(el=>el.scrollWidth<=el.clientWidth+1),'horizontal overflow');
+  const {page,sheet,view,click,fits,errors,root}=await mobileFixture(browser);
   assert.equal(await page.locator('#tabs [aria-current=page]').getAttribute('data-tab'),'portfolio');
   const gain=view.getByRole('button',{name:'Gain history',exact:true});
   await gain.press('Enter');
