@@ -12,13 +12,13 @@ export const actions={buy:'Buy',sell:'Sell',short:'Short',cover:'Cover'};
 export const tags=['Manual','Momentum','Breakout','Scalp','Rumor','News','Reversal','Trend','Risk control'];
 
 const optionsDefault={
-  latency:0,participation:0,maxTradeLoss:0,maxDayLoss:0,maxDrawdown:0,maxAge:5,
+  impact:0,latency:0,participation:0,maxTradeLoss:0,maxDayLoss:0,maxDrawdown:0,maxAge:5,
   buffer:5,noShort:false,wholeShares:false,cashOnly:false,extended:false,replayPath:'adverse'
 };
 export function settings(b,options){
   const prior=b.leverage;
   const limits={leverage:10,maintenance:100,commission:100,spread:500,slip:500,borrow:100,shortRate:100,
-    latency:10000,participation:100,maxTradeLoss:1e10,maxDayLoss:1e10,maxDrawdown:100,maxAge:15,buffer:100};
+    impact:500,latency:10000,participation:100,maxTradeLoss:1e10,maxDayLoss:1e10,maxDrawdown:100,maxAge:15,buffer:100};
   for(const [name,max] of Object.entries(limits)){
     const value=options[name]??b[name]??optionsDefault[name];
     const min=name==='leverage'||name==='maxAge'?1:name==='maintenance'?.1:0;
@@ -48,17 +48,22 @@ export function newBook(initial=10000){
     spread:4,slip:1,peak:initial,drawdown:0,challenge:'Standard',start:null,baseline:null,...optionsDefault};
 }
 
-export function priceFor(b,side,price,q){
+// The configured impact is the extra bps charged at one full print of
+// liquidity. Never infer trade size from a quote without reported volume.
+function impact(b,q,qty){
+  return b.impact && q?.volume>0?b.impact*Math.min(1,qty/q.volume):0;
+}
+export function priceFor(b,side,price,q,qty=0){
   const d=direction(side);
   const book=positive(q?.bid)&&positive(q?.ask)&&q.bid<=q.ask;
   const reference=book?(d>0?q.ask:q.bid):price;
-  return round(reference*(1+d*((book?0:b.spread/2)+b.slip)/10000));
+  return round(reference*(1+d*((book?0:b.spread/2)+b.slip+impact(b,q,qty))/10000));
 }
 export function fresh(q,now,seconds=15){
   return !!q && positive(q.price) && Number.isFinite(q.at) && q.at<=now+2000 && now-q.at<=seconds*1000;
 }
 function execution(b,o,q){
-  const px=priceFor(b,o.side,q.price,q);
+  const px=priceFor(b,o.side,q.price,q,o.qty);
   check(positive(px),'Invalid fill price.');
   return px;
 }
@@ -69,8 +74,8 @@ function need(b,o,px,mid){
   const cost=Math.max(0,(px-mid)*direction(o.side))*o.qty+b.commission;
   return o.qty*mid+cost*b.leverage;
 }
-function crossing(b,o){
-  return o.kind==='Limit'?o.target/(1+direction(o.side)*(b.spread/2+b.slip)/10000):o.target;
+export function crossing(b,o,q){
+  return o.kind==='Limit'?o.target/(1+direction(o.side)*(b.spread/2+b.slip+impact(b,q,availableQty(b,o,q)))/10000):o.target;
 }
 function commitment(b,o){
   if(!opening(o.side)) return 0;
@@ -194,36 +199,36 @@ function fill(b,o,q,now,reason=o.kind){
 function triggered(b,o,q){
   if(o.activated||o.kind==='Market') return true;
   const d=direction(o.side);
-  if(o.kind==='Limit') return (execution(b,o,q)-o.target)*d<=0;
+  if(o.kind==='Limit') return (execution(b,{...o,qty:availableQty(b,o,q)},q)-o.target)*d<=0;
   return (q.price-o.target)*d>=0;
 }
 
 // All submitted orders share one measured trade's participation budget.
 // Replay quotes use a common volume key through the whole candle.
-function liquidity(b,q){
-  if(!(b.participation>0)) return null;
-  const key=q.volumeKey??q.tradeId??q.at;
-  const used=b.liquidity??={};
-  if(used[q.id]?.key!==key) used[q.id]={key,qty:0};
-  return used[q.id];
+const volumeKey=q=>q.volumeKey??q.tradeId??q.at;
+function availableQty(b,o,q){
+  if(!q||!(b.participation>0)) return o.qty;
+  const pool=b.liquidity?.[q.id],used=pool?.key===volumeKey(q)?pool.qty:0;
+  const size=Number.isFinite(q.volume)?q.volume:0;
+  const spare=Math.max(0,size*b.participation/100-used);
+  if(spare>=o.qty) return o.qty;
+  const scale=whole(b,o.id)?1:1e8;
+  return Math.floor(spare*scale+1e-8)/scale;
 }
 function execute(b,o,q,now){
-  const px=execution(b,o,q);
+  const qty=availableQty(b,o,q);
+  const px=execution(b,qty?{...o,qty}:o,q);
   capacity(b,o,need(b,o,px,q.price));
-  const pool=liquidity(b,q);
-  if(pool&&o.kind==='Stop') o.activated=true;
-  let qty=o.qty;
-  if(pool){
-    const size=Number.isFinite(q.volume)?q.volume:0;
-    const spare=Math.max(0,size*b.participation/100-pool.qty);
-    const scale=whole(b,o.id)?1:1e8;
-    qty=Math.min(qty,Math.floor(spare*scale+1e-8)/scale);
+  if(b.participation>0){
+    if(o.kind==='Stop') o.activated=true;
     if(!qty){
       o.expected=px;o.reference=q.price;
       b.orders.push(o);
       return o;
     }
-    pool.qty=round(pool.qty+qty);
+    const key=volumeKey(q),used=b.liquidity??={};
+    if(used[q.id]?.key!==key) used[q.id]={key,qty:0};
+    used[q.id].qty=round(used[q.id].qty+qty);
   }
   const f=fill(b,{...o,qty},q,now);
   if(qty<o.qty&&!riskLock(b)){
@@ -238,6 +243,7 @@ function execute(b,o,q,now){
 export function order(b,ticket,q,now){
   const {id,side,kind,target}=ticket;
   check(/^(stock|crypto):[A-Z0-9][A-Z0-9.-]{0,14}$/.test(id) && id===q?.id && fresh(q,now,b.maxAge??5),'Wait for a fresh price on this symbol.');
+  check(!ticket.live||!(b.positions[id]?.asOf>q.at),'Wait for a newer quote.');
   check(Object.hasOwn(actions,side)&&['Market','Limit','Stop'].includes(kind),'Choose an order type.');
   check(positive(ticket.qty)&&round(ticket.qty)>0,'Enter a positive quantity, up to eight decimal places.');
   check(kind==='Market'||positive(target),'Enter a valid trigger price.');
@@ -283,7 +289,7 @@ export function preview(b,ticket,q,now){
   const o=order(next,{...ticket,live:false},q,now);
   if(!o.price){
     next.orders=next.orders.filter(x=>x!==o);
-    const trigger={id:o.id,at:now,price:crossing(next,o)};
+    const trigger={id:o.id,at:now,price:crossing(next,o,q),volume:q.volume};
     execute(next,o,trigger,now);
   }
   next.participation=b.participation??0;
@@ -320,7 +326,7 @@ function marginExit(b,q,p,v,now){
   b.orders=[];
   const side=p.qty>0?'sell':'cover',d=direction(side);
   const target=Math.min(1,Math.max(1/b.leverage,b.maintenance/100+.01));
-  const cost=d*(priceFor(b,side,q.price,q)-q.price);
+  const cost=d*(priceFor(b,side,q.price,q,Math.abs(p.qty))-q.price);
   const freed=target*q.price-cost,scale=whole(b,q.id)?1:1e8;
   const qty=freed<=0?Infinity:Math.ceil((target*v.exposure-v.value+b.commission)*scale/freed)/scale;
   return fill(b,{id:q.id,side,qty:Math.min(Math.abs(p.qty),qty)},q,now,'Margin call');

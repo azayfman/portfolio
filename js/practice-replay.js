@@ -1,5 +1,5 @@
 import samples from './practice-samples.js';
-import {tick,flatten} from './practice-engine.js';
+import {tick,flatten,liquidation,totals,trailing,crossing} from './practice-engine.js';
 import {validBar} from './bars.js';
 import {newYork} from './market.js';
 
@@ -20,43 +20,81 @@ export function validateTape(tape){
   return tape;
 }
 export function replayQuote(tape,index){
-  const [time,price]=tape.bars[index];
-  return {id:tape.id,price,at:time+59999};
+  const [time,price,,,,,volume]=tape.bars[index];
+  return {id:tape.id,price,at:time+59999,volume,volumeKey:time};
 }
-// The open is a gap. Inside a candle, process crossings in path order at
-// the trigger rather than granting every limit order the best wick price.
-function segment(b,id,from,to,at){
-  const path=[to],p=b.positions[id],g=p?.guard;
-  if(g){
-    if(g.take) path.push(g.take);
-    if(g.stop) path.push(g.stop);
-    if(g.trail) path.push(g.best*(1-Math.sign(p.qty)*g.trail/100));
-  }
-  for(const o of b.orders) if(o.id===id){
-    const dir=o.side==='buy'||o.side==='cover'?1:-1;
-    const crossing=o.kind==='Limit'?o.target/(1+dir*(b.spread/2+b.slip)/10000):o.target;
-    path.push(crossing);
-    // A resting order may open AND hit its protection on the same leg.
-    if(o.bracket){
-      const {take,stop,trail}=o.bracket;
-      if(take) path.push(take);
-      if(stop) path.push(stop);
-      if(trail) path.push(crossing*(1-dir*trail/100));
+
+// Recompute the next crossing after every fill. A limit may add a stop
+// inside the same leg, or a partial liquidation may change the next one.
+function segment(b,q,from,to){
+  const {id}=q,events=[],direction=Math.sign(to-from);
+  let current=from;
+  while(current!==to){
+    let next=to;
+    function include(x){
+      if(x>0&&(x-current)*direction>0&&(next-x)*direction>0) next=x;
     }
+    const p=b.positions[id];
+    if(p){
+      include(p.guard?.stop);
+      include(p.guard?.take);
+      include(trailing(p));
+      if(p.qty*direction<0){
+        const {value}=totals(b);
+        if(b.maxTradeLoss>0) include(p.avg+(-b.maxTradeLoss-(p.realized??0))/p.qty);
+        if(b.maxDayLoss>0) include(current+((b.dayBase??b.initial)-b.maxDayLoss-value)/p.qty);
+        if(b.maxDrawdown>0) include(current+(b.peak*(1-b.maxDrawdown/100)-value)/p.qty);
+        const call=liquidation(b,id);
+        // Margin triggers strictly below maintenance, never at equality.
+        if(call) include(call+direction*1e-8);
+      }
+    }
+    for(const o of b.orders) if(o.id===id&&!o.activated&&o.kind!=='Market') include(crossing(b,o,q));
+    events.push(...tick(b,{...q,price:next}));
+    current=next;
   }
-  const steps=[...new Set(path.filter(x=>x>=Math.min(from,to)&&x<=Math.max(from,to)))];
-  steps.sort((a,b)=>Math.sign(to-from)*(a-b));
-  return steps.flatMap(price=>tick(b,{id,price,at}));
+  return events;
+}
+function path(b,q,open,first,last,close){
+  return [...segment(b,{...q,at:q.at+20000},open,first),
+    ...segment(b,{...q,at:q.at+40000},first,last),
+    ...segment(b,{...q,at:q.at+59999},last,close)];
+}
+// Replay only the working state for the alternate path, so a long ledger
+// or price history is never cloned per candle.
+function branch(b){
+  return {...b,positions:structuredClone(b.positions),orders:structuredClone(b.orders),
+    liquidity:structuredClone(b.liquidity),fills:[],curve:[],daily:[]};
+}
+function outcome(events){
+  return JSON.stringify(events.map(e=>[e.reason,e.side,e.orderNum,e.qty,e.price,e.failed]));
 }
 export function advance(b,tape,index,count=1){
   const {id,bars}=tape, events=[];
   const end=Math.min(index+count,bars.length-1);
   for(let i=index+1;i<=end;i++){
-    const [t,c,o,h,l]=bars[i];
-    const short=b.positions[id]?.qty<0;
-    const [first,last]=short?[h,l]:[l,h];
-    events.push(...tick(b,{id,at:t,price:o}),...segment(b,id,o,first,t+20000),
-      ...segment(b,id,first,last,t+40000),...segment(b,id,last,c,t+59999));
+    const [t,c,o,h,l,,volume]=bars[i],q={id,at:t,volume,volumeKey:t};
+    // An opening gap always executes at the open, before any path choice.
+    events.push(...tick(b,{...q,price:o}));
+    const p=b.positions[id],intent=b.orders.find(order=>order.id===id);
+    if(!p&&!intent) continue;
+    const short=p?p.qty<0:intent.side==='short',favorable=b.replayPath==='favorable';
+    let [first,last]=short!==favorable?[h,l]:[l,h];
+    let ambiguous=false;
+    if(h!==l&&(intent||p.guard||b.maxTradeLoss||b.maxDayLoss||b.maxDrawdown||short||b.leverage>1)){
+      // OHLC does not reveal the order of extremes. Compare the two possible
+      // routes by their equity at the close. Never inspect a future minute.
+      const a=branch(b),other=branch(b);
+      const route=path(a,q,o,first,last,c),reverse=path(other,q,o,last,first,c);
+      ambiguous=outcome(route)!==outcome(reverse);
+      if(ambiguous){
+        b.ambiguousBars=(b.ambiguousBars??0)+1;
+        if((totals(other).value-totals(a).value)*(favorable?1:-1)>0) [first,last]=[last,first];
+      }
+    }
+    const fills=path(b,q,o,first,last,c);
+    if(ambiguous) for(const f of fills) f.ambiguous=true;
+    events.push(...fills);
   }
   if(end===bars.length-1){
     const f=flatten(b,id,replayQuote(tape,end),'Session close');
