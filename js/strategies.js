@@ -25,7 +25,7 @@ const sign=Math.sign;
 const compare=(a,b)=>Math.abs(a-b)<=1e-12*Math.max(Math.abs(a),Math.abs(b))?0:sign(a-b);
 const align=(a,b,c)=>a>b && b>c ? 1 : a<b && b<c ? -1 : 0;
 const ema=(last,value,n)=>last+(value-last)*2/(n+1);
-function states(bars) {
+export function states(bars) {
   const p=bars.map(b=>b[1]);
   let a=p[0],b=a,c=a,x=a,y=a,signal=0,gain=0,loss=0;
   return p.map((v,i)=>{

@@ -18,3 +18,22 @@ test('momentum waits for history, ranks ties equally and respects market trend',
  assert.equal(score(m.parts,0,m).label,'Buy');
  assert.equal(score(m.parts,0,{...m,market:false}).label,'Hold');
 });
+
+import {annualAt,metrics,net} from '../js/replay.js';
+test('replay measures net basket drawdown, inactive cash and benchmark separately',()=>{
+ const basket=gross=>({positions:2,gross,spy:.01});
+ const result=metrics([basket(.1),basket(-.2),{positions:0,gross:0,spy:.01}]);
+ assert.equal(result.win,.5);
+ assert.equal(result.active,2);
+ assert.equal(result.median,0);
+ assert.ok(Math.abs(result.drawdown-net(-.2))<1e-12);
+ assert.ok(result.avg<result.gross);
+ assert.equal(result.sharpe,null);
+ assert.equal(metrics([]),null);
+});
+test('a future filing or filing at the signal close cannot change an earlier decision',()=>{
+ const old={filed:40,end:20}, updated={filed:420,end:390};
+ assert.equal(annualAt([updated,old],420),old);
+ assert.equal(annualAt([updated,old],421),updated);
+ assert.equal(annualAt([updated,old],1000),null);
+});
