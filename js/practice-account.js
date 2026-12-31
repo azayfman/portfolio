@@ -1,25 +1,26 @@
 import {newBook,totals,overnight,tick,flatten,fresh} from './practice-engine.js';
-import {marketDay,tradingDay,closeOf,stockSession} from './market.js';
+import {roundTrips,recordEquity} from './practice-performance.js';
+import {marketDay,closeOf,stockSession} from './market.js';
 const DAY=86400000;
 export const exercise={
   'Standard':'Positions can stay open overnight.',
   'Day trading':'Finish profitable and flat. Live exits start in the final minute of each session. Missing a close fails the challenge.',
-  'Momentum':'Log three profitable exits tagged Momentum.',
-  'Breakout':'Log three profitable exits tagged Breakout.',
+  'Momentum':'Log three profitable round trips tagged Momentum.',
+  'Breakout':'Log three profitable round trips tagged Breakout.',
   'Buy the rumor':'Log a profitable rumor trade and compare it with a trade tagged News.',
-  'Scalp':'Record three profitable exits after holding for five minutes or less.',
-  'Risk control':'Complete five exits with a gain overall and drawdown no worse than 2%.',
+  'Scalp':'Record three profitable round trips after holding for five minutes or less.',
+  'Risk control':'Complete five round trips with a gain overall and drawdown no worse than 2%.',
   'Beat SPY':'Finish ahead of SPY over 30 calendar days in Live, or beat SPY over one bundled replay.'
 };
 export function challenge(b,benchmark,now,replay){
-  const exits=b.fills.filter(f=>f.profit!=null), wins=exits.filter(f=>f.profit>0);
+  const exits=roundTrips(b), wins=exits.filter(f=>f.profit>0);
   const flat=!Object.keys(b.positions).length, gain=totals(b).value/b.initial-1;
   switch(b.challenge){
     case 'Day trading':return b.missed?'Missed close':flat&&gain>0?'Flat and profitable':'Goal open';
     case 'Momentum': case 'Breakout':return Math.min(3,wins.filter(f=>f.tag===b.challenge).length)+' / 3 wins';
     case 'Scalp':return Math.min(3,wins.filter(f=>f.at-f.since<=300000).length)+' / 3 wins';
     case 'Buy the rumor':return wins.some(f=>f.tag==='Rumor')&&exits.some(f=>f.tag==='News')?'Goal met':'Goal open';
-    case 'Risk control':return b.drawdown<-.02?'Drawdown limit exceeded':exits.length>=5&&gain>0?'Goal met':exits.length+' exits';
+    case 'Risk control':return b.drawdown<-.02?'Drawdown limit exceeded':exits.length>=5&&gain>0?'Goal met':exits.length+' round trips';
     case 'Beat SPY':return benchmark==null?'Waiting for benchmark':!replay && now-b.start<30*DAY?'Day '+(1+Math.floor((now-b.start)/DAY))+' of 30':gain>benchmark?'Ahead':'Behind or tied';
     default:return '';
   }
@@ -27,12 +28,26 @@ export function challenge(b,benchmark,now,replay){
 export function activeIds(b){
   return [...new Set([...Object.keys(b.positions),...b.orders.map(o=>o.id)])];
 }
-export function sessionEnd(id,at){
+export function sessionEnd(id,at,extended=false){
   if(id.startsWith('crypto:')) return (1+Math.floor(at/DAY))*DAY;
-  return closeOf(marketDay(at));
+  return closeOf(marketDay(at))+(extended?4*3600000:0);
 }
-export function tradable(id,at){
-  return id.startsWith('crypto:') || (tradingDay(marketDay(at)) && stockSession(at)==='Regular');
+export function extendedHours(b){
+  return !!b?.extended&&b.challenge!=='Day trading';
+}
+export function tradable(id,at,extended=false){
+  if(id.startsWith('crypto:')) return true;
+  const session=stockSession(at);
+  return session==='Regular'||(extended&&!!session&&at<sessionEnd(id,at,true));
+}
+export function isExtended(id,at){
+  return id.startsWith('stock:')&&stockSession(at)!=='Regular';
+}
+export function eligible(b,q,now){
+  const extended=extendedHours(b);
+  return fresh(q,now)&&now-q.at<=(b.maxAge??5)*1000&&tradable(q.id,q.at,extended)&&tradable(q.id,now,extended)
+    &&isExtended(q.id,now)===isExtended(q.id,q.at);
+
 }
 export function rollover(b,at){
   const d=marketDay(at);
@@ -40,6 +55,7 @@ export function rollover(b,at){
     const days=b.day?(d-b.day)/DAY:0;
     b.day=d;b.dayBase=totals(b).value;
     if(days) overnight(b,days);
+    recordEquity(b,at);
   }
   if(b.challenge==='Day trading'){
     for(const [id,p] of Object.entries(b.positions)) if(at>=sessionEnd(id,p.at)) b.missed=true;
@@ -48,7 +64,7 @@ export function rollover(b,at){
   b.orders=b.orders.filter(o=>!o.expires||o.expires>at);
 }
 export function liveTick(b,q,now){
-  if(!fresh(q,now)||!tradable(q.id,q.at)||!tradable(q.id,now)) return [];
+  if(!eligible(b,q,now)) return [];
   const {id}=q,p=b.positions[id];
   if(p && p.asOf>q.at) return [];
   rollover(b,now);
@@ -56,14 +72,14 @@ export function liveTick(b,q,now){
     const missed=p && now>=sessionEnd(id,p.at);
     if(missed || sessionEnd(id,now)-now<=60000){
       if(missed) b.missed=true;
-      const f=flatten(b,id,q,missed?'Late exit':'Day close');
+      const f=flatten(b,id,q,missed?'Late exit':'Day close',now);
       return f?[f]:[];
     }
   }
-  return tick(b,q);
+  return tick(b,isExtended(id,now)?{...q,extended:true}:q,now);
 }
-export function liveBar(series,q){
-  const t=Math.floor(q.at/60000)*60000;
+export function liveBar(series,q,interval=60000){
+  const t=Math.floor(q.at/interval)*interval;
   const last=series.at(-1), v=Number.isFinite(q.volume)?q.volume:0;
   if(last?.[0]===t){
     last[1]=q.price;last[3]=Math.max(last[3],q.price);last[4]=Math.min(last[4],q.price);last[6]=(last[6]||0)+v;
@@ -81,7 +97,7 @@ export function openPractice(disk,focus='crypto:BTC'){
   let state=saved?JSON.parse(saved):blank();
   if(state?.version!==1||!state[state.mode]?.book||!Array.isArray(state.history)) throw Error('Unable to read the trading account.');
   // Preserve existing live, replay and archived accounts under the new mode name.
-  for(const entry of [state.live?.book,state.replay?.book,...state.history]){
+  for(const item of accountsOf(state)) for(const entry of [item.live?.book,item.replay?.book,...item.history]){
     if(entry?.challenge==='Free practice') entry.challenge='Standard';
   }
   function save(next=state){
@@ -108,4 +124,25 @@ export function archive(data,mode){
   data.history.unshift({mode,id:r.id,at:Date.now(),initial:b.initial,value:v.value,drawdown:b.drawdown,
     challenge:b.challenge,fills:b.fills.length,positions:Object.keys(b.positions).length});
   data.history.length=Math.min(50,data.history.length);
+}
+
+// Keep the current account at the original root for backward compatibility.
+// A switch is one transaction, including both books and their session history.
+export function accountsOf(data){return [data,...(data.others??[])];}
+export function accountName(item){return item.name||'Main';}
+export function switchAccount(data,index,name,initial){
+  const others=data.others??=[];
+  let next;
+  if(index===-1){
+    name=name.trim();
+    if(!name||name.length>32) throw Error('Enter a name up to 32 characters.');
+    if(accountsOf(data).some(a=>accountName(a).toLowerCase()===name.toLowerCase())) throw Error('Choose a different account name.');
+    next={name,live:{id:data.live.id,book:newBook(initial)},mode:'live',replay:null,history:[]};
+  }else{
+    if(!others[index]) throw Error('Account unavailable.');
+    next=others.splice(index,1)[0];
+  }
+  const {live,replay,mode,history}=data;
+  others.push({name:accountName(data),live,replay,mode,history});
+  Object.assign(data,next);
 }
