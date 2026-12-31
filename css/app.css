@@ -686,3 +686,11 @@ fieldset.stack select { min-width:0; max-width:100%; }
 .rank-entry .line { flex-wrap:wrap; }
 
 .pattern-controls select[hidden] + select { grid-column:1/-1; }
+
+/* Preserve all seven navigation targets at phone widths. */
+@media (max-width:999px) {
+  #tabs button { font-size:min(.69rem,2.62vw,14px) }
+}
+@media (min-width:1000px) and (max-width:1110px) {
+  #tabs button { padding-inline:7px }
+}

@@ -41,11 +41,28 @@ for (const action of ['openItem','openAdd','openCash']) {
 
 // Keep the simulator and its minute-bar pack off the portfolio startup path.
 let activePractice;
+const tradeStyles = new Map();
+function tradeStyle(file) {
+  if (!tradeStyles.has(file)) {
+    tradeStyles.set(file,new Promise((resolve,reject)=>{
+      const link=document.createElement('link');
+      link.rel='stylesheet';
+      link.href='css/'+file+'.css';
+      link.onload=()=>resolve();
+      link.onerror=()=>{tradeStyles.delete(file);link.remove();reject(Error('Missing '+file));};
+      document.head.append(link);
+    }));
+  }
+  return tradeStyles.get(file);
+}
 function practiceView(){
   const slot=document.createElement('div');
   slot.textContent='Opening Trade…';
   slot.setAttribute('role','status');
-  Promise.all([import('./practice.js'),import('./practice-view.js')]).then(([module,{workspace}])=>{
+  Promise.all([
+    import('./practice.js'),import('./practice-view.js'),
+    ...['practice','practice-chart','practice-stats','practice-market'].map(tradeStyle)
+  ]).then(([module,{workspace}])=>{
     if(!slot.isConnected||tab!=='trade') return;
     activePractice=module;
     slot.replaceWith(...module.practiceView(workspace));

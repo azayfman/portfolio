@@ -13,6 +13,7 @@ try {
   // optional screens, even when local history is already populated.
   const scripts=await page.evaluate(()=>performance.getEntriesByType('resource')
     .map(entry=>new URL(entry.name).pathname.split('/').at(-1)));
+  assert.ok(!scripts.some(file=>/^practice.*\.css$/.test(file)),'non-trading pages must not wait on Trade styles');
   for (const screen of ['stock','settings','screener','insights','strategy-view','practice','practice-view','practice-samples'])
     assert.ok(!scripts.includes(screen+'.js'),'unexpected startup script: '+screen);
   // Two quick taps while the screener is loading must leave the last tab active.
