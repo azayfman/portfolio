@@ -353,3 +353,14 @@ test('a failed portfolio write keeps the previous recovery point and active hold
   assert.equal(disk.data['pf:recovery'],recovery);
   assert.equal(s.recovery.cash ?? s.recovery.settings?.cash,123);
 });
+
+import {observationHistory} from '../js/research.js';
+test('research history survives backup, separates tickers and reports percentage point changes',()=>{
+  const s=createStore(memory()), row={symbol:'AAPL',date:86400000,kind:'institutions',value:60,base:100};
+  const observations=[row,{...row,date:2*row.date,value:70},{...row,symbol:'MSFT'}];
+  assert.ok(s.edit('stock:AAPL',{observations}));
+  const rows=readBackup(makeBackup(s.state)).items.find(i=>i.symbol==='AAPL').observations;
+  assert.equal(observationHistory(rows,'AAPL','institutions')[0].delta,10);
+  assert.equal(observationHistory(rows,'MSFT','institutions').length,1);
+  assert.equal(readBackup(makeBackup(s.state).replace('"base": 100','"base": 0')),null);
+});

@@ -1,3 +1,4 @@
+import {validObservation} from './research.js';
 import {actionFacts, validActions, validConversions, convertItem} from './corporate.js';
 import {validTransfer} from './currency.js';
 import {validOpening, linkedCash} from './cash.js';
@@ -97,6 +98,7 @@ function cleanItems(list, day) {
     if (symbol && ['targetBps','benchmarkBps'].every(k=>i[k]===undefined ||
         (Number.isInteger(i[k]) && i[k]>=0 && i[k]<=10000)) && validActions(i,today()) && validConversions(i,today())) {
       const item = makeItem(type, symbol, words(i.name, 80) || null, {
+        ...(Array.isArray(i.observations) && {observations:i.observations.filter(validObservation)}),
         ...(i.targetBps!==undefined && {targetBps:i.targetBps}),
         ...(i.benchmarkBps!==undefined && {benchmarkBps:i.benchmarkBps}),
         ...(i.conversions && {conversions:i.conversions.map(({d,from,ratio,priorSplits})=>({d,from,ratio,priorSplits}))}),
@@ -133,6 +135,7 @@ export function readBackup(text) {
   // Import all rows or none. Silently filtering a damaged trade changes the cost of later sales.
   for (const i of raw.items) {
     if (!record(i) || typeof i.symbol !== 'string' || !cleanSymbol(i.type, i.symbol) ||
+        (i.observations!==undefined && (!Array.isArray(i.observations) || !i.observations.every(validObservation))) ||
         (i.type !== undefined && !['stock', 'crypto'].includes(i.type)) ||
         ['note','name','group'].some(k => i[k] != null && typeof i[k] !== 'string') ||
         (i.trail != null && (!Number.isFinite(i.trail) || i.trail <= 0 || i.trail >= 100 || !cleanAmount(i.below))) ||

@@ -1,3 +1,4 @@
+import {researchLog} from './research.js';
 import {logoEditor} from './logos.js';
 import {stockSession,marketDay} from './market.js';
 import {actionForm} from './action-form.js';
@@ -168,7 +169,7 @@ function research(symbol) {
       el('h3',{},'Research on Nasdaq'),
       el('p',{class:'fine'},'Opens an external page for '+symbol+'. Coverage varies for ETFs and share classes. Check the ticker and reporting date.'),
       link(base+'option-chain','Option chain'),link(base+'short-interest','Short interest'),
-      link(base+'institutional-holdings','Institutional holdings')));
+      link(base+'institutional-holdings','Institutional holdings'),researchLog(store,symbol)));
 }
 
 function financials(f) {
