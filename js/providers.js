@@ -220,3 +220,19 @@ export async function analystData(symbol,key,kind) {
   }
   throw new QuoteError('unknown');
 }
+
+// Show reported P/S transactions individually. Form 4 awards, withholding,
+// gifts and exercises must not be mistaken for discretionary buys or sales.
+export async function insiderTrades(symbol,key) {
+  if (!key) throw new QuoteError('key');
+  const query=new URLSearchParams({symbol,token:key});
+  const result=await getJSON('https://finnhub.io/api/v1/stock/insider-transactions?'+query);
+  if (result?.symbol!==symbol || !Array.isArray(result.data)) throw new QuoteError('unknown');
+  const dated=s=>typeof s==='string' && /^\d{4}-\d\d-\d\d$/.test(s) &&
+    Date.parse(s)<=Date.now() && new Date(s).toISOString().slice(0,10)===s;
+  return result.data.filter(r=>r?.symbol===symbol && typeof r.name==='string' && r.name.trim() &&
+    dated(r.transactionDate) && dated(r.filingDate) && r.filingDate>=r.transactionDate &&
+    Number.isFinite(r.change) && Number.isFinite(r.transactionPrice) && r.transactionPrice>0 &&
+    ((r.transactionCode==='P' && r.change>0) || (r.transactionCode==='S' && r.change<0)))
+    .sort((a,b)=>b.transactionDate.localeCompare(a.transactionDate)).slice(0,20);
+}

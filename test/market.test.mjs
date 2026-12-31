@@ -317,3 +317,15 @@ test('regular stock charts discard extended bars even when supplied by default',
   const points=await getToday({type:'stock',symbol:'ABC'},{chartKey:'regular'});
   assert.deepEqual(points.map(p=>p[0]),[Date.parse('2025-02-05T15:00Z')]);
 });
+
+import {insiderTrades} from '../js/providers.js';
+test('insider transactions require matched tickers, signed P or S trades, dated filings and prices',async t=>{
+  const row={name:'Example',symbol:'ABC',change:200,transactionPrice:25,transactionCode:'P',
+    transactionDate:'2025-01-02',filingDate:'2025-01-04'};
+  const sale={...row,change:-2,transactionCode:'S'};
+  const data=[sale,row,{...row,transactionCode:'A'},{...row,transactionCode:'S'},
+    {...row,symbol:'DEF'},{...row,transactionPrice:0},{...row,filingDate:'2025-01-01'}];
+  t.mock.method(globalThis,'fetch',async()=>Response.json({symbol:'ABC',data}));
+  assert.deepEqual(await insiderTrades('ABC','test'),[sale,row]);
+  await assert.rejects(insiderTrades('DEF','test'));
+});
