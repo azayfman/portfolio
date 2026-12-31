@@ -92,8 +92,16 @@ function need(b,o,px,mid){
   const cost=Math.max(0,(px-mid)*direction(o.side))*o.qty+b.commission;
   return o.qty*mid+cost*b.leverage;
 }
+// Replay has trades and volume but no bid/ask. Solve for the trade
+// price where the executable limit is reached, accounting for costs.
+function limitCrossing(b,side,target,q,qty){
+  return target/(1+direction(side)*(b.spread/2+b.slip+impact(b,q,qty))/10000);
+}
 export function crossing(b,o,q){
-  return o.kind==='Limit'?o.target/(1+direction(o.side)*(b.spread/2+b.slip+impact(b,q,availableQty(b,o,q)))/10000):o.target;
+  return o.kind==='Limit'?limitCrossing(b,o.side,o.target,q,availableQty(b,o,q)):o.target;
+}
+export function takeCrossing(b,p,q){
+  if(p.guard?.take) return limitCrossing(b,p.qty>0?'sell':'cover',p.guard.take,q,Math.abs(p.qty));
 }
 function commitment(b,o){
   if(!opening(o.side)) return 0;
@@ -362,10 +370,13 @@ function guardExit(b,q,p,now){
   const g=p.guard,d=Math.sign(p.qty);
   if(!g||q.extended) return;
   if((q.price-g.best)*d>0) g.best=q.price;
-  const trail=trailing(p);
+  const trail=trailing(p),side=d>0?'sell':'cover',qty=Math.abs(p.qty);
+  // Stop-market triggers watch the last trade. A take-profit limit must
+  // actually be executable at the target or better, including spread,
+  // slippage and size impact. Closing removes both exits in the same fill.
   const reason=g.stop&&(q.price-g.stop)*d<=0?'Stop-loss':trail&&(q.price-trail)*d<=0?'Trailing stop':
-    g.take&&(q.price-g.take)*d>=0?'Take-profit':null;
-  if(reason) return fill(b,{id:q.id,side:d>0?'sell':'cover',qty:Math.abs(p.qty)},q,now,reason);
+    g.take&&(priceFor(b,side,q.price,q,qty)-g.take)*d>=0?'Take-profit':null;
+  if(reason) return fill(b,{id:q.id,side,qty},q,now,reason);
 }
 
 function marginExit(b,q,p,v,now){

@@ -1,4 +1,4 @@
-import {tick,flatten,liquidation,totals,trailing,crossing} from './practice-engine.js';
+import {tick,flatten,liquidation,totals,trailing,crossing,takeCrossing} from './practice-engine.js';
 import {validBar} from './bars.js';
 import {newYork} from './market.js';
 
@@ -26,7 +26,7 @@ function segment(b,q,from,to){
     const p=b.positions[id];
     if(p){
       include(p.guard?.stop);
-      include(p.guard?.take);
+      include(takeCrossing(b,p,q));
       include(trailing(p));
       if(p.qty*direction<0){
         const {value}=totals(b);
