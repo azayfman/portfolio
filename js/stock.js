@@ -1,3 +1,4 @@
+import {companyIndex,phase,labels,WEEK} from './events.js';
 import {researchLog} from './research.js';
 import {logoEditor} from './logos.js';
 import {upcomingEarnings,stockSession,marketDay} from './market.js';
@@ -63,7 +64,13 @@ function chartFor(item, redraw, compare) {
     .map(i=>({name:i.symbol === 'SPY' ? 'S&P 500' : i.symbol, points:past(i)}));
   const facts = store.facts[item.id];
   const filings = [facts?.forms,facts?.ownership].filter(Array.isArray).flat().filter(filingURL);
-  const events = [...(facts?.reports ?? []).map(d=>[d,'Earnings']), ...(facts?.dividends ?? []).map(([d])=>[d,'Ex-dividend']),
+  const named=companyIndex([{...item,name:store.nameOf(item)}]);
+  const now=Date.now();
+  const headlinesForChart=item.type==='stock' && store.state.range!=='1D'
+    ? headlines(store,'all',null,{free:store.state.free}).filter(n=>n.at<=now && n.at>now-WEEK &&
+      phase(n.t)!=='news' && named({t:n.t}).has(item.symbol)).map(n=>[marketDay(n.at),labels[phase(n.t)]+' · '+n.t,phase(n.t)==='rumor'?'R':'U'])
+    : [];
+  const events = [...headlinesForChart,...(facts?.reports ?? []).map(d=>[d,'Earnings']), ...(facts?.dividends ?? []).map(([d])=>[d,'Ex-dividend']),
     ...filings.map(([form,d])=>[d*DAY,'SEC '+form])].sort((a,b)=>a[0]-b[0]);
   const level = item.cost ? {name: 'Your average cost', value: item.cost} : null;
   const sketches = kind=>({
@@ -473,7 +480,7 @@ export function openItem(id, side = 0, back = null) {
       const stories = timeline(headlines(store, 'all', {...item, name: store.nameOf(item)}));
       about.replaceChildren(...(stories ? [stories] : []));
     }
-    const q = store.quotes[id], now = JSON.stringify([q, store.history[id]?.points.length, store.history[id]?.points.at(-1), sync.problems[id], backfill.problem, sync.status === 'offline', store.state.hidden, store.facts[id]?.revision, item.cost, totals(store.state.items, store.quotes, store.state.cash).value, item.shares]);
+    const q = store.quotes[id], now = JSON.stringify([q, store.history[id]?.points.length, store.history[id]?.points.at(-1), sync.problems[id], backfill.problem, sync.status === 'offline', store.state.hidden, store.facts[id]?.revision, store.news?.fetchedAt, item.cost, totals(store.state.items, store.quotes, store.state.cash).value, item.shares]);
     if (now !== shown) {
       shown = now;
       top.replaceChildren(...(!q ? [el('p', {}, rowNote(item, q) ?? 'This one is not in the free daily prices. The price needs a free Finnhub key, which you can add in Settings.')] : [

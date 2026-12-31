@@ -146,7 +146,7 @@ try {
   assert.equal(await sheet.locator('.measurement').count(),1);
   await click('Clear measurement');
   assert.equal(await sheet.locator('.measurement').count(),0);
-  await click('Earnings, dividend and SEC filing dates');
+  await click('Earnings, dividends, filings and reported events');
   assert.equal(await sheet.locator('.chart-event').count(),2);
   assert.equal(await sheet.locator('.chart-event').last().textContent(),'+');
   await fits(sheet);

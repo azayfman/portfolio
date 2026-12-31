@@ -129,7 +129,7 @@ export function lineChart(points, options) {
       choice('volume', 'Vol', 'Trading volume');
       choice('vwap', 'VWAP', 'Volume-weighted average price');
     }
-    if (options.events?.length) choice('events', 'Events', 'Earnings, dividend and SEC filing dates');
+    if (options.events?.length) choice('events', 'Events', 'Earnings, dividends, filings and reported events');
     choice('averages', 'MA', 'Moving averages (20 and 50)');
     choice('bands', 'Bands', 'Bollinger Bands (20, 2)');
     choice('log', 'Log', 'Logarithmic price scale');
@@ -326,16 +326,16 @@ export function lineChart(points, options) {
       const start = visible[0][0], end = visible.at(-1)[0];
       const dates = options.events.filter(([d])=>d>=start && d<=end);
       const byDay=new Map();
-      for (const [d,label] of dates) byDay.set(d,[...(byDay.get(d)??[]),label]);
+      for (const [d,label,code] of dates) byDay.set(d,[...(byDay.get(d)??[]),{label,code}]);
       for (const [d,labels] of byDay) {
-        const label=labels.join(', ');
-        const marker = html('i','chart-event',labels.length>1 ? '+' : label==='Earnings'?'E':label==='Ex-dividend'?'D':'F');
+        const label=labels.map(l=>l.label).join(', ');
+        const marker = html('i','chart-event',labels.length>1 ? '+' : labels[0].code ?? (label==='Earnings'?'E':label==='Ex-dividend'?'D':'F'));
         marker.style.left = 100*(d-start)/(end-start || 1)+'%';
         marker.title = label+' · '+day(d,true);
         plot.append(marker);
       }
       const summary = html('details','event-dates');
-      summary.append(html('summary','',byDay.size+' dates · E earnings · D ex-dividend · F filing · + multiple'));
+      summary.append(html('summary','',byDay.size+' dates · E earnings · D ex-dividend · F filing · R rumor · U other report · + multiple'));
       for (const [d,label] of dates.reverse()) summary.append(html('div','',day(d,true)+' · '+label));
       events.append(summary);
     }
