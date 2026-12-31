@@ -46,7 +46,7 @@ function download(rows) {
 export function openActivity() {
   const box = el('div', {class: 'stack activity'});
   let hidden = store.state.hidden;
-  let kind = '', year = '', id = '', limit = 40, rows, previous;
+  let kind = '', year = '', id = '', limit = 40, rows, previous, items, years;
   const pick = (name, options, value, change) => el('select', {'aria-label': name, onchange: e => {
     change(e.target.value);
     reset();
@@ -54,13 +54,17 @@ export function openActivity() {
   }}, options.map(([v, label]) => el('option', {value: v, selected: v === value}, label)));
   function reset() { limit = 40; draw(); }
   function draw() {
-    const items = store.state.items.filter(i => i.trades.length).sort((a, b) => a.symbol.localeCompare(b.symbol));
-    const years = [...new Set(rows.map(yearOf))];
     if (!years.includes(year)) year = '';
     if (!items.some(i => i.id === id)) id = '';
     const selected = rows.filter(t => (!kind || t.k === kind) && (!year || yearOf(t) === year) && (!id || t.id === id));
     const yearsList = years.filter(y => y !== 'undated').map(y => [y, y]);
     if (years.includes('undated')) yearsList.push(['undated', 'Undated']);
+    const list = el('ul', {}, selected.slice(0, limit).map(t => entry(t, show, hidden)));
+    const more = button('Show more', () => {
+      list.append(...selected.slice(limit,limit+40).map(t => entry(t,show,hidden)));
+      limit += 40;
+      if (selected.length <= limit) more.remove();
+    }, 'secondary');
     box.replaceChildren(
       el('div', {class: 'filters'},
         pick('Activity year', [['', 'All years'], ...yearsList], year, v => year = v),
@@ -71,8 +75,7 @@ export function openActivity() {
         el('div', {class: 'line'}, el('b', {}, hidden === 'all' ? 'Entries' : `${selected.length} ${selected.length === 1 ? 'entry' : 'entries'}`),
           hidden ? button('Show amounts', () => { hidden = false; draw(); }, 'quiet')
             : button('Export CSV', () => download(selected), 'quiet')),
-        el('ul', {}, selected.slice(0, limit).map(t => entry(t, show, hidden))),
-        ...(selected.length > limit ? [button('Show more', () => { limit += 40; draw(); }, 'secondary')] : []),
+        list, ...(selected.length > limit ? [more] : []),
         el('p', {class: 'fine'}, 'Tap a row to open the symbol. Realized gains use average cost unless specific lots were recorded for a symbol. Use a JSON backup for all activity, including ticker changes and manual splits. Estimated dividends use the available ex-dividend dates and may be incomplete. Use a matching ex-dividend date to replace one estimate. Other manual dividends override all estimates for that symbol. Purchase and sale amounts include recorded fees.'),
       ]));
   }
@@ -81,6 +84,8 @@ export function openActivity() {
     if (previous === current) return;
     previous = current;
     rows = activity(current, store.facts);
+    items = current.filter(i => i.trades.length).sort((a, b) => a.symbol.localeCompare(b.symbol));
+    years = [...new Set(rows.map(yearOf))];
     draw();
   }
   function show() {

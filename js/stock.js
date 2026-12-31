@@ -18,7 +18,7 @@ import {drawCharts, glow} from './motion.js';
 import {withHistory} from './bars.js';
 import {trimIntraday, loadRanges, updateIntraday} from './history.js';
 import {lineChart} from './chart.js';
-import {change, gainText, isHeld, large, maskedPercent, money, percent, position, price, rough, tone, totals, when} from './math.js';
+import {change, gainText, isHeld, large, maskedPercent, money, percent, position, price, rough, tone, marketValue, when} from './math.js';
 import {headlines} from './news.js';
 import {refreshOutlook} from './forecast.js';
 import {timeline} from './stories.js';
@@ -79,7 +79,7 @@ function chartFor(item, redraw, compare) {
   const label = `Past price of ${item.symbol}${item.type === 'crypto' ? ' crypto' : ''}`, format = price, prices = past(item);
   const points = item.type === 'stock' && prices && store.state.range !== '1D'
     ? withHistory(prices, loadRanges(item.symbol, redraw)) : prices;
-  const others = [...new Map([MARKET.stock, ...store.state.items].filter(i => i.id !== item.id && past(i)).map(i => [i.id, i])).values()];
+  const others = !points || store.state.range === '1D' ? [] : [...new Map([MARKET.stock, ...store.state.items].filter(i => i.id !== item.id && past(i)).map(i => [i.id, i])).values()];
   const comparisons = compare.ids.map(id=>others.find(i=>i.id===id)).filter(Boolean)
     .map(i=>({name:i.symbol === 'SPY' ? 'S&P 500' : i.symbol, points:past(i)}));
   const facts = store.facts[item.id];
@@ -287,11 +287,12 @@ function tradeForm(item, trade, done) {
     catch (e) { error.textContent = e.message; return; }
     if (!assigned) return;
     const trades = cleanTrades(assigned);
-    if (trades.length !== assigned.length || settle(trades,actionFacts(item,store.facts[item.id])).lotProblem) {
+    const checked = trades.length === assigned.length && settle(trades,actionFacts(item,store.facts[item.id]));
+    if (!checked || checked.lotProblem) {
       error.textContent = 'Check lot quantities, prices and dates for this symbol. A later sale may already use those units.';
       return;
     }
-    if (settle(trades,actionFacts(item,store.facts[item.id])).short) { error.textContent = `That sells more than you owned on ${dateName(next.d)}.`; return; }
+    if (checked.short) { error.textContent = `That sells more than you owned on ${dateName(next.d)}.`; return; }
     if (!store.edit(item.id, {trades})) { error.textContent = store.editError || 'Activity was not saved. Check device storage and retry.'; return; }
     done();
   }}, el('fieldset', {class: 'choices three'}, el('legend', {}, 'What happened'), kind('buy', 'Bought'), kind('sell', 'Sold'), kind('dividend', 'Dividend')),
@@ -302,8 +303,9 @@ function tradeForm(item, trade, done) {
     if (store.find(item.id)?.trades !== item.trades) { error.textContent = 'Activity changed. Reopen this holding before deleting.'; return; }
     if (!confirm('Delete this entry from your activity?')) return;
     const before = item.trades, trades = before.filter(t => t !== trade);
-    if (settle(trades,actionFacts(item,store.facts[item.id])).lotProblem) { error.textContent = 'Another sale uses these lots. Edit the sale first.'; return; }
-    if (settle(trades,actionFacts(item,store.facts[item.id])).short) { error.textContent = 'A later sale depends on this. Delete that first.'; return; }
+    const checked = settle(trades,actionFacts(item,store.facts[item.id]));
+    if (checked.lotProblem) { error.textContent = 'Another sale uses these lots. Edit the sale first.'; return; }
+    if (checked.short) { error.textContent = 'A later sale depends on this. Delete that first.'; return; }
     if (!store.edit(item.id, {trades})) { error.textContent = store.editError || 'Activity was not saved. Check device storage and retry.'; return; }
     done({before, trades, label: KINDS[trade.k]});
   }) : null, el('button', {class: 'primary'}, 'Save')));
@@ -323,7 +325,7 @@ function tradeForm(item, trade, done) {
   words();
   return form;
 }
-function ownSection(item, hidden, reveal, redraw) {
+function ownSection(item, total, hidden, reveal, redraw) {
   const amount = text => own(text, hidden);
   const q = store.quotes[item.id], box = el('section', {class: 'part'}), held = isHeld(item), s = item.sum;
   if (!item.trades.length) {
@@ -333,10 +335,10 @@ function ownSection(item, hidden, reveal, redraw) {
     return box;
   }
   box.append(el('h3', {}, held ? 'Your position' : 'Past activity'));
-  const p = held ? position(item, q) : null, t = totals(store.state.items, store.quotes, store.state.cash);
+  const p = held ? position(item, q) : null;
   const colored = (n, text) => { const node = el('span', {class: tone(n)}, text); return node; };
   box.append(el('dl', {class: 'facts'},
-    p && fact('Worth now', amount(money(p.value))), p && t.value ? fact('Share of portfolio', hidden === 'all' ? maskedPercent : `${Math.round(p.value / t.value * 100)}%`) : null,
+    p && fact('Worth now', amount(money(p.value))), p && total ? fact('Share of portfolio', hidden === 'all' ? maskedPercent : `${Math.round(p.value / total * 100)}%`) : null,
     held ? fact('You have', hidden === 'all' || (hidden && store.state.hideUnits) ? '••••' : count(item.shares, item)) : null, held ? fact('Average cost', item.cost === null ? 'Not given' : amount(price(item.cost))) : null,
     p && p.gain !== null ? fact('Gain so far', colored(p.gain, gainText(p.gain, p.paid, hidden))) : null,
     s.sales ? fact('Realized gain', s.missingSales ? 'Incomplete' : colored(s.realized, amount(change(s.realized)))) : null,
@@ -354,11 +356,25 @@ function ownSection(item, hidden, reveal, redraw) {
     : 'Recorded lots determine cost and realized gains. Other sales use oldest purchases first (FIFO).'));
   if (hidden) { box.append(button('Show amounts', reveal)); return box; }
   const history = el('details', {}, el('summary', {}, `Buys and sales (${item.trades.length})`)), rows = el('div', {class: 'inside plain'});
-  const show = editing => rows.replaceChildren(...item.trades.toReversed().map(trade => trade === editing ? tradeForm(item, trade, redraw)
-    : el('button', {type: 'button', class: 'trade', onclick: () => show(trade)}, el('span', {}, el('b', {}, trade.k === 'dividend' ? `Dividend ${money(trade.n)}` : `${trade.open ? 'Owned' : trade.drip ? 'Reinvested' : trade.lots ? 'Sold · selected lots' : KINDS[trade.k]} ${count(trade.n, item)}`),
+  // Trade forms are independent of the list. Restore just the previous
+  // button when selecting another fill instead of rebuilding every row.
+  let active;
+  function edit(button, trade) {
+    if (active) active.form.replaceWith(active.button);
+    const form = tradeForm(item, trade, redraw);
+    button.replaceWith(form);
+    active = {button,form};
+  }
+  function populate() {
+    if (rows.childElementCount) return;
+    rows.append(...item.trades.toReversed().map(trade =>
+      el('button', {type: 'button', class: 'trade', onclick: e => edit(e.currentTarget,trade)}, el('span', {}, el('b', {}, trade.k === 'dividend' ? `Dividend ${money(trade.n)}` : `${trade.open ? 'Owned' : trade.drip ? 'Reinvested' : trade.lots ? 'Sold · selected lots' : KINDS[trade.k]} ${count(trade.n, item)}`),
       el('small', {}, trade.open ? `No purchase date. Entered ${dateName(trade.d)}` : dateName(trade.d), trade.fx ? ' · ' + trade.fx.code : '')), el('span', {}, trade.p === null ? '' : `at ${price(trade.p)}${trade.fee ? ' · fee ' + money(trade.fee) : ''}`))),
-    editing === 'new' ? tradeForm(item, null, redraw) : button('Add another', () => show('new')));
-  show();
+      button('Add another', e => edit(e.currentTarget,null)));
+  }
+  // Populate before the animated disclosure measures its expanded height.
+  history.firstElementChild.addEventListener('click',populate,{once:true});
+  history.addEventListener('toggle',() => { if (history.open) populate(); });
   history.append(rows);
   box.append(history);
   if (item.type==='stock') box.append(actionForm(item,redraw));
@@ -447,7 +463,8 @@ export function openItem(id, side = 0, back = null) {
       const stories = timeline(headlines(store, 'all', {...item, name: store.nameOf(item)}));
       about.replaceChildren(...(stories ? [stories] : []));
     }
-    const q = store.quotes[id], now = JSON.stringify([q, store.history[id]?.points.length, store.history[id]?.points.at(-1), sync.problems[id], backfill.problem, sync.status === 'offline', store.state.hidden, store.facts[id]?.revision, store.news?.fetchedAt, item.cost, totals(store.state.items, store.quotes, store.state.cash).value, item.shares]);
+    const total = store.state.items.reduce((v,i) => isHeld(i) ? v + (marketValue(i,store.quotes[i.id]) ?? 0) : v, 0) + (store.state.cash || 0);
+    const q = store.quotes[id], now = JSON.stringify([q, store.history[id]?.points.length, store.history[id]?.points.at(-1), sync.problems[id], backfill.problem, sync.status === 'offline', store.state.hidden, store.facts[id]?.revision, store.news?.fetchedAt, item.cost, total, item.shares]);
     if (now !== shown) {
       shown = now;
       top.replaceChildren(...(!q ? [el('p', {}, rowNote(item, q) ?? 'This one is not in the free daily prices. The price needs a free Finnhub key, which you can add in Settings.')] : [
@@ -461,7 +478,7 @@ export function openItem(id, side = 0, back = null) {
     // Left alone while someone is typing in it.
     if (trades !== item.trades && !mine.querySelector('details[open] form')) {
       trades = item.trades;
-      mine.replaceChildren(ownSection(item, hidden, () => { hidden = false; trades = null; draw(); }, deleted => {
+      mine.replaceChildren(ownSection(item, total, hidden, () => { hidden = false; trades = null; draw(); }, deleted => {
         undoArea.replaceChildren();
         if (deleted) undoArea.append(el('div', {class: 'notice line'}, deleted.label + ' deleted',
           button('Undo', () => {
