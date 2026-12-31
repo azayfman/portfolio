@@ -21,6 +21,7 @@ export function createSync({store, getQuote, alternateQuote, isOnline, isVisible
   function stop() {
     clearTimeout(timer);
     run?.abort();
+    if (run) store.flushPrices?.();
     run = null;
     sync.progress = null;
   }
@@ -71,7 +72,7 @@ export function createSync({store, getQuote, alternateQuote, isOnline, isVisible
           const quote = await getQuote(item, {key, signal: mine.signal});
           if (run !== mine) return;
           delete sync.problems[item.id];
-          if (store.saveQuote(item.id, {...quote, fetchedAt: now()})) saved = true;
+          if (store.saveQuote(item.id, {...quote, fetchedAt: now()}, true)) saved = true;
           else if (store.quotes[item.id]?.at > quote.at) sync.problems[item.id] = 'stale';
           if (item.type==='stock' && ['Older session','Delayed'].includes(quoteHealth('stock',quote,now())))
             sync.problems[item.id] = 'stale';
@@ -88,6 +89,7 @@ export function createSync({store, getQuote, alternateQuote, isOnline, isVisible
     }
     await Promise.all(Array.from({length: AT_ONCE}, worker));
     if (run !== mine) return;
+    store.flushPrices?.();
     // Reserve the slot before awaiting. Even a failed request consumes quota.
     const enabled = () => store.state.backupQuotes === true && key && key===store.state.key;
     const chartKey = store.state.chartKey;

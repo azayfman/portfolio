@@ -205,8 +205,12 @@ function cover() {
   document.body.append(dialog);
   dialog.showModal();
 }
-document.addEventListener('visibilitychange',()=>{ if (!visible()) cover(); });
-addEventListener('pagehide',cover);
+function hide() {
+  store.flushPrices();
+  cover();
+}
+document.addEventListener('visibilitychange',()=>{ if (!visible()) hide(); });
+addEventListener('pagehide',hide);
 if (!disk.verify) watchLock(cover);
 else if (!visible()) cover();
 if (store.damaged) { tab = 'settings'; unfold('backup'); }

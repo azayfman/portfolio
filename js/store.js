@@ -226,10 +226,10 @@ export function createStore(storage) {
     }
   }
   const failed = new Set();
-  function write(key, value) {
+  function write(key, value, encoded = false) {
     let serialized;
     try {
-      serialized = JSON.stringify(value);
+      serialized = encoded ? value() : JSON.stringify(value);
       storage.setItem(key, serialized);
       failed.delete(key);
     }
@@ -239,17 +239,70 @@ export function createStore(storage) {
   }
   // Prices are kept packed, because the space on the device is shared and small.
   function readHistory() {
-    const out = {};
+    const out = {}, now=Date.now();
     for (const [id, h] of Object.entries(read(HISTORY) ?? {})) {
       try {
         const points = h.points ?? unpack(h);
-        if (points.length && points.every((p, i) => Array.isArray(p) && Number.isFinite(p[0]) && p[0] <= Date.now() && p[0] >= -8.64e15 &&
-            Number.isFinite(p[1]) && p[1] > 0 && (!i || p[0] > points[i-1][0]))) out[id] = {...h, points};
+        if (points.length && points.every((p, i) => Array.isArray(p) && Number.isFinite(p[0]) && p[0] <= now && p[0] >= -8.64e15 &&
+            Number.isFinite(p[1]) && p[1] > 0 && (!i || p[0] > points[i-1][0]))) out[id] = {points, fetchedAt:h.fetchedAt, long:h.long};
       } catch { /* Fetch only the damaged symbol again. */ }
     }
     return out;
   }
-  const writeHistory = () => write(HISTORY, Object.fromEntries(Object.entries(store.history).map(([id, h]) => [id, {...pack(h.points), fetchedAt: h.fetchedAt, long: h.long}])));
+  // History entries are replaced in full on save. Encode each entry once
+  // while retaining the original single-key, atomic offline file format.
+  const encodedHistory = new WeakMap();
+  function historyFile() {
+    const rows = [];
+    for (const [id,h] of Object.entries(store.history)) {
+      let data = encodedHistory.get(h);
+      if (!data) {
+        data = JSON.stringify({...pack(h.points), fetchedAt:h.fetchedAt, long:h.long});
+        encodedHistory.set(h,data);
+      }
+      rows.push(JSON.stringify(id)+':'+data);
+    }
+    return '{'+rows.join(',')+'}';
+  }
+  // Only background market caches may wait. Edits and fills always commit
+  // directly. Flush the latest objects, never a snapshot from before a removal.
+  const pending = new Set();
+  let timer;
+  function flushPrices() {
+    clearTimeout(timer);
+    timer=undefined;
+    for (const key of pending) {
+      if (key===HISTORY) write(key,historyFile,true);
+      else write(key,key===QUOTES ? store.quotes : store.facts);
+    }
+    pending.clear();
+  }
+  function savePrices(key, batch) {
+    pending.add(key);
+    // Encrypted portfolios already combine their durable writes in the vault.
+    if (!batch || (storage.verify && key!==HISTORY)) flushPrices();
+    else timer ??= setTimeout(flushPrices,100);
+  }
+  // Rebuild only for a replacement list. A new stock index or user list
+  // never inherits an old name, quote or holding.
+  let currentItems, byId, currentIndex, names;
+  function find(id) {
+    const items=store.state.items;
+    if (items!==currentItems) {
+      byId=new Map(items.map(item=>[item.id,item]));
+      currentItems=items;
+    }
+    return byId.get(id);
+  }
+  function indexedName(item) {
+    if (item.type!=='stock'||!store.index) return;
+    if (currentIndex!==store.index) {
+      names=new Map();
+      for (const [symbol,name] of store.index.symbols) if (!names.has(symbol)) names.set(symbol,name);
+      currentIndex=store.index;
+    }
+    return names.get(item.symbol);
+  }
   const source = () => { try { return storage.getItem(STATE) ?? null; } catch { return null; } };
   let last = source(), archivedDay;
   const raw = read(STATE);
@@ -362,7 +415,7 @@ export function createStore(storage) {
         (p[5] == null || [21,30].includes(p[5]))).sort((a,b) => a[0]-b[0]).slice(-104)])),
     seen: Array.isArray(seen) ? seen : [], // stories already opened
     saveFailed: false,
-    find: id => store.state.items.find(i => i.id === id),
+    find, flushPrices,
     needsHistory: id => !!store.find(id) || store.state.items.some(i => MARKET[i.type].id === id),
     set(patch) {
       store.editError = null;
@@ -461,40 +514,40 @@ export function createStore(storage) {
       for (const kept of [store.history, store.facts]) for (const id of Object.keys(kept)) if (!store.needsHistory(id)) delete kept[id];
       write(QUOTES, store.quotes);
       write(FACTS, store.facts);
-      writeHistory();
+      savePrices(HISTORY);
       return true;
     },
-    saveQuote(id, quote) {
+    saveQuote(id, quote, batch=false) {
       const old = store.quotes[id];
       quote = safeQuote(quote);
       if (!store.find(id) || !quote) return false;
       if (old?.at && (!Number.isFinite(quote.at) || quote.at < old.at || (quote.at === old.at && quote.closing && !old.closing))) return false;
       store.quotes[id] = quote;
-      write(QUOTES, store.quotes);
+      savePrices(QUOTES,batch);
       return true;
     },
-    saveHistory(id, points, fetchedAt, long = store.history[id]?.long) {
+    saveHistory(id, points, fetchedAt, long = store.history[id]?.long, batch=false) {
       if (!store.needsHistory(id)) return;
       store.history[id] = {points: thin(points), fetchedAt, long};
-      writeHistory();
+      savePrices(HISTORY,batch);
     },
     // One daily file. A live price that is newer than its close is kept.
-    saveDaily(id, got, revision, now) {
+    saveDaily(id, got, revision, now, batch=false) {
       if (!store.needsHistory(id)) return;
       // A missing file must not undo a split, even after restarting offline.
       if (got && store.facts[id]?.closeAt > got.quote.at) return;
       store.facts[id] = got ? {...got.facts, closeAt: got.quote.at, revision} : {...store.facts[id], revision};
-      write(FACTS, store.facts);
+      savePrices(FACTS,batch);
       if (!got) return;
       // New splits and dividends change what is held.
       store.state.items = store.state.items.map(i => i.id === id ? work(i, store.facts[id]) : i);
       const old = store.history[id], last = got.points.at(-1)[0];
       store.history[id] = {points: join(got.points, (old?.points ?? []).filter(p => p[0] > last)), fetchedAt: old?.fetchedAt ?? 0, long: true};
-      writeHistory();
-      store.saveQuote(id, {...got.quote, fetchedAt: now});
+      savePrices(HISTORY,batch);
+      store.saveQuote(id, {...got.quote, fetchedAt: now},batch);
     },
     saveIndex(symbols, fetchedAt) { if (Array.isArray(symbols) && symbols.length) { store.index = {symbols, fetchedAt}; write(INDEX, store.index); } },
-    nameOf: item => item.name && item.name !== item.name.toUpperCase() ? item.name : store.facts[item.id]?.name ?? store.index?.symbols.find(([s]) => item.type === 'stock' && s === item.symbol)?.[1] ?? item.name,
+    nameOf: item => item.name && item.name !== item.name.toUpperCase() ? item.name : store.facts[item.id]?.name ?? indexedName(item) ?? item.name,
     saveLog(log) { store.log = log; write(LOG, log); },
     markSeen(...urls) {
       const fresh = [...new Set(urls)].filter(url => !store.seen.includes(url));

@@ -14,7 +14,7 @@ export function createBackfill({store, getHistory, daily, onChange, now = Date.n
   let going = null, asked = []; // times of recent Twelve Data requests
   let looked = 0;
 
-  function stop() { going?.abort(); going = null; }
+  function stop() { going?.abort(); going = null; store.flushPrices?.(); }
   function reset() { stop(); skip.clear(); fill.problem = null; }
 
   function wanted() {
@@ -41,10 +41,10 @@ export function createBackfill({store, getHistory, daily, onChange, now = Date.n
         const item = queue.shift();
         try {
           const got = await daily.stock(item.symbol, mine.signal, revision);
-          if (going === mine) store.saveDaily(item.id, got, revision, now());
+          if (going === mine) store.saveDaily(item.id, got, revision, now(), true);
         } catch (error) {
           if (going !== mine) return;
-          if (error?.kind === 'unknown' && !store.facts[item.id]?.closeAt) store.saveDaily(item.id, null, revision, now()); // not one of the covered stocks
+          if (error?.kind === 'unknown' && !store.facts[item.id]?.closeAt) store.saveDaily(item.id, null, revision, now(), true); // not one of the covered stocks
           else failed = true;
         }
         if (going === mine) onChange();
@@ -52,6 +52,7 @@ export function createBackfill({store, getHistory, daily, onChange, now = Date.n
     }
     await Promise.all(Array.from({length: AT_ONCE}, worker));
     if (going !== mine) return;
+    store.flushPrices?.();
     fill.unreachable = failed;
     if (!failed) looked = now();
     else looked = 0;
@@ -80,7 +81,7 @@ export function createBackfill({store, getHistory, daily, onChange, now = Date.n
         if (going !== mine) return;
         const old = store.history[item.id]?.points ?? [];
         if (!points.length || points.at(-1)[0] < old.at(-1)?.[0]) continue;
-        store.saveHistory(item.id, join(old, points), now(), item.type === 'stock' || undefined);
+        store.saveHistory(item.id, join(old, points), now(), item.type === 'stock' || undefined, true);
         if (item.type === 'stock') fill.problem = null;
       } catch (error) {
         if (going !== mine) return;
@@ -92,6 +93,7 @@ export function createBackfill({store, getHistory, daily, onChange, now = Date.n
       onChange();
     }
     going = null;
+    store.flushPrices?.();
     onChange();
   }
   return fill;
