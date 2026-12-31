@@ -184,3 +184,24 @@ export function reinvestment(dividend, units, date) {
   if (!Number.isFinite(price) || price <= 0 || !Number.isFinite(price * units)) return null;
   return {k:'buy', d:date, n:units, p:price, drip:true};
 }
+
+// Match one payment to at most one estimate. Avoid assigning recurring
+// identical amounts when either side has more than one possible match.
+export function dividendReview(item,facts) {
+  const payments=item.trades.filter(t=>t.k==='dividend');
+  if (!payments.length || item.trades.some(t=>t.open)) return [];
+  const estimates=[];
+  const result=settle(item.trades.filter(t=>t.k!=='dividend'),facts,t=>{
+    if (t.automatic) estimates.push(t);
+  });
+  if (result.short || !estimates.length) return [];
+  const candidates=payments.map(t=>estimates.filter(e=>t.matchDate ? t.d===e.d :
+    t.d>=e.d && t.d-e.d<=60*DAY && Math.abs(t.n-e.n)<.005001));
+  const count=new Map();
+  for (const group of candidates) for (const e of group) count.set(e,1+(count.get(e)??0));
+  return payments.map((t,i)=>{
+    const matches=candidates[i], e=matches[0];
+    const ambiguous=matches.length>1 || count.get(e)>1;
+    return {date:t.d,amount:t.n,ambiguous,estimate:ambiguous?null:e??null};
+  });
+}

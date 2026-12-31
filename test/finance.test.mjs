@@ -520,3 +520,14 @@ test('goal scenarios solve for full monthly deposits, rounded up and bounded at 
   assert.ok(low.needed>base.needed && high.needed<base.needed);
   assert.equal(goalScenarios(2000,0,5,12,1500)[0].needed,0);
 });
+
+import {dividendReview} from '../js/trades.js';
+test('dividend reconciliation flags ambiguous amounts without posting estimated income',()=>{
+  const item={trades:[buy(1,10,20,0),{d:day(15),k:'dividend',n:5}]};
+  const f={dividends:[[day(5),.5]]};
+  assert.equal(dividendReview(item,f)[0].estimate.d,day(5));
+  f.dividends.push([day(10),.5]);
+  assert.equal(dividendReview(item,f)[0].ambiguous,true);
+  assert.equal(item.trades.length,2);
+  assert.equal(dividendReview(item)[0],undefined);
+});

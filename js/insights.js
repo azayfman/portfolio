@@ -3,7 +3,7 @@ import {currencies, transfer} from './currency.js';
 import {fundExposure, readStatement, statementComparison, statementHeader} from './statement.js';
 import {app, button, dateName, el, own, store} from './core.js';
 import {openSheet} from './sheet.js';
-import {activity, today} from './trades.js';
+import {dividendReview, activity, today} from './trades.js';
 import {accountSeries, position, change, gainSeries, money, percent, totals} from './math.js';
 import {goalScenarios, accountReturns, salesCSV, annualSales, blendPrices, gainTax, retirement, benchmarkRisk, longTerm, rebalance, reconcileCash, returns, risk, annualReturn, project, compareLots} from './reports.js';
 
@@ -108,6 +108,8 @@ function performance(rows) {
 }
 
 function income(rows) {
+  const reviews=store.state.hidden ? [] : store.state.items.flatMap(i=>
+    dividendReview(i,actionFacts(i,store.facts[i.id])).map(r=>({...r,symbol:i.symbol}))).sort((a,b)=>b.date-a.date);
   const dividends = rows.filter(r => r.k === 'dividend');
   const recent = dividends.filter(r => r.d > today()-365*day && r.d <= today()).reduce((a,r) => a+r.amount,0);
   const years = new Map();
@@ -120,6 +122,10 @@ function income(rows) {
   }
   return section('Dividends & sales', grid(fact('Trailing 12 months',own(money(recent))), fact('Monthly average',own(money(recent/12))),
     fact('Lifetime fees',own(money(rows.reduce((sum,r) => sum + (r.fee || 0),0))))),
+    reviews.length ? el('details',{},el('summary',{},'Dividend payment review'),
+      note('Latest 50 entries with estimate history. Checks the entered ex-date or a unique amount within 60 days of an ex-date. Taxes and rounding can cause differences. No balances change.'),
+      reviews.slice(0,50).map(r=>el('p',{},r.symbol+' · '+dateName(r.date)+' · '+money(r.amount)+' · '+
+        (r.ambiguous?'Multiple possible matches':r.estimate?'Ex-date '+dateName(r.estimate.d)+' · Estimate '+money(r.estimate.n):'No matching estimate')))) : null,
     note('Includes closed holdings and available estimates on ex-dividend dates. Realized gains use recorded lots where selected and average cost otherwise. Figures may differ from tax statements.'),
     [...years].map(([year, x]) => grid(fact(year + ' dividends', own(money(x.income))), fact(year + ' realized', x.profit == null ? 'Incomplete' : own(change(x.profit))))));
 }
