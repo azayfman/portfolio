@@ -4,6 +4,8 @@ A personal stock and crypto tracker for the Home Screen. It opens without a conn
 
 ## Using this release
 
+- **[Trade](#practice-trading)** opens live paper trading and historical replay with a separate practice balance.
+
 - **Portfolio → Performance, cash & goals** opens period returns, drawdown, dividend and sale reports, FIFO, LIFO and highest-cost lot comparisons, benchmark risk statistics, cash transfers, a rebalancing preview, a purchase simulator, a savings goal calculator and inflation-adjusted retirement scenarios. Each report uses the current portfolio only. Complete trade dates and coverage are required for historical performance.
 - **Portfolio → Your position** shows holding, sector or asset type weights as bars or a treemap. Unpriced holdings are excluded. Sale previews do not change recorded activity.
 - **Settings → Dashboard** controls the launch screen and section visibility. On supported devices, optional chart vibrations pause when reduced motion is enabled.
@@ -52,6 +54,32 @@ A GitHub workflow checks for new closing prices three times a day and publishes 
 Paste keys into the app's Settings. Never put one in this repository.
 
 Prices refresh when the app opens, when a connection returns, and every minute while it is on screen. Stocks rest while the market is closed. iOS does not let a web app refresh while it is closed, so price targets are only checked when it is open.
+
+## Practice trading
+
+Open **Trade** to work with simulated funds. Live and Replay have independent balances. Practice never places broker orders, transfers cash, or changes your recorded holdings. Each profile stores its practice account on this device. Encrypted profiles include it in the encrypted device record. Portfolio backup files exclude practice data. Use **Results → Journal** to export fills before a reset. Up to 50 prior session summaries are kept.
+
+1. Tap **Settings** inside Trade to choose starting capital, leverage from 1× to 10×, maintenance margin, commissions, spread, slippage, and annual interest rates. The starting account has $10,000 and 1× buying power. Changing the starting balance or challenge after placing trades requires a reset.
+2. Tap the ticker to change instruments. Live uses Coinbase USD pairs without a key. For US stocks and ETFs, add a Finnhub key in **Settings → Live stock prices**. Stocks trade during regular US hours including scheduled early closes. A Twelve Data key can supply earlier minute bars. Without one the stock chart builds from arriving trades.
+3. Choose Buy or Short, then size by quantity or approximate dollars. Sell reduces a long position and Cover reduces a short. Close the opposite side before reversing. Market orders use the latest eligible price. Limit orders respect the requested price after modeled execution costs. Stop orders become market orders, so gaps matter. Pending orders check buying power again when triggered. Up to ten symbols can have positions or pending orders.
+4. Add a stop-loss, take-profit or trailing stop to an entry or open position. The first trigger closes the entire position. **Close all** requires tradable quotes for all positions. Tap **Practice equity** to inspect cash, gross exposure, overnight charges and the remaining cushion above maintenance. Leverage increases potential losses. A maintenance breach can force liquidation as quotes arrive.
+5. Pinch or use the zoom controls, scrub a chart, switch between lines and candles, or toggle volume, EMA, VWAP and trade markers. VWAP covers loaded minutes with volume. Minute signals use completed bars. News labels describe headline wording, which can be misleading. Tag entries such as Rumor and News to compare their outcomes in **Results**.
+
+### Live limitations
+
+Keep **Trade → Live** visible and connected. The simulator checks incoming market prints as they arrive, with rate-limited polling if the stream stalls. There is no guaranteed update interval. Prices over 15 seconds old block execution. Positions keep their last eligible marks while quotes are unavailable. A stream can miss trades. Polling can miss crossings, and the app does not reconstruct missed fills while closed, in the background, on another screen or in replay.
+
+Fills use the available bid or ask, otherwise half the configured spread on each side, plus adverse slippage and a fixed fee. One basis point is 0.01%. The model assumes full fills, fractional sizing and available borrow. It omits exchange queue priority, depth, halts, market impact, corporate actions, dividends, taxes and broker-specific margin or short-sale rules. Practice results cannot establish real execution quality.
+
+Free practice allows overnight positions. Loan and short charges accrue across New York calendar days. The **Day trading** challenge starts closing positions in the last minute of each regular session, or before midnight UTC for crypto. A missed close fails the challenge. The position exits on the next eligible quote. Other challenges track momentum, breakouts, scalping, drawdown, rumor trades and performance against SPY. The live SPY challenge needs fresh SPY prices.
+
+### Replay
+
+Choose a blind draw or a named session from 48 built-in one-minute stock and ETF sessions. Both work offline once the app has cached the release. These adjusted educational excerpts are credited to [Marilux, marilux.dev](https://marilux.dev/), from the [sample dataset and license](https://huggingface.co/datasets/marilux-data/us-stocks-1min-daily-bars-sample). The selection and encoding are documented in [tools/practice_samples.py](tools/practice_samples.py).
+
+**Load by date** can request a completed regular US session from Twelve Data with a supported key, or the first four hours of a UTC day from Coinbase without a key. Availability varies. Incomplete sessions are rejected. Replay begins after 30 minutes and advances by one or five minutes, or continuously at 1×, 5×, 10× or 30× speed. Finish runs through the remaining bars and closes all positions. Blind mode conceals identity and date in the interface until the finish.
+
+Replay uses each minute's opening gap, then the adverse extreme for an existing position, the other extreme and the close. The actual order of intraminute trades is unknown. Reports show realized and open P&L, costs, drawdown, results by entry tag and hour, and what happened after an exit using only the prices reached so far.
 
 ## Stock screener
 
@@ -214,6 +242,8 @@ After changing an app file, run `node tools/stamp.mjs`. Without it, installed co
 
 With DuckDB installed, run `python -m unittest discover -s test` to check the indicator calculations used by the market publisher.
 
+Run `node test/practice-chart.mjs` and `node test/practice-stats-ui.mjs` for targeted gesture, journal and reporting checks. The mobile suite also runs `test/practice-mobile.mjs` with simulated prices.
+
 CI runs the Node tests, the Python publisher tests with DuckDB 2.0.1, the offline integration suite in Chromium and mobile checks in Chromium and WebKit. After a push to main, CI uses `python tools/verify_release.py` to compare the deployed files with the repository. For local testing use Node 24, Python 3.12, and Playwright with its Chromium browser installed. See `.github/workflows/check.yml` for the installation commands.
 
 Run `python tools/check_feeds.py` to check publication times, outlet failures and agreement between SPY and the screener. For an incident, `python tools/rollback_plan.py <known-good-commit-hash>` prints a review plan without modifying files. Review account storage and new record fields, particularly encrypted portfolios, before any rollback. Retest on a separate branch and verify the eventual deployment with `python tools/verify_release.py`.
@@ -247,7 +277,7 @@ Use **Screener → Rumors → More filters & saved screens** for open reports fi
 
 ### Release validation
 
-Run `node test/accessibility.mjs` with Playwright and axe-core 4.10.3 for eight mobile screens in both themes. Automated checks cannot replace screen-reader or physical device testing. Run `node test/visual.mjs` with Playwright 1.62.1 and Chromium 156.0.8078.79 on Linux for deterministic chart screenshots. Compare using the same fonts and browser build. Only use `--update` after inspecting intentional changes.
+Run `node test/accessibility.mjs` with Playwright and axe-core 4.10.3 for the portfolio, research, trading and settings screens in both themes. Automated checks cannot replace screen-reader or physical device testing. Run `node test/visual.mjs` with Playwright 1.62.1 and Chromium 156.0.8078.79 on Linux for deterministic chart screenshots. Compare using the same fonts and browser build. Only use `--update` after inspecting intentional changes.
 
 Run `python tools/rollback_plan.py <trusted-ancestor> --rehearse` to test a revert in an isolated worktree. It verifies the candidate tree and runs unit, mobile Chromium and offline tests. Use trusted revisions only because their scripts execute locally. It never changes the active branch or deploys a rollback.
 
