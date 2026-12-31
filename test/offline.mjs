@@ -28,10 +28,12 @@ const today = Math.floor(Date.now() / 86_400_000), dailyDays = Array.from({lengt
 const dailyFile = {n: 'S&P 500 ETF', d: dailyDays.map((d, i) => i ? 1 : d), p: dailyDays.map((d, i) => +(480 * (1 + Math.sin(i / 40) / 12)).toFixed(2)), q: [479, 482, 470], v: [[today - 40, 1.9]]};
 const dailyFiles = {'market/latest.json': {revision: 'r1'}, 'market/index.json': {symbols: [['SPY', 'S&P 500 ETF'], ['AAPL', 'Apple Inc.'], ['MSFT', 'Microsoft Corp']]}, 'market/s/SPY.json': dailyFile};
 // Served from a subfolder, as GitHub Pages does.
+const refreshes = new Set(); // browsers can retry the same URL during a failed update
 const server = createServer(async (req, res) => {
   const path = new URL(req.url, 'http://x').pathname.replace('/portfolio/', '') || 'index.html';
-  if (heldDownload && path === 'js/math.js' && req.url.includes('?v=')) {
-    if (!await heldDownload) return res.writeHead(500).end();
+  if (heldDownload && (req.url.includes('?v=') || /^(?:index\.html|js\/|css\/|fonts\/|icons\/|manifest\.)/.test(path))) refreshes.add(req.url);
+  if (heldDownload && path === 'index.html' && req.url.includes('?v=')) {
+    if (!await heldDownload) return res.writeHead(200, {'content-type': 'text/html'}).end('stale HTML');
   }
   if (dailyFiles[path]) return res.writeHead(200, {'content-type': 'application/json'}).end(JSON.stringify(dailyFiles[path]));
   if (path === 'news.json') return res.writeHead(200, {'content-type': 'application/json'}).end(JSON.stringify(edition()));
@@ -652,6 +654,7 @@ assert.ok(Number(await bar.getAttribute('aria-valuenow')) < 100);
 assert.match(await status(), /^(Updated|Market closed)/, 'the age of the prices must stay on screen');
 releaseDownload(true);
 await see('New version ready', 10_000);
+assert.deepEqual([...refreshes].map(u=>u.split('?')[0]),['/portfolio/index.html','/portfolio/index.html'],'only the edited HTML is fetched for each attempted release');
 await page.waitForTimeout(500);
 await shot('7c-ready');
 heldDownload = null;
