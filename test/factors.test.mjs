@@ -37,3 +37,19 @@ test('a future filing or filing at the signal close cannot change an earlier dec
  assert.equal(annualAt([updated,old],421),updated);
  assert.equal(annualAt([updated,old],1000),null);
 });
+
+import {replay} from '../tools/factor-replay.mjs';
+test('cross-sectional replay uses the next close and a separate final twelve periods',()=>{
+ const bars=Array.from({length:1260},(_,i)=>[i*86400000,100+i,99+i,101+i,98+i,i*86400000,100]);
+ const run=replay(bars,{}), record={};
+ run.stock('TEST',bars,record);
+ const board=run.finish();
+ const trend=board.entries[2];
+ assert.equal(trend.all.n,48);
+ assert.equal(trend.recent.n,12);
+ assert.equal(trend.all.gross,trend.all.spy);
+ assert.ok(trend.all.excess<0);
+ assert.equal(trend.bear.avg,undefined);
+ assert.ok(trend.long[1].n>0);
+ assert.equal(record.factor.m.rank,.5);
+});
