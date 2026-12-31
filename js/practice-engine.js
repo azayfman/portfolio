@@ -5,13 +5,14 @@ const check=(ok,message)=>{if(!ok) throw Error(message);};
 export const actions={buy:'Buy',sell:'Sell',short:'Short',cover:'Cover'};
 export const tags=['Manual','Momentum','Breakout','Scalp','Rumor','News','Reversal','Trend','Risk control'];
 export function settings(b,options){
+  const prior=b.leverage;
   for(const [name,max] of Object.entries({leverage:10,maintenance:100,commission:100,spread:500,slip:500,borrow:100,shortRate:100})){
     const value=options[name]??b[name];
     check(Number.isFinite(value)&&value>=(name==='leverage'?1:name==='maintenance'?.1:0)&&value<=max,'Check '+name+' (maximum '+max+').');
     b[name]=value;
   }
   check(b.maintenance*b.leverage<=100+1e-8,'Maintenance cannot exceed the initial margin of '+(100/b.leverage).toFixed(2)+'%.');
-  check(totals(b).exposure<=totals(b).value*b.leverage || !totals(b).exposure,'Reduce your position before lowering leverage.');
+  check(b.leverage>=prior||totals(b).exposure<=totals(b).value*b.leverage || !totals(b).exposure,'Reduce your position before lowering leverage.');
 }
 export function newBook(initial=10000){
   check(positive(initial) && initial>=1,'Enter a starting balance from $1 to $10 billion.');
@@ -114,14 +115,15 @@ export function order(b,ticket,q,now){
   check(positive(ticket.qty) && round(ticket.qty)>0,'Enter a positive quantity, up to eight decimal places.');
   check(kind==='Market'||positive(target),'Enter a valid trigger price.');
   check(b.orders.length<100 || kind==='Market','Cancel a pending order before adding another.');
-  const o={id,side,kind,target,qty:round(ticket.qty),placed:q.at,tag:tags.includes(ticket.tag)?ticket.tag:'Manual',
+  const o={id,side,kind,target,qty:round(ticket.qty),placed:Math.max(now,q.at),tag:tags.includes(ticket.tag)?ticket.tag:'Manual',
     note:String(ticket.note??'').slice(0,160),num:b.next};
   if(ticket.expires!=null){
     check(ticket.expires>now && Number.isSafeInteger(ticket.expires),'The session has ended.');
     o.expires=ticket.expires;
   }
   if(ticket.bracket && opening(side)){
-    const test={positions:{[id]:{qty:side==='buy'?1:-1,mark:kind==='Market'?q.price:target}}};
+    const mark=triggered(b,ticket,q)?q.price:target;
+    const test={positions:{[id]:{qty:side==='buy'?1:-1,mark}}};
     protect(test,id,ticket.bracket);
     o.bracket=test.positions[id].guard;
   }
@@ -149,6 +151,17 @@ export function trailing(p){
   const g=p.guard;
   return g?.trail?g.best*(1-Math.sign(p.qty)*g.trail/100):null;
 }
+function guardExit(b,q,p,events){
+    const {id,price}=q;
+    const g=p.guard, d=Math.sign(p.qty);
+    if(g){
+      if((price-g.best)*d>0) g.best=price;
+      const trail=trailing(p);
+      const reason=g.stop && (price-g.stop)*d<=0?'Stop-loss':trail && (price-trail)*d<=0?'Trailing stop':
+        g.take && (price-g.take)*d>=0?'Take-profit':null;
+      if(reason) events.push(fill(b,{id,side:d>0?'sell':'cover',qty:Math.abs(p.qty)},q,reason));
+    }
+}
 export function tick(b,q){
   const {id,price,at}=q, events=[];
   if(!positive(price)||!Number.isFinite(at)) return events;
@@ -161,19 +174,16 @@ export function tick(b,q){
       b.orders=[];
       return [flatten(b,id,q,'Margin call')];
     }
-    const g=p.guard, d=Math.sign(p.qty);
-    if(g){
-      if((price-g.best)*d>0) g.best=price;
-      const trail=trailing(p);
-      const reason=g.stop && (price-g.stop)*d<=0?'Stop-loss':trail && (price-trail)*d<=0?'Trailing stop':
-        g.take && (price-g.take)*d>=0?'Take-profit':null;
-      if(reason) events.push(fill(b,{id,side:d>0?'sell':'cover',qty:Math.abs(p.qty)},q,reason));
-    }
+    guardExit(b,q,p,events);
   }
   for(const o of [...b.orders]){
     if(o.id!==id || at<=o.placed || !b.orders.includes(o) || !triggered(b,o,q)) continue;
     b.orders=b.orders.filter(x=>x!==o);
-    try{events.push(fill(b,o,q));}catch(e){events.push({id,failed:e.message,num:o.num});}
+    try{
+      events.push(fill(b,o,q));
+      // A gap on an entry can already be through the linked exit.
+      if(o.bracket) guardExit(b,q,b.positions[id],events);
+    }catch(e){events.push({id,failed:e.message,num:o.num});}
   }
   mark(b);
   return events;

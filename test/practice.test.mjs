@@ -125,3 +125,29 @@ test('ticks build real OHLC without manufacturing empty minutes',()=>{
  for(const [t,p] of [[0,4],[1,5],[2,3],[3,4],[180000,6]]) liveBar(bars,quote(p,t));
  assert.deepEqual(bars,[[0,4,4,5,3,0,0],[180000,6,6,6,6,180000,0]]);
 });
+test('linked stops work on the entry leg, including a gap past both prices',()=>{
+  const b=newBook();
+  settings(b,{slip:0,spread:0});
+  submit(b,'buy',1,100,{kind:'Limit',target:99,bracket:{stop:98}});
+  const {events}=advance(b,{id,bars:[[0,100,100,100,100],[60000,100,100,102,90]]},0);
+  assert.deepEqual(events.map(e=>e.price),[99,98]);
+  submit(b,'buy',1,100,{kind:'Limit',target:99,bracket:{stop:98}});
+  assert.deepEqual(tick(b,quote(90,2000)).map(e=>e.reason),['Limit','Stop-loss']);
+  assert.equal(b.realized,-1);
+});
+test('resting orders ignore delayed trades from before submission',()=>{
+  const b=newBook();
+  order(b,{id,kind:'Limit',side:'buy',qty:2,target:97},quote(100,5000),10000);
+  assert.deepEqual(tick(b,quote(96,9000)),[]);
+  assert.equal(tick(b,quote(96,11000)).length,1);
+});
+test('a disconnected day challenge cannot roll GTC orders into the next session',()=>{
+  const start=Date.parse('2026-11-03T15:00Z'),end=sessionEnd(id,start);
+  const b=newBook();b.challenge='Day trading';
+  order(b,{id,side:'buy',qty:1,kind:'Market'},quote(100,start),start);
+  order(b,{id,side:'buy',qty:1,kind:'Limit',target:90},quote(100,start),start);
+  rollover(b,end);
+  assert.equal(b.missed,true);
+  assert.equal(b.orders.length,0);
+  assert.equal(b.positions[id].qty,1);
+});

@@ -41,6 +41,10 @@ export function rollover(b,at){
     b.day=d;b.dayBase=totals(b).value;
     if(days) overnight(b,days);
   }
+  if(b.challenge==='Day trading'){
+    for(const [id,p] of Object.entries(b.positions)) if(at>=sessionEnd(id,p.at)) b.missed=true;
+    b.orders=b.orders.filter(o=>at<sessionEnd(o.id,o.placed)-60000);
+  }
   b.orders=b.orders.filter(o=>!o.expires||o.expires>at);
 }
 export function liveTick(b,q,now){

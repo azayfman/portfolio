@@ -34,7 +34,15 @@ function segment(b,id,from,to,at){
   }
   for(const o of b.orders) if(o.id===id){
     const dir=o.side==='buy'||o.side==='cover'?1:-1;
-    path.push(o.kind==='Limit'?o.target/(1+dir*(b.spread/2+b.slip)/10000):o.target);
+    const crossing=o.kind==='Limit'?o.target/(1+dir*(b.spread/2+b.slip)/10000):o.target;
+    path.push(crossing);
+    // A resting order may open AND hit its protection on the same leg.
+    if(o.bracket){
+      const {take,stop,trail}=o.bracket;
+      if(take) path.push(take);
+      if(stop) path.push(stop);
+      if(trail) path.push(crossing*(1-dir*trail/100));
+    }
   }
   const steps=[...new Set(path.filter(x=>x>=Math.min(from,to)&&x<=Math.max(from,to)))];
   steps.sort((a,b)=>Math.sign(to-from)*(a-b));

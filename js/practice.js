@@ -129,9 +129,9 @@ function start(){
     if(ended||failure||document.hidden) return;
     if(account.conflict()) return halt(Error('Practice changed in another tab. Reload to continue.'));
     if(replay()) return;
-    const b=run().book,n=b.orders.length,day=b.day;
+    const b=run().book,n=b.orders.length,day=b.day,missed=b.missed;
     rollover(b,Date.now());
-    if(b.day!==day||b.orders.length!==n) dirty=true;
+    if(b.day!==day||b.orders.length!==n||b.missed!==missed) dirty=true;
     if(Date.now()-lastSave>=3000) persist();
     subscribe();paint();
   }
