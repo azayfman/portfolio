@@ -66,3 +66,22 @@ export function weightedPrices(points) {
     return [t,value / total];
   });
 }
+
+// Rebucket only within real time boundaries. A missing interval must not
+// shift later bars or invent an open, range or trading volume.
+export function bucketBars(points,minutes,step) {
+  const width=minutes*60000;
+  const out=[];
+  for (let i=0;i<points.length;) {
+    const start=Math.floor(points[i][0]/width)*width;
+    let end=i+1;
+    while (end<points.length && points[end][0]<start+width) end++;
+    const rows=points.slice(i,end), last=rows.at(-1);
+    const complete=rows.every((p,j)=>validBar(p) && p[0]===start+j*step*60000) &&
+      (rows.length===minutes/step || end===points.length);
+    out.push(complete ? candle(start,last[1],rows[0][2],Math.max(...rows.map(p=>p[3])),
+      Math.min(...rows.map(p=>p[4])),rows.every(hasVolume)?rows.reduce((v,p)=>v+p[6],0):null) : [last[0],last[1]]);
+    i=end;
+  }
+  return out;
+}

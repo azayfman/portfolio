@@ -345,3 +345,10 @@ test('reported earnings dates override seasonal estimates and stale history make
   assert.deepEqual(upcomingEarnings(history,now,now),{at:now,estimated:false});
   assert.equal(upcomingEarnings([now-350*D],now),null);
 });
+
+import {bucketBars} from '../js/bars.js';
+test('intraday resampling preserves high, low and volume without bridging gaps',()=>{
+  const bar=(i,p)=>[i*60000,p,p,p+1,p-1,i*60000,50];
+  assert.deepEqual(bucketBars([bar(0,10),bar(1,12),bar(3,15),bar(4,16)],2,1),
+    [[0,12,10,13,9,0,100],[180000,15],[240000,16,16,17,15,240000,50]]);
+});

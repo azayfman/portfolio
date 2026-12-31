@@ -1,5 +1,5 @@
 import {marketDay, stockSession} from './market.js';
-import {candle, validBar} from './bars.js';
+import {bucketBars, candle, validBar} from './bars.js';
 // Where prices come from. A provider turns a symbol into one quote:
 //   {price, prev, open, high, low, at}   at = when the market set the price, in ms
 // To add a source, write another function like these and list it in PROVIDERS.
@@ -121,16 +121,18 @@ export async function getLong(item, {signal} = {}) {
   return tidy(out);
 }
 
-export const intervals = {stock:[1,5,15,30],crypto:[5,15,60]};
+export const intervals = {stock:[1,2,5,10,15,30],crypto:[5,10,15,30,60]};
 // Stock candles use the most recent New York trading date. Crypto uses a rolling day.
 export async function getToday(item, {chartKey, signal, minutes=15, extended=false} = {}) {
   if (!intervals[item.type]?.includes(minutes)) throw new QuoteError('unknown');
+  const step=minutes===2?1:minutes===10?5:item.type==='crypto' && minutes===30?15:minutes;
+  const resample=points=>step===minutes ? points : bucketBars(points,minutes,step);
   if (item.type === 'crypto') {
-    const rows = await getJSON(`https://api.exchange.coinbase.com/products/${encodeURIComponent(item.symbol)}-USD/candles?granularity=${minutes*60}`, signal);
-    return tidy(rows.map(r => candle(r[0] * 1000, num(r[4]), num(r[3]), num(r[2]), num(r[1]), num(r[5])))).filter(p => p[0] > Date.now() - DAY);
+    const rows = await getJSON(`https://api.exchange.coinbase.com/products/${encodeURIComponent(item.symbol)}-USD/candles?granularity=${step*60}`, signal);
+    return resample(tidy(rows.map(r => candle(r[0] * 1000, num(r[4]), num(r[3]), num(r[2]), num(r[1]), num(r[5])))).filter(p => p[0] > Date.now() - DAY));
   }
   if (!chartKey) throw new QuoteError('key');
-  const r = await getJSON(`https://api.twelvedata.com/time_series?symbol=${encodeURIComponent(usTicker(item.symbol))}&country=United%20States&interval=${minutes}min&outputsize=${Math.ceil((extended ? 960 : 390)/minutes)}${extended ? '&prepost=true' : ''}&timezone=UTC&apikey=${encodeURIComponent(chartKey)}`, signal);
+  const r = await getJSON(`https://api.twelvedata.com/time_series?symbol=${encodeURIComponent(usTicker(item.symbol))}&country=United%20States&interval=${step}min&outputsize=${Math.ceil((extended ? 960 : 390)/step)}${extended ? '&prepost=true' : ''}&timezone=UTC&apikey=${encodeURIComponent(chartKey)}`, signal);
   if (r.status === 'error') throw new QuoteError({401: 'key', 403: 'denied', 429: 'limit'}[r.code] ?? 'unknown');
   checkListing(r.meta,item.symbol);
   const points = tidy((r.values ?? []).map(v => candle(Date.parse(v.datetime.replace(' ', 'T') + 'Z'), num(v.close), num(v.open), num(v.high), num(v.low), num(v.volume))));
@@ -140,7 +142,7 @@ export async function getToday(item, {chartKey, signal, minutes=15, extended=fal
   });
   if (!usable.length) throw new QuoteError('unknown');
   const session=marketDay(usable.at(-1)[0]);
-  return usable.filter(p=>marketDay(p[0])===session);
+  return resample(usable.filter(p=>marketDay(p[0])===session));
 }
 
 // The next earnings report, as midnight UTC, or null when none is announced.
