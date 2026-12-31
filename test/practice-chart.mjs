@@ -133,6 +133,11 @@ try{
     assert.equal(await page.evaluate(()=>window.protection),undefined);
     await select('Apply exits');
     assert.deepEqual(await page.evaluate(()=>window.protection),{stop:value,take:180,trail:2});
+    // A delayed stream update must never reveal a symbol or future bars in replay.
+    await page.evaluate(()=>window.testChart.update({...window.live,blind:true,replay:true}));
+    await frame();
+    assert.equal(await root.getByRole('button',{name:'Five-second bars'}).count(),0);
+    assert.doesNotMatch(await root.innerHTML(),/AAPL|2025/);
     await page.evaluate(()=>window.testChart.update({...window.live,seconds:[],position:{avg:180,mark:178,qty:-2}}));
     await frame();
     assert.equal(await index(),'79');

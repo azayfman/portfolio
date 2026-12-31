@@ -6,6 +6,8 @@ const et = new Intl.DateTimeFormat('en-US',{timeZone:'America/New_York',hour:'2-
 const etSeconds = new Intl.DateTimeFormat('en-US',{timeZone:'America/New_York',hour:'2-digit',minute:'2-digit',second:'2-digit',hourCycle:'h23'});
 const compact = new Intl.NumberFormat('en-US',{notation:'compact',maximumFractionDigits:1});
 const clamp = (n,lo,hi) => Math.max(lo,Math.min(hi,n));
+const hasSeconds=data=>!data.replay&&!data.blind&&data.seconds?.length>0;
+const updateLabel=(node,value)=>{if(node.textContent!==value) node.textContent=value;};
 
 const price = n => n >= 1e7 ? compact.format(n) : n > 0 && n < .0001 ? n.toExponential(2) :
   n.toFixed(n < .01 ? 7 : n < 1 ? 5 : n < 10 ? 3 : 2);
@@ -114,7 +116,7 @@ export function practiceChart(){
     group('Additional overlays',average,toggle('Bands','Bollinger bands, 20 bars and two standard deviations','bands'),
       toggle('Grid','Horizontal grid lines','grid')),
     el('div',{class:'pc-periods'},windows('fast','EMA',[5,8,9,12,20,21,26,50]),windows('slow','SMA',[10,20,50,100,200])),
-    el('p',{},'Averages use the selected bar length. Bands show two standard deviations around the 20-bar mean. VWAP uses available volume in loaded history. Missing bars are skipped.'));
+    el('p',{},'Seconds use captured live trades. Averages use the selected bar length. Bands show two standard deviations around the 20-bar mean. VWAP uses available volume in loaded history. Missing bars are skipped.'));
   const settings=control(icon('M3 7h8m5 0h5M3 17h4m5 0h9M11 7a2.5 2.5 0 1 0 5 0 2.5 2.5 0 1 0-5 0M7 17a2.5 2.5 0 1 0 5 0 2.5 2.5 0 1 0-5 0'),
     'Chart settings',()=>{panel.hidden=!panel.hidden;settings.setAttribute('aria-expanded',String(!panel.hidden));});
   settings.setAttribute('aria-expanded','false');
@@ -139,10 +141,10 @@ export function practiceChart(){
 
   // Handle gestures are isolated from chart scrubbing. Edits remain local
   // until Apply, and cannot be submitted after switching or closing a trade.
-  let draft=null,drag=null;
-  const tradeKey=({id,position:p})=>p&&[id,p.tradeId,p.at,p.qty,p.guard?.stop,p.guard?.take,p.guard?.trail].join('|');
+  let draft=null,drag=null,failure='';
+  const tradeKey=({id,replay,position:p})=>p&&[id,replay,p.tradeId,p.at,p.qty,p.guard?.stop,p.guard?.take,p.guard?.trail].join('|');
   function edit(on){
-    drag=null;draft=on?tradeKey(data):null;
+    failure='';drag=null;draft=on?tradeKey(data):null;
     editor.hidden=!on;
     move.setAttribute('aria-expanded',String(on));
     for(const {key,handle,input} of [stops,targets]){
@@ -156,11 +158,11 @@ export function practiceChart(){
     const {mark,qty}=data.position,direction=Math.sign(qty);
     const stop=stops.read(),take=targets.read();
     const invalid=[stops,targets].some(l=>l.input.validity.badInput);
-    const error=invalid?'Enter valid prices.':
+    const error=failure?failure:invalid?'Enter valid prices.':
       stop!=null&&(!(stop>0)||(mark-stop)*direction<=0)?'Stop must be '+(qty>0?'below ':'above ')+price(mark)+'.':
       take!=null&&(!(take>0)||(take-mark)*direction<=0)?'Target must be '+(qty>0?'above ':'below ')+price(mark)+'.':'';
-    hint.textContent=error||'Drag or type a price. Clear to remove. First trigger closes the full position.'+
-      (data.position.guard?.trail?' Trailing stop stays active.':'');
+    updateLabel(hint,error||'Drag or type a price. Clear to remove. First trigger closes the full position.'+
+      (data.position.guard?.trail?' Trailing stop stays active.':''));
     hint.classList.toggle('down',!!error);
     const guard=data.position.guard;
     apply.disabled=!!error||!!drag||((guard?.stop??null)===stop&&(guard?.take??null)===take);
@@ -170,11 +172,12 @@ export function practiceChart(){
     validate();
     if(apply.disabled) return;
     try{
-      if(data.onProtect({stop:stops.read(),take:targets.read(),trail:data.position.guard?.trail})!==false) edit(false);
-    }catch(error){hint.textContent=error.message;}
+      if(data.onProtect({stop:stops.read(),take:targets.read(),trail:data.position.guard?.trail},data.position)!==false) edit(false);
+    }catch(error){failure=error.message;validate();}
   }
   function level(key,name){
-    const input=el('input',{type:'number',min:0,step:'any',inputmode:'decimal',placeholder:'Optional',oninput:schedule});
+    const adjust=()=>{failure='';schedule();};
+    const input=el('input',{type:'number',min:0,step:'any',inputmode:'decimal',placeholder:'Optional',oninput:adjust});
     const handle=button('',()=>input.focus(),'pc-handle pc-'+key,{hidden:true,'aria-label':'Move '+name});
     const read=()=>input.value===''?null:input.valueAsNumber;
     const suggested=()=>data.position.mark*(1+(key==='stop'?-.005:.005)*Math.sign(data.position.qty));
@@ -182,13 +185,13 @@ export function practiceChart(){
     const set=v=>{
       if(v<=0) return;
       input.value=String(Number(v.toFixed(clamp(4-Math.floor(Math.log10(v)),2,14))));
-      schedule();
+      adjust();
     };
     handle.addEventListener('touchstart',e=>e.stopPropagation(),{passive:true});
     handle.addEventListener('pointerdown',e=>{
       if(!geometry||!draft||drag||e.button!==0) return;
       handle.setPointerCapture(e.pointerId);
-      drag={id:e.pointerId,geometry,y:e.clientY,price:value()};
+      moved=false;drag={id:e.pointerId,geometry,y:e.clientY,price:value()};
     });
     handle.addEventListener('pointermove',e=>{
       if(e.pointerId!==drag?.id) return;
@@ -270,7 +273,7 @@ export function practiceChart(){
   }
 
   function setIntervalSeconds(n){
-    if(seconds===n) return;
+    if(seconds===n||n<60&&!hasSeconds(data)) return;
     seconds=n;
     geometry=windowSize=end=cursor=pinch=null;
     held.clear();
@@ -328,8 +331,8 @@ export function practiceChart(){
       lines=indicators(raw,bars,seconds,flags);
       dirty=false;
     }
-    symbol.textContent=data.blind?'Mystery':data.label||data.id?.split(':').at(-1)||'Market';
-    feed.textContent=data.blind?'Blind replay':data.replay?'Replay':data.source||'';
+    updateLabel(symbol,data.blind?'Mystery':data.label||data.id?.split(':').at(-1)||'Market');
+    updateLabel(feed,data.blind?'Blind replay':data.replay?'Replay':data.source||'');
     const total=bars.length;
     move.hidden=!(data.position?.mark>0&&data.onProtect&&total);
     if(draft) validate();
@@ -339,7 +342,7 @@ export function practiceChart(){
     const selected=cursor===null?right-1:clamp(bars.findLastIndex(b=>b[0]<=cursor),start,right-1);
     paintReadout(selected,lines);
     intervals.forEach((b,i)=>{
-      b.hidden=widths[i]<60&&!data.seconds?.length;
+      b.hidden=widths[i]<60&&!hasSeconds(data);
       pressed(b,seconds===widths[i]);
     });
     types.forEach((b,i)=>pressed(b,mode===['candles','line'][i]));
@@ -500,7 +503,7 @@ export function practiceChart(){
     if(draft) for(const {key,value,handle,read} of [stops,targets]){
       const v=value(),py=y(v),stop=key==='stop';
       handle.style.top=clamp(py,20,h-20)+'px';
-      handle.textContent=(read()>0?'':'＋ ')+(stop?'SL ':'TP ')+price(v);
+      updateLabel(handle,(read()>0?'':'＋ ')+(stop?'SL ':'TP ')+price(v));
       handle.classList.toggle('pc-suggest',!(read()>0));
       if(read()>0){
         ctx.setLineDash([6,3]);line(0,py,width,py,stop?negative:positive,1.5);ctx.setLineDash([]);
@@ -578,12 +581,14 @@ export function practiceChart(){
     node,actions,setActions,expanded,collapse:()=>expand(false),
     update(next){
       if(dead) return;
-      if(next.id!==data.id || !next.bars?.length || next.bars.at(-1)[0]<(data.bars?.at(-1)?.[0]??0)){
+      const family=seconds<60?'seconds':'bars';
+      if(next.id!==data.id || next.replay!==data.replay || !next[family]?.length ||
+          next[family].at(-1)[0]<(data[family]?.at(-1)?.[0]??0)){
         cursor=end=windowSize=pinch=null;
         held.clear();
       }
       if((next.interval===1||next.interval===5) && next.interval!==data.interval) setIntervalSeconds(next.interval*60);
-      if(seconds<60&&!next.seconds?.length) setIntervalSeconds(60);
+      if(seconds<60&&!hasSeconds(next)) setIntervalSeconds(60);
       if(draft&&(tradeKey(next)!==draft||!next.onProtect||!(next.position?.mark>0)||
         !(seconds<60?next.seconds:next.bars)?.length)) edit(false);
       data=next;

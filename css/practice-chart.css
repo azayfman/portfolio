@@ -75,19 +75,18 @@ html:has(.pc-expanded) #note { z-index:31 }
 .pc-expanded .pc-actions:not(:empty) { display:block }
 .pc-expanded .pc-stage { flex:1 0 165px }
 .practice-chart.pc-expanded .pc-stage canvas { position:absolute; inset:0; height:100% }
-@container (max-width: 440px) {
-  .practice-chart .pc-tools { display:grid; grid-template-columns:3fr 2fr }
-  .practice-chart .pc-tools .pc-group { min-width:fit-content }
+@container (max-width: 613px) {
+  .practice-chart .pc-tools { display:grid; grid-template-columns:minmax(max-content,3fr) minmax(max-content,2fr) }
   .practice-chart .pc-tools .pc-zoom { grid-column:1 }
 }
 @media(max-height:500px) and (orientation:landscape) {
-  .practice-chart.pc-expanded { display:grid; grid-template-columns:1fr 1fr; grid-template-rows:auto auto auto 1fr; gap:2px 10px }
+  .practice-chart.pc-expanded { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); grid-template-rows:auto auto auto 1fr; gap:2px 10px }
   .pc-expanded > * { grid-column:1/-1 }
   .pc-expanded .pc-details { grid-column:1; margin:0 }
   .pc-expanded .pc-candle { grid-column:2 }
   .pc-expanded .pc-stage { min-height:148px }
   .pc-expanded .pc-indicators { grid-column:1 }
-  .pc-expanded .pc-actions:not(:empty) { grid-column:2 }
+  .pc-expanded .pc-editor[hidden] + .pc-actions:not(:empty) { grid-column:2 }
   .pc-expanded .pc-control { min-height:33px }
 }
 
@@ -99,12 +98,12 @@ html:has(.pc-expanded) #note { z-index:31 }
 .practice-chart .pc-editor p { grid-column:1/-1; line-height:1.35 }
 .practice-chart .pc-editor .pc-control:last-child { background:var(--surface); color:var(--accent) }
 .practice-chart .pc-handle {
-  position:absolute; transform:translateY(-50%); padding:0 6px; min-height:40px; max-width:48%;
+  position:absolute; transform:translateY(-50%); padding:0 6px; min-height:40px; max-width:calc(50% - 32px);
   font-size:.75rem; font-weight:700; border-radius:12px; border:1px solid;
   cursor:ns-resize; touch-action:none; user-select:none; -webkit-user-select:none;
   -webkit-touch-callout:none; background:var(--surface); overflow-wrap:anywhere;
 }
 .practice-chart .pc-handle.pc-stop { left:0; color:var(--down) }
-.practice-chart .pc-handle.pc-take { right:0; color:var(--up) }
+.practice-chart .pc-handle.pc-take { right:60px; color:var(--up) }
 .practice-chart .pc-handle.pc-suggest { border-style:dashed }
 .practice-chart .pc-indicators .pc-control[aria-expanded=true] { background:var(--sunk) }
