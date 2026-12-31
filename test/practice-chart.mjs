@@ -23,6 +23,17 @@ try{
       chart.update({bars,id,blind:true,position:{avg:170,qty:2,guard:{stop:166}},
         orders:[{id,kind:'Limit',target:163}],fills:[{id,side:'buy',at:bars[70][0]+59000}]});
       window.testChart=chart;
+      const quick=document.createElement('button');
+      quick.textContent='Quick order';
+      fixture.append(quick);
+      chart.setActions(quick);
+      const seconds=[0,5,10,30,35].map((sec,i)=>{
+        const time=bars.at(-1)[0]+sec*1000,px=174+i;
+        return [time,px,px-1,px+1,px-1,time,i+1];
+      });
+      window.live={bars,id,seconds,source:'Stream · 1s',position:{avg:170,qty:2,mark:178,guard:{stop:175,take:180,trail:2,best:178}},
+        onProtect:g=>{window.protection=g;}};
+
     });
     const root=page.locator('.practice-chart'),plot=root.locator('canvas');
     const frame=()=>page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(()=>resolve()))));
@@ -73,10 +84,76 @@ try{
     await select('Candles');
     await select('Fit');
     assert.equal(await pan.isVisible(),false);
+    assert.equal(await root.getByRole('button',{name:'Five-second bars'}).count(),0);
+    await select('Expand chart');
+    assert.equal(await root.getByRole('button',{name:'Quick order'}).count(),1);
+    assert.doesNotMatch(await root.innerHTML(),/AAPL|2025/);
+    assert.match(await root.textContent(),/Blind replay/);
+    await page.keyboard.press('Escape');
+    await frame();
+    assert.equal(await root.getByRole('button',{name:'Quick order'}).count(),0);
+    assert.equal(await page.getByRole('button',{name:'Quick order'}).count(),1);
+    await select('Chart settings');
+    await root.getByLabel('EMA bars').selectOption('12');
+    await select(/SMA 20/);
+    await select(/Bollinger/);
+    await fits(root);
+    assert.match(await plot.getAttribute('aria-valuetext'),/EMA 172.50.*SMA 168.50.*Bands 156.97–180.03/);
+    await select('Chart settings');
+
+    await page.evaluate(()=>window.testChart.update(window.live));
+    await frame();
+    await fits(root);
+    await select('Five-second bars');
+    assert.equal(await index(),'5');
+    assert.match(await plot.getAttribute('aria-valuetext'),/10:48:35 ET, .*close 178.00/);
+    await select('Fifteen-second bars');
+    assert.equal(await index(),'2'); // skip the empty 15-30s bucket
+    assert.match(await plot.getAttribute('aria-valuetext'),/10:48:30 ET, open 176.00, high 179.00, low 176.00, close 178.00, Vol 9/);
+    await select('Thirty-second bars');
+    assert.equal(await index(),'2');
+    await select('Expand chart');
+    await fits(root);
+    assert.match(await root.textContent(),/AAPLStream/);
+    await select('Adjust linked exits on chart');
+    await fits(root);
+    const stop=root.locator('.pc-stop');
+    if(engine==='chromium'){
+      const {x,y,width,height}=await stop.boundingBox();
+      const client=await page.context().newCDPSession(page);
+      const touch=(type,touchPoints)=>client.send('Input.dispatchTouchEvent',{type,touchPoints});
+      const center={x:x+width/2,y:y+height/2};
+      await touch('touchStart',[center]);
+      await touch('touchMove',[{...center,y:center.y+25}]);
+      await touch('touchEnd',[]);
+    }else await stop.press('ArrowDown');
+    await frame();
+    const value=Number(await root.getByLabel('Stop-loss ($)').inputValue());
+    assert.ok(value<175 && value>0);
+    assert.equal(await page.evaluate(()=>window.protection),undefined);
+    await select('Apply exits');
+    assert.deepEqual(await page.evaluate(()=>window.protection),{stop:value,take:180,trail:2});
+    await page.evaluate(()=>window.testChart.update({...window.live,seconds:[],position:{avg:180,mark:178,qty:-2}}));
+    await frame();
+    assert.equal(await index(),'79');
+    await select('Adjust linked exits on chart');
+    const apply=root.getByRole('button',{name:'Apply exits'});
+    await root.getByLabel('Take-profit ($)').fill('190');
+    await frame();
+    assert.ok(await apply.isDisabled());
+    await root.getByLabel('Take-profit ($)').fill('165');
+    await frame();
+    assert.ok(await apply.isEnabled());
+    await page.evaluate(()=>window.testChart.update({...window.live,position:null}));
+    await frame();
+    assert.equal(await apply.isVisible(),false);
+    await select('Exit fullscreen');
     await page.evaluate(()=>window.testChart.update({id:'crypto:BTC',bars:[]}));
     await frame();
     assert.match(await plot.getAttribute('aria-valuetext'),/Waiting/);
+    await select('Expand chart');
     await page.evaluate(()=>window.testChart.destroy());
+    assert.equal(await page.locator('#view').evaluate(node=>node.inert),false);
     assert.deepEqual(errors,[]);
     await page.close();
   }
