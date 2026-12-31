@@ -120,3 +120,17 @@ test('overlapping periodic events send one summary and separate responses from o
   assert.equal(notices.length,1);
   assert.match(notices[0].body,/1 open rumor entry · 1 possible follow-up since/);
 });
+
+test('fresh headlines cannot advance the alert clock when journal publication failed',async()=>{
+  const {context,notices,disk,run}=worker('pf-public-journal');
+  const now=Date.now(),key='https://azayfman.github.io/portfolio/journal-notice';
+  disk.set(key,String(now-8000));
+  const data={made:new Date(now-100).toISOString(),journalCurrent:false,journal:[{symbol:'ABC',seen:now-500}]};
+  context.fetch=async()=>Response.json(data);
+  await run();
+  assert.equal(disk.get(key),String(now-8000));
+  assert.equal(notices.length,0);
+  data.journalCurrent=true;
+  await run();
+  assert.equal(notices.length,1);
+});

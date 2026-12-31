@@ -1,7 +1,7 @@
 // Keeps the app itself on the device so it opens with no connection. Prices are not handled here: see js/store.js.
 // VERSION is a fingerprint of the files below. Run "node tools/stamp.mjs" after changing any of them,
 // or installed copies will stay on the old version.
-const VERSION = 'a67f3e378bf0';
+const VERSION = 'c0126732b426';
 const FILES = [
   'index.html', 'manifest.webmanifest', 'css/app.css', 'fonts/dm-sans.woff2', 'js/pulse.js',
   'js/import.js', 'js/statement.js', 'js/accounts.js', 'js/reports.js', 'js/cash.js', 'js/insights.js', 'js/vault.js', 'js/snapshots.js', 'js/encrypted.js', 'js/lock.js', 'js/background.js', 'js/logos.js', 'js/app.js', 'js/theme.js', 'js/store.js', 'js/providers.js', 'js/sync.js', 'js/math.js',
@@ -67,7 +67,9 @@ async function checkJournal() {
   const response=await fetch('https://raw.githubusercontent.com/azayfman/portfolio/news-data/latest.json',
     {credentials:'omit',cache:'no-store',referrerPolicy:'no-referrer'});
   if (!response.ok) return;
-  const {journal,made}=await response.json(), through=Date.parse(made);
+  const {journal,made,journalCurrent,journalMade}=await response.json();
+  if (journalCurrent===false) return;
+  const through=Date.parse(journalMade ?? made);
   if (!Array.isArray(journal) || !(through>since) || through>Date.now()+60000 || through<Date.now()-86400000) return;
   const recent=t=>Number.isFinite(t) && t>since && t<=through;
   let leads=0, updates=0;

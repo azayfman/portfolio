@@ -77,6 +77,8 @@ export function journal() {
   draw();
   return el('details',{id:'rumor-outcomes',class:'card',open:expanded,ontoggle:e=>{expanded=e.target.open;}},
     el('summary',{},'Rumor outcomes · 90 days'),el('div',{class:'stack inside'},
+      store.news?.journalDelayed ? el('p',{class:'notice'},'The latest headlines could not be checked against the stock scan. Showing earlier observations.') : null,
+      store.news?.journalMade ? note('Journal checked '+when(store.news.journalMade)) : null,
       note('Paper observations from enabled publishers across the daily stock scan. Personal feeds and screener filters are excluded.'),
       rows.length<all.length ? note((all.length-rows.length)+' observations hidden by News source settings.') : null,
       chosen,cost,note('Costs apply to both sides of the stock trade. SPY uses gross price returns.'),body,

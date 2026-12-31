@@ -231,12 +231,13 @@ async function main(output, previousFile, scanFile, archiveFile, archiveOutput) 
   const items = merge(results.map(r => r.status === 'fulfilled' && r.value.length ? r.value : null), previous);
   if (!items.length) throw new Error('Nothing to publish');
   const sources = [...new Set(items.map(n => SOURCES[n.from][0]))];
-  let journal = prior.journal ?? [], stocks=[];
+  let journal = prior.journal ?? [], stocks=[], journalCurrent=false;
   if (scanFile && existsSync(scanFile)) {
     try {
       const scan = readScan(JSON.parse(readFileSync(scanFile, 'utf8')));
       stocks=scan.stocks;
       journal = trials(journal, items, scan, Date.now());
+      journalCurrent=true;
     } catch (err) { console.warn('Keeping previous rumor journal', err.message); }
   }
   if (archiveOutput) {
@@ -245,7 +246,10 @@ async function main(output, previousFile, scanFile, archiveFile, archiveOutput) 
     writeFileSync(archiveOutput,JSON.stringify(archive));
     console.log(archive.items.length+' archived event headlines');
   }
-  writeFileSync(output, JSON.stringify({journal, made: new Date().toISOString(), sources, failedFeeds, failures, items}));
+  const made=new Date().toISOString();
+  const journalMade=journalCurrent ? made : prior.journalMade ?? prior.made ?? null;
+  if (!journalCurrent) console.warn('::warning::Rumor journal did not refresh. Retaining earlier observations.');
+  writeFileSync(output, JSON.stringify({journal,journalMade,journalCurrent,made,sources,failedFeeds,failures,items}));
   console.log(`${items.length} headlines from ${sources.length} sources`);
 }
 if (import.meta.url === pathToFileURL(process.argv[1]).href) await main(...process.argv.slice(2));
