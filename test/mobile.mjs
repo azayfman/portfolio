@@ -257,13 +257,15 @@ try {
     await page.getByText('Update from Robinhood',{exact:true}).click();
     const [chooser]=await Promise.all([page.waitForEvent('filechooser'),click('Choose Robinhood CSV',page)]);
     const beforeUpdate=await page.evaluate(()=>localStorage['pf:state']);
-    const updatePrompt=page.waitForEvent('dialog');
-    const uploading=chooser.setFiles({name:'activity.csv',mimeType:'text/csv',buffer:Buffer.from(
+    // Record and cancel the async file preview without blocking WebKit's file chooser.
+    await page.evaluate(()=>{
+      const original=window.confirm;
+      window.confirm=message=>{ window.importPreview=message; window.confirm=original; return false; };
+    });
+    await chooser.setFiles({name:'activity.csv',mimeType:'text/csv',buffer:Buffer.from(
       'Activity Date,Process Date,Settle Date,Instrument,Description,Trans Code,Quantity,Price,Amount\n1/2/2025,,,AAPL,Apple,Buy,1,$20,($20)')});
-    const confirmation=await updatePrompt;
-    assert.match(confirmation.message(),/Robinhood USD activity/);
-    await confirmation.dismiss();
-    await uploading;
+    await page.waitForFunction(()=>!!window.importPreview);
+    assert.match(await page.evaluate(()=>window.importPreview),/Robinhood USD activity/);
     assert.equal(await page.evaluate(()=>localStorage['pf:state']),beforeUpdate);
     await page.getByText('Protected backup',{exact:true}).click();
     await page.getByText('Use a synced folder',{exact:true}).click();
