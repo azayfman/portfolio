@@ -81,3 +81,17 @@
   border-radius: 12px;
   font-size: .9rem;
 }
+.ps-bar {
+  display: flex;
+  gap: 2px;
+  overflow: hidden;
+  height: 7px;
+  border-radius: 4px;
+  margin: 8px 0 16px;
+}
+.ps-win { background: var(--positive); }
+.ps-loss { background: var(--negative); }
+.ps-flat { background: var(--soft); }
+.ps-history { display: block; width: 100%; margin: 16px 0 8px; stroke-width: 2; }
+.ps-history line { stroke: var(--soft); stroke-width: 1; stroke-dasharray: 2 4; }
+.ps-hero figcaption { font-size: .78rem; }

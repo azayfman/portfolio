@@ -57,6 +57,41 @@ function groups(title,rows){
     el('span',{},r.title,el('small',{},r.n+' '+(r.n===1?'exit':'exits')+' · '+rate(r.wins,r.n)+' won')),pnl(r.profit))));
 }
 
+function outcomes(wins,losses,flat){
+  const counts=[wins,losses,flat];
+  const words=[wins===1?'win':'wins',losses===1?'loss':'losses','flat'];
+  const parts=counts.map((n,i)=>{
+    if(!n) return null;
+    const part=el('span',{class:['ps-win','ps-loss','ps-flat'][i]});
+    part.style.flex=String(n);
+    return part;
+  });
+  return [fine(counts.map((n,i)=>n+' '+words[i]).join(' · ')),el('div',{class:'ps-bar','aria-hidden':'true'},parts)];
+}
+
+// Every exit has equal spacing. Including the initial zero keeps the baseline
+// meaningful even if all the realized outcomes have the same sign.
+function realizedHistory(exits){
+  if(exits.length<2) return null;
+  const values=[0];
+  let peak=0,low=0;
+  for(const f of exits){
+    const total=values.at(-1)+f.profit;
+    peak=Math.max(peak,total);low=Math.min(low,total);
+    values.push(total);
+  }
+  const y=n=>peak===low?38:5+66*(peak-n)/(peak-low);
+  const line=values.map((n,i)=>(300*i/exits.length).toFixed(2)+','+y(n).toFixed(2)).join(' ');
+  const svg=(name,attrs)=>{
+    const node=document.createElementNS('http://www.w3.org/2000/svg',name);
+    for(const [key,value] of Object.entries(attrs)) node.setAttribute(key,value);
+    return node;
+  };
+  const plot=svg('svg',{viewBox:'0 0 300 76','aria-hidden':'true',class:'ps-history '+tone(values.at(-1))});
+  plot.append(svg('line',{x1:0,x2:300,y1:y(0),y2:y(0)}),svg('polyline',{points:line}));
+  return el('figure',{},plot,el('figcaption',{class:'fine'},'Realized P&L by exit · Low '+change(low)+' · High '+change(peak)));
+}
+
 function results({book,benchmark}){
   const {value,open}=totals(book),net=value-book.initial, s=summary(book.fills);
   const exits=book.fills.filter(f=>f.profit!=null);
@@ -67,7 +102,7 @@ function results({book,benchmark}){
     grid(metric('Equity',money(value)),metric('Starting cash',money(book.initial)),
       metric('Realized',pnl(book.realized)),metric('Open P&L',pnl(open)),
       Number.isFinite(benchmark)?[metric('SPY return',percent(benchmark,1)),
-        metric('Gap vs SPY',((net/book.initial-benchmark)*100).toFixed(2)+' pp')]:null));
+        metric('Gap vs SPY',((net/book.initial-benchmark)*100).toFixed(2)+' pp')]:null),realizedHistory(exits));
   const costs=el('details',{},el('summary',{},'Trading costs'),grid(
     metric('Fill difference',money(s.cost-fee)),metric('Fees',money(fee)),metric('Financing',money(book.financing??0))),
     fine('Fill difference is the absolute gap between the fill and reference prices times quantity. Realized and open P&L include fees. Total P&L also deducts financing.'));
@@ -77,7 +112,7 @@ function results({book,benchmark}){
   const netExits=exits.reduce((sum,f)=>sum+f.profit,0);
   return [hero,
     el('section',{class:'ps-group'},el('h3',{},'Closed trades'),
-      fine(s.wins+' wins · '+losses+' losses · '+(s.count-s.wins-losses)+' flat'),
+      outcomes(s.wins,losses,s.count-s.wins-losses),
       grid(metric('Win rate',rate(s.wins,s.count)),
         metric('Profit factor',s.wins && !losses?'No losses':ratio(s.factor)),
         metric('Average win',s.avgWin==null?'—':pnl(s.avgWin)),
@@ -90,10 +125,10 @@ function results({book,benchmark}){
     el('section',{class:'ps-group'},el('h3',{},'Rumor vs news'),
       grid(paired.map((row,i)=>metric(i?'News':'Rumor',row?
         [pnl(row.profit),el('small',{},row.wins+' of '+row.n+' won')]: '—'))),
-      fine('Use Rumor or News when entering a trade to compare them here.')),
+      paired.every(Boolean)?null:fine('Use Rumor or News when entering a trade to compare them here.')),
     tags.length?groups('Other strategies',tags):null,
     groups('Entry hours',s.byHour),
-    fine('Ranked by realized P&L. Hours use the first entry in Eastern time. Mixed combines positions built with different tags.')];
+    fine('Ranked by realized P&L. Hours use the first entry in Eastern time.'+(tags.some(r=>r.title==='Mixed')?' Mixed combines positions built with different tags.':''))];
 }
 
 function fillItem(f,blind){
@@ -158,7 +193,7 @@ function exits({book,blind,id,bars}){
     more.hidden=i===entries.length;
   }
   append();
-  return [el('h3',{},label),fine('Through the latest visible bar at '+time(bars.at(-1)[0],blind)+'. Only exits within this chart are included.'),
+  return [el('h3',{},label),fine('Through the latest visible bar at '+time(bars.at(-1)[0],blind)+'. Only exits and prices within this chart are included.'),
     fine('Best extra gain uses the most favorable later price. The second figure compares holding until the latest price with exiting. Both use the exit reference and exclude new costs.'),
     list,more];
 }
