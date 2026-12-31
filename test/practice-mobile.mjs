@@ -54,7 +54,7 @@ try {
     const button=page.locator('#tabs button[data-tab='+name+']');
     await button.click();
     await page.locator('#tabs button[data-tab='+name+'][aria-current=page]').waitFor();
-    await connections(name==='trade'?1:0);
+    await connections(1);
   };
   const ledger=()=>page.evaluate(()=>{
     const {items,cash,cashLedger,flows}=JSON.parse(localStorage['pf:state']);
@@ -182,14 +182,14 @@ try {
   await view.locator('.pt-positions').getByText(/Long 0.1 ·/).waitFor();
   await fits(view);
 
-  // Replay must pause the live feed and keep separate settings, positions
+  // Replay must monitor live positions and keep separate settings, positions
   // and fills. A blind session reveals its identity only at close.
   const replay=()=>page.evaluate(()=>JSON.parse(localStorage['pf:practice']).replay);
   await click('Replay',header);
   await click('Start replay');
-  await connections(0);
+  await connections(1);
   const liveBeforeReplay=await book();
-  await view.getByText(/Blind replay/).waitFor();
+  await view.locator('.pt-source').filter({hasText:/Blind replay/}).waitFor();
   await view.locator('canvas[aria-valuemax="30"]').waitFor();
   const {id,tape}=await replay();
   assert.ok(!(await view.innerText()).includes(tape.date));

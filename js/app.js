@@ -215,6 +215,10 @@ applyTheme();
 drawCharts();
 app.render(); // saved prices first, before any network
 markTab();
+// Restore open orders even when the first screen is Portfolio.
+if(tab!=='trade'&&disk.getItem('pf:practice')){
+  import('./practice.js').then(m=>{activePractice=m;m.resumeTrading();}).catch(e=>toast(e.message));
+}
 wake();
 setTimeout(keepEstimates, 20_000);
 setInterval(() => { if (visible()) keepEstimates(); }, 30 * 60_000);

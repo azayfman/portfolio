@@ -4,16 +4,16 @@ import {disk} from './accounts.js';
 import {el,store,toast} from './core.js';
 import {price} from './math.js';
 import {actions,fresh} from './practice-engine.js';
-import {activeIds,liveBar,liveTick,openPractice,rollover,tradable,sessionEnd} from './practice-account.js';
+import {accountsOf,accountName,eligible,extendedHours,isExtended,activeIds,liveBar,liveTick,openPractice,rollover,tradable,sessionEnd} from './practice-account.js';
 import {connectPractice,minuteBars} from './practice-feed.js';
 import {advance,replayQuote,bundled} from './practice-replay.js';
 import {workspace} from './practice-view.js';
 
-let leave;
-export function leavePractice(){leave?.();leave=null;}
+let service;
+export function leavePractice(){service?.detach();}
+export function resumeTrading(){service??=start();}
 export function practiceView(){
-  leavePractice();
-  try{return [start()];}
+  try{resumeTrading();return [service.attach()];}
   catch(e){return [el('p',{class:'error'},'Unable to open Trade. '+e.message)];}
 }
 function start(){
@@ -22,9 +22,26 @@ function start(){
   const done=()=>replay()&&run().index===run().tape.bars.length-1;
   const blind=()=>run().blind&&!done();
   const label=id=>blind()?'Mystery':id.split(':')[1];
-  let quotes={},status={},history={},prints=[],ohlcError='',feed,subscribed='',controller,player,watcher,failure='',dirty=false,ended=false;
+  let quotes={},status={},history={},prints=[],ohlcError='',feed,subscribed='',controller,player,watcher,failure='',dirty=false,view,scanIds=[],gap='';
+  let seconds={},feedKey,feedExtended,sound;
   let benchmarkBars,paintTimer,lastSave=0;
   const quote=id=>replay()?replayQuote(run().tape,run().index):quotes[id];
+  const liveBooks=()=>accountsOf(state()).map(a=>a.live.book);
+  const monitored=b=>[...activeIds(b),...(b.alerts||[]).map(a=>a.id)];
+  const exposed=()=>liveBooks().some(b=>monitored(b).length);
+  function enableSounds(){
+    try{
+      sound??=new (window.AudioContext||window.webkitAudioContext)();
+      sound.resume().catch(()=>{});
+    }catch{}
+  }
+  function ping(warning=false){
+    if(sound?.state!=='running') return;
+    const tone=sound.createOscillator(),gain=sound.createGain(),t=sound.currentTime;
+    tone.frequency.value=warning?330:880;
+    gain.gain.setValueAtTime(.065,t);gain.gain.exponentialRampToValueAtTime(.0001,t+.18);
+    tone.connect(gain).connect(sound.destination);tone.start(t);tone.stop(t+.2);
+  }
   const bars=()=>replay()?run().tape.bars.slice(0,run().index+1):history[run().id]||[];
   function benchmark(){
     if(replay()) return benchmarkBars?benchmarkBars[run().index][1]/benchmarkBars[29][1]-1:null;
@@ -37,20 +54,23 @@ function start(){
     if(!navigator.onLine||document.hidden) return 'Live trading paused';
     const now=Date.now();
     if(id.startsWith('stock:')&&!store.state.key) return 'Add a Finnhub key in Settings for live stocks.';
-    if(!tradable(id,now)) return 'US market closed · regular hours only';
+    const b=run().book;
+    if(!tradable(id,now,extendedHours(b))) return extendedHours(b)?'US market closed':'US market closed · regular hours only';
     if(run().book.challenge==='Day trading'&&sessionEnd(id,now)-now<=60000) return 'Closing positions for the day';
-    if(!fresh(quotes[id],now)||!tradable(id,quotes[id].at)) return quotes[id]?'Price stale · waiting for a new trade':status[id]||'Waiting for a fresh price';
+    if(!eligible(b,quotes[id],now)) return quotes[id]?'Price stale · waiting for a new trade':status[id]||'Waiting for a fresh price';
     return '';
   }
-  function notify(events){
+  function notify(events,owner=null){
     if(!events.length) return;
     const f=events.at(-1);
-    toast(f.failed?'Order #'+f.num+' canceled · '+f.failed:
-      f.price?(events.length>1?events.length+' fills · ':'')+f.reason+' · '+actions[f.side]+' '+f.qty+' '+label(f.id)+' at '+price(f.price):
-      f.kind+' order #'+f.num+' placed');
+    const background=owner&&(owner!==state()||replay());
+    if((owner?.live??run()).book.sounds) ping(!!f.failed||/margin|stop|loss/i.test(f.reason));
+    toast((background?accountName(owner)+' · Live · ':'')+(f.failed?'Order #'+f.num+' canceled · '+f.failed:
+      f.price?(events.length>1?events.length+' fills · ':'')+f.reason+(f.partial?' · partial':'')+' · '+actions[f.side]+' '+f.qty+' '+(owner?f.id.split(':')[1]:label(f.id))+' at '+price(f.price):
+      f.kind+' order #'+f.num+' placed'));
   }
   function edit(change){
-    if(ended||failure) throw Error(failure||'Trading is closed.');
+    if(failure) throw Error(failure||'Trading is closed.');
     const result=account.edit((d,r)=>{
       if(d.mode==='live') rollover(r.book,Date.now());
       return change(d,r);
@@ -61,12 +81,11 @@ function start(){
   }
   function paint(){
     clearTimeout(paintTimer);paintTimer=null;
-    if(ended) return;
-    view.update();
+    view?.update();
     if(watcher&&!watcher()) watcher=null;
   }
   function paintSoon(){
-    if(!paintTimer&&!ended) paintTimer=setTimeout(paint,140);
+    if(view&&!paintTimer) paintTimer=setTimeout(paint,65);
   }
   function pause(){clearInterval(player);player=null;}
   function stop(){
@@ -97,41 +116,65 @@ function start(){
     paint();
   }
   function onQuote(q){
-    if(ended||failure||replay()||document.hidden||!navigator.onLine) return;
-    const now=Date.now(),b=run().book;
-    if(q.at<b.positions[q.id]?.asOf||q.at<quotes[q.id]?.at||!fresh(q,now)||!tradable(q.id,q.at)||!tradable(q.id,now)) return;
-    if(q.id===run().id){
-      prints.unshift({...q,move:q.price-(quotes[q.id]?.price??q.price)});
+    if(failure||document.hidden||!navigator.onLine) return;
+    const now=Date.now(),id=q.id,prior=quotes[id];
+    if(q.at<prior?.at||!fresh(q,now)||!tradable(id,q.at,feedExtended)||!tradable(id,now,feedExtended)) return;
+    if(view&&!replay()&&id===run().id){
+      prints.unshift({...q,move:q.price-(prior?.price??q.price)});
       if(prints.length>20) prints.pop();
     }
-    quotes[q.id]=q;
-    liveBar(history[q.id]??=[],q);
-    if(b.challenge==='Beat SPY'&&q.id===spy){
-      b.baseline??=q.price;
-      b.start??=q.at;b.spyMark=q.price;dirty=true;
-    }
-    if(b.positions[q.id]||b.orders.some(o=>o.id===q.id)){
+    quotes[id]=q;
+    liveBar(history[id]??=[],q);
+    liveBar(seconds[id]??=[],q,5000);
+    for(const owner of accountsOf(state())){
+      const b=owner.live.book;
+      if(b.challenge==='Beat SPY'&&id===spy&&eligible(b,q,now)&&!isExtended(id,now)){
+        b.baseline??=q.price;b.start??=q.at;b.spyMark=q.price;dirty=true;
+      }
+      const watching=b.alerts?.some(a=>a.id===id);
+      if(!watching&&!b.positions[id]&&!b.orders.some(o=>o.id===id)) continue;
+      if(!eligible(b,q,now)) continue;
+      const triggered=watching?b.alerts.filter(a=>a.id===id&&(a.above?q.price>=a.target:q.price<=a.target)):[];
+      if(triggered.length) b.alerts=b.alerts.filter(a=>!triggered.includes(a));
       const events=liveTick(b,q,now);
       dirty=true;
-      if(events.length){persist();if(!failure) notify(events);}
+      if(events.length||triggered.length){
+        persist();
+        if(failure) return;
+        if(triggered.length){
+          if(b.sounds) ping();
+          toast(accountName(owner)+' · '+id.split(':')[1]+' hit '+price(triggered[0].target)+' · '+price(q.price));
+        }
+        notify(events,owner);
+      }
     }
     paintSoon();
   }
   function subscribe(){
-    if(replay()||failure||document.hidden||!navigator.onLine||ended) return;
-    const {id,book}=run();
-    const ids=[...new Set([id,...activeIds(book),...(book.challenge==='Beat SPY'?[spy]:[])])].sort();
+    if(failure||document.hidden||!navigator.onLine) return;
+    const books=liveBooks(),live=view&&!replay();
+    const ids=[...new Set([...books.flatMap(monitored),...(live?[run().id,...scanIds]:[]),
+      ...(books.some(b=>b.challenge==='Beat SPY'&&(monitored(b).length||live&&b===run().book))?[spy]:[])])].sort();
+    const key=store.state.key,extended=books.some(extendedHours);
+    if(key!==feedKey||extended!==feedExtended){
+      feed?.();feed=null;subscribed='';feedKey=key;feedExtended=extended;
+    }
     if(subscribed===ids.join()) return;
-    feed?.();subscribed=ids.join();
-    feed=connectPractice({ids,key:store.state.key,onQuote,onStatus:(id,text)=>{status[id]=text;paintSoon();}});
+    subscribed=ids.join();
+    for(const id of Object.keys(quotes)) if(!ids.includes(id)){delete quotes[id];delete status[id];}
+    if(!ids.length){feed?.();feed=null;return;}
+    if(feed) feed.update(ids);
+    else feed=connectPractice({ids,key,extended,onQuote,onStatus:(id,text)=>{status[id]=text;paintSoon();}});
   }
   function clock(){
-    if(ended||failure||document.hidden) return;
+    if(failure||document.hidden||(!view&&!feed&&!exposed())) return;
     if(account.conflict()) return halt(Error('Trading account changed in another tab. Reload to continue.'));
-    if(replay()) return;
-    const b=run().book,n=b.orders.length,day=b.day,missed=b.missed;
-    rollover(b,Date.now());
-    if(b.day!==day||b.orders.length!==n||b.missed!==missed) dirty=true;
+    for(const b of liveBooks()){
+      if(!monitored(b).length&&!(view&&!replay()&&b===run().book)) continue;
+      const n=b.orders.length,day=b.day,missed=b.missed;
+      rollover(b,Date.now());
+      if(b.day!==day||b.orders.length!==n||b.missed!==missed) dirty=true;
+    }
     if(Date.now()-lastSave>=3000) persist();
     subscribe();paint();
   }
@@ -139,7 +182,7 @@ function start(){
     if(!navigator.onLine||document.hidden||(id.startsWith('stock:')&&!store.state.chartKey)) return;
     const {signal}=controller=new AbortController();
     try{
-      const prior=await minuteBars(id,{chartKey:store.state.chartKey,signal});
+      const prior=await minuteBars(id,{chartKey:store.state.chartKey,signal,extended:extendedHours(run().book)});
       if(signal.aborted) return;
       const all=new Map([...(history[id]||[]),...prior].map(bar=>[bar[0],bar]));
       history[id]=[...all.values()].sort((a,b)=>a[0]-b[0]).slice(-1440);
@@ -147,32 +190,38 @@ function start(){
     paintSoon();
   }
   function restart(){
-    stop();ohlcError='';benchmarkBars=null;
-    if(failure||ended) return;
-    if(replay()){
+    pause();controller?.abort();ohlcError='';benchmarkBars=null;prints=[];scanIds=[];
+    if(failure){paint();return;}
+    if(view&&replay()){
       if(run().tape.source==='Marilux') benchmarkBars=bundled('SPY '+run().tape.date).bars;
-    }else{
-      clock();if(!failure) historyFor(run().id);
-    }
-    view.reset();paint();
+    }else if(view) historyFor(run().id);
+    view?.reset();clock();
   }
   const ctx={state,replay,run,done,blind,label,quote,bars,benchmark,block,notify,edit,restart,step,play,pause,
+    enableSounds,ping,gap:()=>gap,ack:()=>{gap='';paint();},seconds:()=>replay()?[]:seconds[run().id]||[],
+    scan:ids=>{scanIds=ids;subscribe();},series:id=>history[id]||[],status:id=>status[id],
     prints:()=>prints,playing:()=>!!player,watch:fn=>{watcher=fn;},error:()=>failure,historyError:()=>ohlcError};
-  const view=workspace(ctx);
-  function suspend(){persist();stop();paintSoon();}
+  function suspend(){
+    if(exposed()) gap='Monitoring paused while hidden or offline. Missed triggers cannot be recovered.';
+    persist();stop();paintSoon();
+  }
   function visibility(){if(document.hidden) suspend();else restart();}
-  function restore(e){if(e.persisted) restart();}
-  const timer=setInterval(clock,1000);
   document.addEventListener('visibilitychange',visibility);
-  addEventListener('pagehide',suspend);addEventListener('pageshow',restore);
+  addEventListener('pagehide',suspend);addEventListener('pageshow',e=>{if(e.persisted) restart();});
   addEventListener('online',restart);addEventListener('offline',suspend);
-  leave=()=>{
-    ended=true;persist();stop();clearInterval(timer);clearTimeout(paintTimer);
-    document.removeEventListener('visibilitychange',visibility);
-    removeEventListener('pagehide',suspend);removeEventListener('pageshow',restore);
-    removeEventListener('online',restart);removeEventListener('offline',suspend);
-    view.destroy();
-  };
-  try{restart();}catch(e){leavePractice();throw e;}
-  return view.node;
+  document.addEventListener('pointerdown',()=>{if(liveBooks().some(b=>b.sounds)||run().book.sounds) enableSounds();});
+  setInterval(clock,1000);
+  function detach(){
+    pause();controller?.abort();persist();watcher=null;scanIds=[];
+    view?.destroy();view=null;subscribe();
+  }
+  function attach(){
+    if(view) detach();
+    view=workspace(ctx);restart();return view.node;
+  }
+  if(exposed()){
+    gap='Monitoring resumed. Orders could miss prices while the app was closed.';
+    clock();
+  }
+  return {attach,detach};
 }

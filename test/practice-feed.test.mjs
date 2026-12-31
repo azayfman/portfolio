@@ -202,7 +202,7 @@ test('bad dates, missing keys, cancellations and provider limits are actionable'
 });
 
 test('moving between symbols preserves active connections, trade IDs and subscriptions',async t=>{
-  const f=await feed(t,['crypto:BTC'],null,()=>new Promise(()=>{}));
+  const f=await feed(t,['crypto:BTC'],null,async()=>response({}));
   const [ws]=f.sockets;
   ws.open();
   const trade={product_id:'BTC-USD',type:'match',price:'99',time:new Date(now),trade_id:9};
