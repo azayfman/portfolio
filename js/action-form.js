@@ -1,6 +1,6 @@
 import {money} from './math.js';
 import {app, button, dateName, el, store, wake} from './core.js';
-import {mergerPreview, spinOffPreview, actionFacts, validActions, validConversions, symbolOn} from './corporate.js';
+import {fractionalSettlement, mergerPreview, spinOffPreview, actionFacts, validActions, validConversions, symbolOn} from './corporate.js';
 import {settle, splitLabel, today} from './trades.js';
 import {cleanAmount, cleanSymbol} from './store.js';
 
@@ -88,6 +88,21 @@ function conversionForm(item) {
 
 }
 
+function fractions(lots) {
+  const price=el('input',{inputmode:'decimal',placeholder:'USD'});
+  const pool=el('input',{type:'checkbox',checked:true});
+  const output=el('p',{'aria-live':'polite'});
+  const update=()=>{
+    const r=fractionalSettlement(lots.map(l=>l.shares),cleanAmount(price.value),pool.checked);
+    output.textContent=r ? r.whole+' whole shares · '+Number(r.fraction.toPrecision(10))+
+      ' shares paid out · '+money(r.payment)+' cash in lieu' : 'Enter a positive cash-in-lieu price.';
+  };
+  return el('details',{oninput:e=>{e.stopPropagation();update();}},el('summary',{},'Cash in lieu of fractions'),
+    el('label',{},'Broker payment per whole share',price),
+    el('label',{class:'toggle'},'Pool lots before rounding',pool),
+    el('p',{class:'fine'},'Turn off for per-lot rounding. Based on the broker’s price before fees and taxes.'),output);
+}
+
 function spinOffForm(item) {
   const asOf=el('input',{type:'date',max:new Date(today()).toISOString().slice(0,10),required:true});
   const ratio=el('input',{inputmode:'decimal',required:true});
@@ -102,7 +117,7 @@ function spinOffForm(item) {
     }
     output.replaceChildren(el('b',{},'Original basis · '+money(r.basis)),
       ...r.lots.map(l=>el('div',{},dateName(l.date)+' · '+Number(l.shares.toPrecision(10))+' new shares',
-        el('p',{class:'fine'},'New basis '+money(l.child)+' · Retained basis '+money(l.parent)))));
+        el('p',{class:'fine'},'New basis '+money(l.child)+' · Retained basis '+money(l.parent)))),fractions(r.lots));
   }
   return el('details',{},el('summary',{},'Spin-off worksheet'),
     el('form',{onsubmit:preview,oninput:()=>output.replaceChildren()},
@@ -121,14 +136,16 @@ function mixedOfferForm(item) {
   function preview(e) {
     e.preventDefault();
     const r=mergerPreview(item,store.facts[item.id],Date.parse(date.value),
-      cleanAmount(ratio.value),cleanAmount(cash.value),cleanAmount(price.value));
+      cleanAmount(ratio.value),cleanAmount(cash.value),cleanAmount(price.value),true);
     if (!r) {
       result.textContent='Check positive terms, eligibility date, trade costs and split history.';
       return;
     }
     result.replaceChildren(el('b',{},'Total offer value · '+money(r.value)),
       el('p',{},shares(r.shares)+' eligible shares → '+shares(r.received)+' new shares plus '+money(r.payment)),
-      el('p',{class:'fine'},'Original basis · '+money(r.basis)+' · Recorded lots or FIFO'));
+      el('p',{class:'fine'},'Original basis · '+money(r.basis)+' · Recorded lots or FIFO'),
+      ...r.lots.map(l=>el('p',{},dateName(l.date)+' · '+shares(l.shares)+' new shares · '+money(l.payment)+' cash · '+money(l.basis)+' original basis')),
+      fractions(r.lots));
   }
   return el('details',{},el('summary',{},'Cash and stock merger worksheet'),
     el('form',{onsubmit:preview,oninput:()=>result.replaceChildren()},

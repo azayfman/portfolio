@@ -481,3 +481,14 @@ test('account returns neutralize deposits and withdrawals but include cash and a
   assert.deepEqual(accountReturns([[1,0],[3,120]],[]),[]);
   assert.equal(accountReturns([[1,100],[2,0],[3,200]],[{d:2,amount:-100},{d:3,amount:200}]).at(-1).index,1);
 });
+
+import {fractionalSettlement} from '../js/corporate.js';
+test('cash in lieu depends on broker pooling and preserves mixed-offer lot details',()=>{
+  const item={trades:[buy(1,3,10,1),buy(2,3,20,2)]};
+  const r=mergerPreview(item,{},day(3),.25,4,30,true);
+  assert.deepEqual(r.lots.map(l=>[l.shares,l.payment,l.basis]),[[.75,12,31],[.75,12,62]]);
+  const units=r.lots.map(l=>l.shares);
+  assert.deepEqual(fractionalSettlement(units,20,true),{whole:1,fraction:.5,payment:10});
+  assert.deepEqual(fractionalSettlement(units,20,false),{whole:0,fraction:1.5,payment:30});
+  assert.equal(fractionalSettlement(units,-1,true),null);
+});

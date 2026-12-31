@@ -104,12 +104,31 @@ export function spinOffPreview(item,facts,date,ratio,percent) {
 
 // Compare a mixed offer with the statement. The tax treatment depends on
 // the transaction documents, so this computes consideration only.
-export function mergerPreview(item,facts,date,ratio,cash,price) {
+export function mergerPreview(item,facts,date,ratio,cash,price,details=false) {
   if (![cash,price].every(n=>Number.isFinite(n) && n>0)) return null;
   const result=eligibleLots(item,facts,date,ratio);
   if (!result) return null;
   const shares=result.lots.reduce((s,l)=>s+l.quantity,0);
   const received=shares*ratio, payment=shares*cash, value=received*price+payment;
   if (![received,payment,value,result.basis].every(Number.isFinite)) return null;
-  return {shares,received,payment,value,basis:result.basis};
+  const summary={shares,received,payment,value,basis:result.basis};
+  if (details) summary.lots=result.lots.map(l=>({date:l.date,shares:l.quantity*ratio,
+    payment:l.quantity*cash,basis:l.quantity*l.price}));
+  return summary;
+}
+
+// Some agents pool fractions across eligible lots, others pay per lot.
+// Never round whole shares up or assign tax treatment to the cash.
+export function fractionalSettlement(units, price, pooled) {
+  if (!units.length || !units.every(n=>Number.isFinite(n) && n>0) ||
+      !Number.isFinite(price) || price<=0) return null;
+  const total=units.reduce((a,b)=>a+b,0);
+  if (!(total<Number.MAX_SAFE_INTEGER)) return null;
+  const whole=(pooled?[total]:units).reduce((sum,n)=>{
+    const nearest=Math.round(n);
+    return sum+(Math.abs(n-nearest)<1e-10 ? nearest : Math.floor(n));
+  },0);
+  const fraction=Math.max(0,total-whole);
+  const payment=fraction*price;
+  return Number.isFinite(payment)?{whole,fraction,payment}:null;
 }
