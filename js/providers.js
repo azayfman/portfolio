@@ -182,12 +182,13 @@ export async function companyNews(symbol, {key, signal}) {
   return list.slice(0, 15).map(n => ({t: n.headline, u: n.url, s: n.source, k: 'news', at: n.datetime * 1000, tags: [symbol]}));
 }
 
-// On demand only, so the watchlist cannot use up the historical chart quota.
+// Manual requests and optional rate-limited fallback share the chart quota.
 export async function alternateQuote(symbol, chartKey, signal) {
   if (!chartKey) throw new QuoteError('key');
   const params=new URLSearchParams({symbol:usTicker(symbol),country:'United States',apikey:chartKey});
   const r=await getJSON('https://api.twelvedata.com/quote?'+params,signal);
   if (r?.status==='error') throw new QuoteError({401:'key',403:'denied',429:'limit'}[r.code] ?? 'unknown');
+  checkListing(r,symbol);
   const at=positive(r?.timestamp)*1000;
   if (!positive(r?.close) || usTicker(r.symbol)!==usTicker(symbol) || r.currency!=='USD' || !at || at>Date.now()+60000) throw new QuoteError('unknown');
   return {...quote(+r.close,positive(r.previous_close),positive(r.open),positive(r.high),positive(r.low),at),

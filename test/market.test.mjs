@@ -235,6 +235,9 @@ test('alternate stock quotes require matching ticker, USD currency and timestamp
   t.mock.method(globalThis,'fetch',async()=>new Response(JSON.stringify(q)));
   assert.equal((await alternateQuote('ABC','alt')).price,23);
   await assert.rejects(alternateQuote('XYZ','alt'));
+  q.country='Canada';
+  await assert.rejects(alternateQuote('ABC','alt'));
+  delete q.country;
   q.currency='EUR';
   await assert.rejects(alternateQuote('ABC','alt'));
   q.currency='USD'; q.timestamp=Date.now();
@@ -274,4 +277,29 @@ test('analyst panels match ticker, period and bounds without depending on the ot
   assert.equal((await analystData('ABC','mock','targets')).targetMedian,16);
   data.targetMean=21;
   await assert.rejects(analystData('ABC','mock','targets'));
+});
+
+test('backup prices require consent, rotate fairly and never replace newer data',async()=>{
+  let now=Date.parse('2025-03-06T17:00Z');
+  const items=['ABC','XYZ'].map(symbol=>({symbol,id:symbol,type:'stock'}));
+  const store={set(){},state:{items,key:'one',chartKey:'two'},quotes:{ABC:{price:21,at:now-500}},
+    saveQuote(id,q){this.quotes[id]=q;return true;}};
+  const calls=[];
+  const sync=createSync({store,now:()=>now,isOnline:()=>true,isVisible:()=>true,onChange(){},
+    getQuote:async()=>{throw new QuoteError('network');},
+    alternateQuote:async symbol=>{calls.push(symbol);return {price:22,at:now-1000};}});
+  try {
+    await sync.wake();
+    assert.equal(calls.length,0);
+    store.state.backupQuotes=true;
+    await sync.wake();
+    await sync.wake();
+    assert.deepEqual(calls,['ABC']);
+    assert.equal(store.quotes.ABC.price,21);
+    now+=60000;
+    await sync.wake();
+    assert.deepEqual(calls,['ABC','XYZ']);
+    assert.equal(store.quotes.XYZ.price,22);
+    assert.equal(sync.problems.XYZ,undefined);
+  } finally {sync.offline();}
 });

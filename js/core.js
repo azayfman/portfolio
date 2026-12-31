@@ -1,6 +1,6 @@
 // What every screen shares: the saved data, the things that keep it current, and small builders for the page.
 import {createStore, MARKET} from './store.js';
-import {getQuote, getHistory} from './providers.js';
+import {alternateQuote, getQuote, getHistory} from './providers.js';
 import {createSync} from './sync.js';
 import {createBackfill} from './backfill.js';
 import {createDaily, dailyURL} from './daily.js';
@@ -34,7 +34,7 @@ import {disk} from './accounts.js';
 export const store = createStore(disk);
 export const online = () => navigator.onLine !== false;
 export const visible = () => document.visibilityState === 'visible';
-export const sync = createSync({store, getQuote, isOnline: online, isVisible: visible, onChange: soon, onLive: () => { backfill.run(); news.run(); }});
+export const sync = createSync({store, alternateQuote, getQuote, isOnline: online, isVisible: visible, onChange: soon, onLive: () => { backfill.run(); news.run(); }});
 export const backfill = createBackfill({store, getHistory, daily: createDaily(dailyURL(location)), onChange: soon});
 export const news = createNews({store, url: feedURL(location), onChange: soon});
 export function wake() { if (online()) { news.run(true); backfill.run(true); } return sync.wake(); }

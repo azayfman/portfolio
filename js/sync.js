@@ -1,17 +1,18 @@
 // Keeps prices current: at launch, the moment a connection returns, on reopening the app, and every minute while it is open.
 // Stock prices rest while the market is closed, once its last price is in.
 // Saved prices are only ever replaced by newer ones. A failed refresh leaves them as they were.
-import {closeOf, isOpen, lastClosed} from './market.js';
+import {quoteHealth, closeOf, isOpen, lastClosed} from './market.js';
 
 const EVERY = 60_000, AT_ONCE = 6;
 const PER_PASS = 50; // Finnhub allows 60 a minute. A longer list takes turns, least recently attempted first.
 const RETRY = [1_000, 2_000, 4_000, 8_000, 15_000, 30_000, 60_000];
 
 // status: updating | live | partial | offline | unreachable
-export function createSync({store, getQuote, isOnline, isVisible, onChange, onLive = () => {}, now = Date.now}) {
+export function createSync({store, getQuote, alternateQuote, isOnline, isVisible, onChange, onLive = () => {}, now = Date.now}) {
   const sync = {status: isOnline() ? 'updating' : 'offline', problems: {}, progress: null, refresh, wake, offline};
   let run = null, timer = null, failures = 0, attempt = 0, regularAt = 0;
-  const order = new Map();
+  const order = new Map(), fallbackOrder = new Map();
+  let nextBackup = 0;
 
   function later(ms, retry) {
     clearTimeout(timer);
@@ -56,7 +57,7 @@ export function createSync({store, getQuote, isOnline, isVisible, onChange, onLi
     let done = 0;
     if (awaited && total) sync.progress = 0;
     let saved = false, failed = false;
-    const limited = new Set();
+    const limited = new Set(), backup = [];
     sync.status = 'updating';
     onChange();
 
@@ -72,6 +73,8 @@ export function createSync({store, getQuote, isOnline, isVisible, onChange, onLi
           delete sync.problems[item.id];
           if (store.saveQuote(item.id, {...quote, fetchedAt: now()})) saved = true;
           else if (store.quotes[item.id]?.at > quote.at) sync.problems[item.id] = 'stale';
+          if (item.type==='stock' && ['Older session','Delayed'].includes(quoteHealth('stock',quote,now())))
+            sync.problems[item.id] = 'stale';
         } catch (error) {
           if (run !== mine) return;
           const kind = error?.kind ?? 'network';
@@ -79,11 +82,31 @@ export function createSync({store, getQuote, isOnline, isVisible, onChange, onLi
           if (kind === 'limit') limited.add(item.type);
           sync.problems[item.id] = kind;
         }
+        if (item.type==='stock' && sync.problems[item.id]) backup.push(item);
         onChange();
       }
     }
     await Promise.all(Array.from({length: AT_ONCE}, worker));
     if (run !== mine) return;
+    // Reserve the slot before awaiting. Even a failed request consumes quota.
+    const enabled = () => store.state.backupQuotes === true && key && key===store.state.key;
+    const chartKey = store.state.chartKey;
+    if (alternateQuote && enabled() && chartKey && backup.length && now()>=nextBackup) {
+      const item = backup.sort((a,b)=>(fallbackOrder.get(a.id)??0)-(fallbackOrder.get(b.id)??0))[0];
+      nextBackup = now()+EVERY;
+      fallbackOrder.set(item.id,++attempt);
+      try {
+        const q = await alternateQuote(item.symbol,chartKey,mine.signal);
+        if (run!==mine) return;
+        if (enabled() && chartKey===store.state.chartKey && q.at>(store.quotes[item.id]?.at??0) &&
+            store.saveQuote(item.id,q)) {
+          saved=true;
+          if (quoteHealth('stock',q,now())==='Recent') delete sync.problems[item.id];
+          else sync.problems[item.id]='stale';
+        }
+      } catch { /* Keep the primary failure and the last good price. */ }
+      if (run!==mine) return;
+    }
     run = null;
     sync.progress = null;
     if (saved) store.set({syncedAt: now()});
