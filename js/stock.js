@@ -1,5 +1,5 @@
 import {logoEditor} from './logos.js';
-import {isOpen} from './market.js';
+import {stockSession,marketDay} from './market.js';
 import {actionForm} from './action-form.js';
 import {actionFacts} from './corporate.js';
 import {currencies, exchange, originalFill} from './currency.js';
@@ -76,16 +76,24 @@ function chartFor(item, redraw, compare) {
           intervals[item.type].map(v=>el('option',{value:v,selected:v===minutes},v+' min')))));
       if(item.type==='stock') controls.append(el('label',{class:'toggle'},'Extended hours',
         el('input',{type:'checkbox',checked:extended,onchange:e=>{compare.extended=e.target.checked;redraw();}})));
-      const extra=extended && d?.points?.some(([t])=>!isOpen(t));
-      const status=extended ? extra ? ' · Includes extended hours' : ' · No extended bars returned' : '';
+      const sessions = new Map();
+      if (extended) for (const point of d?.points ?? []) sessions.set(stockSession(point[0]),point);
+      const status = item.type==='stock' && d?.points?.length && marketDay(d.points.at(-1)[0])<marketDay(Date.now())
+        ? ' · Prior session' : '';
+      const summary = extended && sessions.size ? el('details',{class:'gap'},
+        el('summary',{},'Session prices · '+[...sessions.keys()].join(' · ')),
+        ['Premarket','Regular','After hours'].map(name=>{
+          const point=sessions.get(name);
+          return el('p',{class:'fine'},name+' · '+(point ? price(point[1])+' · '+when(point[0]) : 'No bars returned'));
+        }),el('p',{class:'fine'},'Last available price per session. Times mark the start of each bar. Extended coverage depends on your plan.')) : null;
       const retry = d?.problem && (item.type === 'crypto' || store.state.chartKey) && online() && !d.loading ? button('Retry intraday prices', () => {
         d.at = 0;
         redraw();
       },'quiet') : null;
       loadToday(item, redraw,key,minutes,extended);
       if (d?.points?.length > 1) return [controls,lineChart(d.points, {haptics: store.state.haptics, format, short: rough, label, hours: true, onIdle: redraw}),
-        el('p', {class: 'fine'}, `Chart through ${when(d.points.at(-1)[0])}${status}${d.problem ? ' · Refresh failed' : ''}`), retry];
-      if (d?.points && !d.loading) return [controls,el('p', {class: 'fine gap'}, 'Waiting for a second price to draw this chart.'),retry];
+        el('p', {class: 'fine'}, `Chart through ${when(d.points.at(-1)[0])}${status}${d.problem ? ' · Refresh failed' : ''}`), summary, retry];
+      if (d?.points && !d.loading) return [controls,el('p', {class: 'fine gap'}, 'Waiting for a second price to draw this chart.'),summary,retry];
       return [controls,el('p', {class: 'fine gap'}, item.type === 'stock' && !store.state.chartKey ? 'A one-day chart for a stock needs a free Twelve Data key, which you can add in Settings.'
         : !online() ? "Today's chart needs a connection." : d?.problem==='denied' && extended ? 'Your Twelve Data plan declined extended hours. Switch off Extended hours to see regular trading.' : d?.problem==='limit' ? 'Chart request limit reached. Try again later.' : d?.problem ? "Today's chart isn't available right now." : 'Loading today.'), retry];
     }

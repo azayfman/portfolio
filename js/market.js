@@ -37,10 +37,16 @@ function closingMinute(day) {
   return day === nth(y, 11, 4, 4) + DAY || day === utc(y, 7, 3) || day === utc(y, 12, 24) ? 780 : 960;
 }
 
+// Provider timestamps identify the beginning of a bar. Keep all three
+// trading windows on the same New York date even after UTC midnight.
+export function stockSession(ms) {
+  const n = newYork(ms), day = utc(n.y,n.m,n.d);
+  if (n.minutes<240 || n.minutes>=1200 || !tradingDay(day)) return null;
+  if (n.minutes<570) return 'Premarket';
+  return n.minutes<closingMinute(day) ? 'Regular' : 'After hours';
+}
 export function isOpen(ms = Date.now()) {
-  const n = newYork(ms);
-  const day = utc(n.y, n.m, n.d);
-  return n.minutes >= 570 && n.minutes < closingMinute(day) && tradingDay(day);
+  return stockSession(ms)==='Regular';
 }
 // The most recent day whose closing price exists, as midnight UTC of that day.
 export function lastClosed(ms = Date.now()) {

@@ -303,3 +303,17 @@ test('backup prices require consent, rotate fairly and never replace newer data'
     assert.equal(sync.problems.XYZ,undefined);
   } finally {sync.offline();}
 });
+
+import {stockSession} from '../js/market.js';
+test('US bar sessions respect DST, early closes, weekends and overnight limits',()=>{
+  for (const [stamp,expected] of [['2025-07-03T07:59Z',null],['2025-07-03T08:00Z','Premarket'],
+    ['2025-07-03T13:30Z','Regular'],['2025-07-03T17:00Z','After hours'],['2025-07-04T14:00Z',null],
+    ['2025-02-06T00:45Z','After hours'],['2025-02-06T01:00Z',null],['2025-02-08T15:00Z',null]])
+    assert.equal(stockSession(Date.parse(stamp)),expected,stamp);
+});
+test('regular stock charts discard extended bars even when supplied by default',async t=>{
+  const values=['2025-02-06 00:45:00','2025-02-05 15:00:00','2025-02-05 09:00:00'].map(datetime=>({datetime,close:11}));
+  t.mock.method(globalThis,'fetch',async()=>Response.json({values}));
+  const points=await getToday({type:'stock',symbol:'ABC'},{chartKey:'regular'});
+  assert.deepEqual(points.map(p=>p[0]),[Date.parse('2025-02-05T15:00Z')]);
+});

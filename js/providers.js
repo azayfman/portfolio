@@ -1,4 +1,4 @@
-import {marketDay} from './market.js';
+import {marketDay, stockSession} from './market.js';
 import {candle, validBar} from './bars.js';
 // Where prices come from. A provider turns a symbol into one quote:
 //   {price, prev, open, high, low, at}   at = when the market set the price, in ms
@@ -134,9 +134,13 @@ export async function getToday(item, {chartKey, signal, minutes=15, extended=fal
   if (r.status === 'error') throw new QuoteError({401: 'key', 403: 'denied', 429: 'limit'}[r.code] ?? 'unknown');
   checkListing(r.meta,item.symbol);
   const points = tidy((r.values ?? []).map(v => candle(Date.parse(v.datetime.replace(' ', 'T') + 'Z'), num(v.close), num(v.open), num(v.high), num(v.low), num(v.volume))));
-  if (!points.length) throw new QuoteError('unknown');
-  const session=marketDay(points.at(-1)[0]);
-  return points.filter(p=>marketDay(p[0])===session);
+  const usable=points.filter(([at])=>{
+    const period=stockSession(at);
+    return period && (extended || period==='Regular');
+  });
+  if (!usable.length) throw new QuoteError('unknown');
+  const session=marketDay(usable.at(-1)[0]);
+  return usable.filter(p=>marketDay(p[0])===session);
 }
 
 // The next earnings report, as midnight UTC, or null when none is announced.
