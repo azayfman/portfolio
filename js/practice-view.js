@@ -158,7 +158,7 @@ export function workspace(ctx){
     if(book.confirmClose!==false&&!confirm('Close '+label(id)+' at market and cancel all its orders?')) return;
     try{
       exit.disabled=true;
-      ctx.notify([edit((d,r)=>closeNow(r.book,id,'Quick exit'))]);
+      ctx.notify([ctx.transact(r=>closeNow(r.book,id,'Quick exit'))]);
     }catch(e){toast(e.message);exit.disabled=false;}
   }
   function shortcut(e){
@@ -171,7 +171,7 @@ export function workspace(ctx){
   function exitAll(){
     if(!confirm('Cancel all orders and close all positions at market?')) return;
     try{
-      const events=edit((data,{book:b})=>{
+      const events=ctx.transact(({book:b})=>{
         b.orders=[];
         return Object.keys(b.positions).map(id=>closeNow(b,id,'Close all'));
       });
@@ -206,7 +206,7 @@ export function workspace(ctx){
   function orderRow(o){
     const cancel=small('Cancel',()=>{
       try{
-        edit((d,r)=>{
+        ctx.transact(r=>{
           const index=r.book.orders.findIndex(x=>x.num===o.num);
           if(index<0) throw Error('Order already changed. Review open orders.');
           r.book.orders.splice(index,1);
@@ -297,7 +297,7 @@ export function workspace(ctx){
       btn.disabled=!!blocker||!!lock&&(s==='buy'||s==='short');
     }
     chart.update({id,bars:priceBars,seconds:ctx.seconds(),source:src,label:label(id),replay:replay(),
-      fills:b.fills,orders:b.orders,position:p,blind:ctx.blind(),onProtect:(guard,original)=>edit((d,r)=>{
+      fills:b.fills,orders:b.orders,position:p,blind:ctx.blind(),onProtect:(guard,original)=>ctx.transact(r=>{
         const current=r.book.positions[id];
         if(r.id!==id||!current||current.qty!==original.qty||(current.tradeId??current.at)!==(original.tradeId??original.at))
           throw Error('Position changed. Review exits.');

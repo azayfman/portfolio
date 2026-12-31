@@ -69,11 +69,20 @@ function start(){
       f.kind+' order #'+f.num+' placed'));
   }
   function edit(change){
-    if(failure) throw Error(failure);
-    const result=account.edit((d,r)=>{
+    return commit(()=>account.edit((d,r)=>{
       if(d.mode==='live') rollover(r.book,Date.now());
       return change(d,r);
-    });
+    }));
+  }
+  function transact(change){
+    return commit(()=>account.transact(r=>{
+      if(!replay()) rollover(r.book,Date.now());
+      return change(r);
+    }));
+  }
+  function commit(write){
+    if(failure) throw Error(failure);
+    const result=write();
     dirty=false;
     committed();
     return result;
@@ -112,7 +121,7 @@ function start(){
   function step(count=1){
     if(!replay()||done()) return;
     try{
-      const events=edit((d,r)=>{
+      const events=transact(r=>{
         const result=advance(r.book,r.tape,r.index,count);
         r.index=result.end;
         return result.events;
@@ -214,7 +223,7 @@ function start(){
     }else if(view) historyFor(run().id);
     view?.reset();clock();
   }
-  const ctx={state,replay,run,done,blind,label,quote,bars,benchmark,block,notify,edit,restart,step,play,pause,
+  const ctx={state,replay,run,done,blind,label,quote,bars,benchmark,block,notify,edit,transact,restart,step,play,pause,
     enableSounds,ping,gap:()=>gap,ack:()=>{gap='';paint();},seconds:()=>replay()?[]:seconds[run().id]||[],
     scan:ids=>{scanIds=ids;subscribe();},series:id=>history[id]||[],status:id=>status[id],
     prints:()=>prints,playing:()=>!!player,watch:fn=>{watcher=fn;},error:()=>failure,historyError:()=>ohlcError};

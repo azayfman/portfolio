@@ -1,4 +1,4 @@
-import {newBook,totals,overnight,tick,flatten,fresh} from './practice-engine.js';
+import {newBook,totals,overnight,tick,flatten,fresh,workingBook} from './practice-engine.js';
 import {roundTrips,recordEquity} from './practice-performance.js';
 import {marketDay,closeOf,stockSession} from './market.js';
 const DAY=86400000;
@@ -116,7 +116,24 @@ export function openPractice(disk,focus='crypto:BTC'){
     save(next);
     return result;
   }
-  return {get state(){return state;},save,edit,conflict:()=>disk.getItem(key)!==saved};
+  // Execution may append fills and replace the latest equity mark. Keep
+  // old rows and the replay tape read-only. General settings, journal edits
+  // and switches still use the fully isolated transaction above.
+  function transact(change){
+    const run=state[state.mode],original=run.book,book=workingBook(original);
+    book.fills=original.fills.slice();
+    if(original.curve) book.curve=original.curve.slice();
+    else delete book.curve;
+    if(original.daily){
+      book.daily=original.daily.slice();
+      if(book.daily.length) book.daily[book.daily.length-1]=book.daily.at(-1).slice();
+    }else delete book.daily;
+    const next={...run,book};
+    const result=change(next);
+    save({...state,[state.mode]:next});
+    return result;
+  }
+  return {get state(){return state;},save,edit,transact,conflict:()=>disk.getItem(key)!==saved};
 }
 export function archive(data,mode){
   const r=data[mode],b=r?.book;

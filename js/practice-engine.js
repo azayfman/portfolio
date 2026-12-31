@@ -297,10 +297,16 @@ export function order(b,ticket,q,now){
   return result;
 }
 
-// Show the completed position (including fees) at the first possible
+// Matching reads current positions, risk state and open orders. The journals
+// are output only. Avoid traversing years of fills for every ticket repaint.
+export function workingBook(b){
+  return structuredClone({...b,fills:[],curve:[],daily:[]});
+}
+
+// Show a hypothetical position and its new fill at the first possible
 // trigger price. No future price, volume or execution is guaranteed.
 export function preview(b,ticket,q,now){
-  const next=structuredClone(b);
+  const next=workingBook(b);
   next.participation=next.latency=0;
   const o=order(next,ticket,q,now);
   if(!o.price){

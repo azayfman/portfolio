@@ -26,7 +26,7 @@ export function protection(ctx,id){
   const g=guards(ctx.run().book.positions[id].guard),error=errorBox();
   function save(value){
     try{
-      ctx.edit((data,r)=>protect(r.book,id,value));
+      ctx.transact(r=>protect(r.book,id,value));
       closeSheet();
     }catch(e){error.textContent=e.message;}
   }
@@ -160,7 +160,7 @@ export function ticket(ctx,side,id,existing){
       if(shown&&(b.maxDrift??10)>0&&kind.value==='Market'&&Math.abs(px/shown-1)*10000>(b.maxDrift??10)){
         refresh();throw Error('Price moved. Review the new estimate and submit again.');
       }
-      const result=ctx.edit((data,r)=>{
+      const result=ctx.transact(r=>{
         r.book=without(r.book,existing);
         if(!activeIds(r.book).includes(id)&&activeIds(r.book).length>=10) throw Error('Close a symbol or cancel its orders first. Up to ten active symbols.');
         return order(r.book,spec,q,now);
