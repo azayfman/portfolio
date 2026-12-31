@@ -4,7 +4,7 @@ import {rumorAlerts} from './background.js';
 import {lockSettings} from './lock.js';
 // The Settings screen.
 import {$, el, button, app, backfill, chips, dayName, link, online, store, sync, wake} from './core.js';
-import {columns, importTrades, schwabHeader} from './import.js';
+import {columns, importTrades, fidelityHeader, schwabHeader} from './import.js';
 import {accounts, account, switchTo, addPortfolio, addEncryptedPortfolio} from './accounts.js';
 import {protect, unlock} from './vault.js';
 import {makeBackup, readBackup} from './store.js';
@@ -112,7 +112,7 @@ function restore(found, said) {
     'Net cash flow '+money(totals.sell + totals.dividend - totals.buy), '', ''
   ].join('\n') : '';
   const prompt = found.count ? preview + (found.ignored ? 'Skipped '+found.ignored+' estimates or market events. ' : '') +
-      (found.schwab ? 'Schwab USD activity. Check same-day execution order. Fees checked against net amounts. ' : found.broker ? 'Robinhood USD activity. Check same-day execution order. Fees inferred from net amounts. ' : '') +
+      (found.schwab || found.fidelity ? (found.fidelity?'Fidelity':'Schwab')+' USD activity. Check same-day execution order. Fees checked against net amounts. ' : found.broker ? 'Robinhood USD activity. Check same-day execution order. Fees inferred from net amounts. ' : '') +
       (found.payments ? 'A recorded cash dividend uses the payment date and turns off dividend estimates for each affected symbol. ' : '') +
       (found.reinvested ? 'Includes completed reinvestments. ' : '') + 'Append ' + found.count + ' transactions in file order? ' + (store.state.cashLedger ? 'Automatic cash will update. ' : 'Cash stays separate. ') + 'A recovery copy will be kept.' : 'Replace ' + list(store.state.items.length) + ' and settings with ' + list(found.items.length) +
       (store.state.hidden ? '' : ' and ' + trades + ' activity entries') + '? A local recovery copy will be kept.';
@@ -221,6 +221,8 @@ function backupControls(said) {
       el('p',{class:'fine'},'Also accepts dated Activity exports and Robinhood activity CSVs with USD stock Buy, Sell and CDIV records. Include both the CDIV payment and any filled DRIP or Dividend Reinvestment buy within seven days for the same amount. Keep the original nine columns. Sort same-day fills in execution order. Estimates and splits in Activity exports are skipped. Duplicate or unsupported transactions stop the import.'),
       el('p',{class:'fine'},'Schwab USD equity exports use the eight columns below. Include only Buy, Sell, Cash Dividend, Qualified Dividend, Reinvest Dividend or Reinvest Shares rows. Use MM/DD/YYYY dates and include the matching dividend payment for each reinvestment.'),
       el('code',{class:'csv-example'},schwabHeader),
+      el('p',{class:'fine'},'Fidelity USD stock history · Use one account, execution order within each day and only You Bought, You Sold, Dividend Received or Reinvestment rows. Remove footers and settlement fund activity.'),
+      el('code',{class:'csv-example'},fidelityHeader),
       action('Choose trade CSV',()=>picker.click()))),
     el('details', {}, el('summary', {}, 'Protected backup'), el('div', {class: 'inside'},
       el('p', {class: 'fine'}, 'Enter a password twice to encrypt a new file. To open a protected file, enter it once and tap Restore a backup. Lost passwords cannot be recovered.'),

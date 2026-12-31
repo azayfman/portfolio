@@ -32,9 +32,21 @@ const robinhood = 'activity date,process date,settle date,instrument,description
 const numeric = /^\d+(?:\.\d+)?(?:e[+-]?\d+)?$/i;
 const dollars = s => /^\$?(?:\d+|\d{1,3}(?:,\d{3})+)(?:\.\d+)?$/.test(s) ? Number(s.replace(/[$,]/g,'')) : NaN;
 export const schwabHeader='Date,Action,Symbol,Description,Quantity,Price,Fees & Comm,Amount';
-function schwabRow(row,index) {
+export const fidelityHeader='Run Date,Action,Symbol,Description,Type,Price ($),Quantity,Commission ($),Fees ($),Accrued Interest ($),Amount ($),Cash Balance ($),Settlement Date';
+function fidelityRow(row,index) {
+  const [date,description,symbol,,type,price,quantity,commission,fees,interest,amount]=row;
+  const kind=/^(YOU BOUGHT|YOU SOLD|DIVIDEND RECEIVED|REINVESTMENT)\b/i.exec(description)?.[1].toUpperCase();
+  const action={'YOU BOUGHT':'Buy','YOU SOLD':'Sell','DIVIDEND RECEIVED':'Cash Dividend',REINVESTMENT:'Reinvest Shares'}[kind];
+  const charge=dollars(commission||'0')+dollars(fees||'0');
+  if (!action || !/^(cash|margin)$/i.test(type) || dollars(interest||'0')!==0 ||
+      !Number.isFinite(charge) || /\b(?:CALL|PUT)\s*\(/i.test(description))
+    throw Error('Unsupported Fidelity row '+index+'. Check USD equity actions and fees.');
+  const units=action==='Sell'?quantity.replace(/^-/,''):quantity;
+  return schwabRow([date,action,symbol,'',units,price,charge.toFixed(8),amount],index,'Fidelity');
+}
+function schwabRow(row,index,brokerName='Schwab') {
   const [date,action,symbol,,units,price,charge,amount]=row;
-  const fail=()=>{throw Error('Check Schwab row '+index+'. Verify USD stock action, units, fees and net amount. Nothing imported.');};
+  const fail=()=>{throw Error('Check '+brokerName+' row '+index+'. Verify USD stock action, units, fees and net amount. Nothing imported.');};
   const parts=/^(\d{1,2})\/(\d{1,2})\/(\d{4})$/.exec(date);
   if (!parts || !symbol) fail();
   const day=parts[3]+'-'+parts[1].padStart(2,'0')+'-'+parts[2].padStart(2,'0');
@@ -84,7 +96,8 @@ function brokerRow(row, index) {
 export function importTrades(text, state, facts) {
   const [names=[],...lines] = csv(text.trim().replace(/\r\n?/g,'\n'));
   const header = names.join(',').toLowerCase(), schwab = header===schwabHeader.toLowerCase();
-  const broker = header===robinhood || schwab;
+  const fidelity=header===fidelityHeader.toLowerCase();
+  const broker = header===robinhood || schwab || fidelity;
   const details = header === native+',fee usd'+detailsHeader.toLowerCase();
   const activity = details || header === native || header === native+',fee usd';
   if ((!broker && !activity && header !== columns) || names.length !== header.split(',').length || !lines.length) throw Error('Use a supported CSV header shown in Settings.');
@@ -105,7 +118,7 @@ export function importTrades(text, state, facts) {
   const decimal = s => numeric.test(s) && Number.isFinite(+s) ? +s : NaN;
   for (const [index,line] of lines.entries()) {
     if (line.length !== names.length) throw Error('Unexpected columns on record '+(index+2)+'.');
-    let {cells,net,drip} = schwab ? schwabRow(line,index+2) : broker ? brokerRow(line,index+2) : {cells:line};
+    let {cells,net,drip} = fidelity ? fidelityRow(line,index+2) : schwab ? schwabRow(line,index+2) : broker ? brokerRow(line,index+2) : {cells:line};
     let matchDate = !broker;
     if (activity) {
       const [day,symbol,asset,label,units,price,amount,,source,fee] = line;
@@ -183,5 +196,5 @@ export function importTrades(text, state, facts) {
     preview[entry.k] += tradeAmount(entry);
     preview.fees += entry.fee || 0;
   }
-  return {...result, preview, count:lines.length-ignored,ignored,broker,schwab,payments,reinvested};
+  return {...result, preview, count:lines.length-ignored,ignored,broker,schwab,fidelity,payments,reinvested};
 }

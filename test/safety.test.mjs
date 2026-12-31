@@ -383,3 +383,15 @@ test('chart strokes restore per symbol and reject invalid saved coordinates',()=
   item.ink.daily[0][0][1]=null;
   assert.equal(readBackup(JSON.stringify(backup)),null);
 });
+
+import {fidelityHeader} from '../js/import.js';
+test('Fidelity equity history verifies net amounts, negative sale quantities and separate fees',()=>{
+  const s=createStore(memory());
+  const buy='01/02/2025,YOU BOUGHT ABC,ABC,Example,Cash,30,5,0.50,0.05,,-150.55,,01/03/2025';
+  const sale='01/03/2025,YOU SOLD ABC,ABC,Example,Cash,32,-2,,0.10,,63.90,,01/06/2025';
+  const parse=line=>importTrades([fidelityHeader,buy,line].join('\n'),s.state,{});
+  assert.equal(parse(sale).preview.sell,63.9);
+  assert.equal(parse(sale).preview.buy,150.55);
+  for(const bad of [sale.replace('63.90','64.00'),sale.replace('YOU SOLD','TRANSFER'),
+    sale.replace('Cash','Options'),sale.replace('0.10,,','0.10,5,')]) assert.throws(()=>parse(bad));
+});
