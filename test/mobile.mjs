@@ -123,6 +123,8 @@ try {
   await page.mouse.up();
   const ink=plot.locator('.sketch');
   const original=await ink.getAttribute('d');
+  const savedInk=()=>page.evaluate(()=>JSON.parse(localStorage['pf:state']).items.find(i=>i.symbol==='AAPL').ink.daily.length);
+  assert.equal(await savedInk(),1);
   assert.ok(!(await capture()).equals(plain),'drawing must change rendered pixels');
   await click('Draw on price chart');
   await click('Zoom in');
@@ -131,6 +133,7 @@ try {
   assert.equal(await ink.getAttribute('d'),original);
   await click('Undo last drawing');
   assert.equal(await ink.count(),0);
+  assert.equal(await savedInk(),0);
   assert.ok((await capture()).equals(plain),'undo must restore original chart pixels');
   await sheet.locator('#versus').selectOption('stock:SPY');
   assert.ok(!(await capture()).equals(plain),'SPY must change the chart when selected');

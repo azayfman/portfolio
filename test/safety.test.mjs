@@ -372,3 +372,14 @@ test('short interest uses the matching daily volume for each report',()=>{
   assert.equal(rows[0].delta,1);
   assert.equal(observationHistory([{...row,base:0}],'ABC',row.kind).length,0);
 });
+
+test('chart strokes restore per symbol and reject invalid saved coordinates',()=>{
+  const disk=memory(),s=createStore(disk);
+  const ink={daily:[[[1,20],[2,21]]],intraday:[]};
+  assert.ok(s.edit('stock:AAPL',{ink}));
+  assert.deepEqual(createStore(disk).find('stock:AAPL').ink,ink);
+  const backup=JSON.parse(makeBackup(s.state));
+  const item=backup.items.find(i=>i.symbol==='AAPL');
+  item.ink.daily[0][0][1]=null;
+  assert.equal(readBackup(JSON.stringify(backup)),null);
+});

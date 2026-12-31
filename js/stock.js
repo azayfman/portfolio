@@ -66,6 +66,14 @@ function chartFor(item, redraw, compare) {
   const events = [...(facts?.reports ?? []).map(d=>[d,'Earnings']), ...(facts?.dividends ?? []).map(([d])=>[d,'Ex-dividend']),
     ...filings.map(([form,d])=>[d*DAY,'SEC '+form])].sort((a,b)=>a[0]-b[0]);
   const level = item.cost ? {name: 'Your average cost', value: item.cost} : null;
+  const sketches = kind=>({
+    ink:item.ink?.[kind],
+    saveInk:strokes=>{
+      const current=store.find(item.id);
+      if (!current || !store.edit(item.id,{ink:{...current.ink,[kind]:strokes}}))
+        toast('Could not save drawing changes. Check storage or reload.');
+    }
+  });
   const box = rangedChart(['1D'], range => {
     if (range === '1D') {
       const minutes=compare.minutes ?? 15;
@@ -92,7 +100,7 @@ function chartFor(item, redraw, compare) {
         redraw();
       },'quiet') : null;
       loadToday(item, redraw,key,minutes,extended);
-      if (d?.points?.length > 1) return [controls,lineChart(d.points, {haptics: store.state.haptics, format, short: rough, label, hours: true, onIdle: redraw}),
+      if (d?.points?.length > 1) return [controls,lineChart(d.points, {...sketches('intraday'), haptics: store.state.haptics, format, short: rough, label, hours: true, onIdle: redraw}),
         el('p', {class: 'fine'}, `Chart through ${when(d.points.at(-1)[0])}${status}${d.problem ? ' · Refresh failed' : ''}`), summary, retry];
       if (d?.points && !d.loading) return [controls,el('p', {class: 'fine gap'}, 'Waiting for a second price to draw this chart.'),summary,retry];
       return [controls,el('p', {class: 'fine gap'}, item.type === 'stock' && !store.state.chartKey ? 'A one-day chart for a stock needs a free Twelve Data key, which you can add in Settings.'
@@ -101,7 +109,7 @@ function chartFor(item, redraw, compare) {
     if (!points) return el('p', {class: 'fine gap'}, sync.problems[item.id] === 'unknown' ? '' : chartGap([item]));
     const older = item.type === 'crypto' && (range === '5Y' || range === 'All') && !store.history[item.id]?.long;
     if (older) loadLong(item, redraw);
-    return [priceLine(points, range, {format, short: rough, label, trades: store.state.hidden === 'all' ? [] : item.trades, splits: actionFacts(item,store.facts[item.id])?.splits?.filter(([d])=>!item.conversions?.some(c=>c.d===d)), level: store.state.hidden ? null : level, comparisons, events, onIdle: redraw}),
+    return [priceLine(points, range, {...sketches('daily'),format, short: rough, label, trades: store.state.hidden === 'all' ? [] : item.trades, splits: actionFacts(item,store.facts[item.id])?.splits?.filter(([d])=>!item.conversions?.some(c=>c.d===d)), level: store.state.hidden ? null : level, comparisons, events, onIdle: redraw}),
       older && failedLong.has(item.id) ? button('Retry older prices', () => { failedLong.delete(item.id); redraw(); }, 'quiet')
         : older ? el('p', {class: 'fine'}, online() ? 'Loading older prices.' : 'Older prices need a connection.') : null];
   }, redraw);

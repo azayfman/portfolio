@@ -81,7 +81,7 @@ Choose a time range, then pinch or use **+** and **−** to zoom. Slide the time
 
 Where open, high, low and close data are available, choose **Bars** or **Candles**. A stock's detailed history loads on demand and uses daily ranges for at least five years where available, then monthly ranges for older dates. Wider views group intervals and retain their highs and lows. Portfolio **Changes** bars show differences between sampled account values. Stock charts for **1D** use a Twelve Data key. Split markers show reported corporate actions on split-adjusted prices.
 
-On stock price lines, **Draw** keeps up to 20 freehand strokes in the current chart session. **Undo** removes the most recent stroke. Switch Draw off to scrub. **Events** groups earnings, ex-dividend dates and available SEC filings that share a date. Intraday intervals depend on asset and provider. Extended hours require an eligible Twelve Data plan.
+On watchlist price lines, **Draw** saves up to 20 strokes per symbol with the portfolio. Intraday and longer charts keep separate drawings. Screener drawings last for the session. **Undo** removes the most recent stroke. Switch Draw off to scrub. **Events** groups earnings, ex-dividend dates and available SEC filings that share a date. Intraday intervals depend on asset and provider. Extended hours require an eligible Twelve Data plan.
 
 ## Holdings
 

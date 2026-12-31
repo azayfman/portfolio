@@ -60,13 +60,15 @@ export function sparkline(points) {
 const views = new Map();
 export function lineChart(points, options) {
   const {label, history = points, range = '', hours, portfolio} = options;
-  const key = label + (hours ? '1D' : ''), total = history.length;
+  const key = (options.saveInk?'saved:':'') + label + (hours ? '1D' : ''), total = history.length;
   let state = views.get(key);
   if (!state || state.range !== range) {
     state = {...state, range, size: null, offset: 0, type: state?.type ?? 'line', marks: state?.marks ?? false};
     views.set(key, state);
     if (views.size > 32) views.delete(views.keys().next().value);
   }
+  if (options.saveInk) state.strokes=[...(options.ink ?? [])];
+  const save=()=>options.saveInk?.([...(state.strokes ?? [])]);
   const root = html('div', 'viewer'), stage = html('div', 'stage'), tools = html('div', 'plot-tools');
   const modes = html('div', 'plot-modes'), zoom = html('div', 'zoom');
   const control = (text, name, action) => {
@@ -134,8 +136,8 @@ export function lineChart(points, options) {
     choice('rsi', 'RSI', 'RSI (14)');
     choice('macd', 'MACD', 'MACD (12, 26, 9)');
   }
-  const undo=control('Undo','Undo last drawing',()=>{state.strokes?.pop();paint();});
-  const refreshDrawing=()=>{undo.hidden=!state.strokes?.length || root.dataset.type!=='line';};
+  const undo=control('Undo','Undo last drawing',()=>{state.strokes?.pop();save();paint();});
+  const refreshDrawing=(changed=false)=>{if(changed) save();undo.hidden=!state.strokes?.length || root.dataset.type!=='line';};
   if (!portfolio) {
     choice('drawing','Draw','Draw on price chart');
     analysis.append(undo);
@@ -268,7 +270,7 @@ export function lineChart(points, options) {
       complete.length < shown.length ? 'Missing ranges omitted.' : ''].filter(Boolean).join(' ')
       : type === 'changes' ? 'Change between displayed values. Zoom in for detail.' : '';
     const notes = [hint];
-    if (state.drawing && type==='line') notes.push('Draw with one finger. Turn Draw off to scrub. Keeps the last 20 strokes in this session.');
+    if (state.drawing && type==='line') notes.push('Draw with one finger. Turn Draw off to scrub. '+(options.saveInk?'Saves up to 20 strokes with this symbol.':'Keeps the last 20 strokes in this session.'));
     let segment = null;
     if (measure && type === 'line') {
       const [a,b] = measure;
@@ -516,7 +518,7 @@ function annotate(area,picture,state,line,inverse,onIdle,refresh) {
         state.strokes??=[];
         state.strokes.push(stroke);
         if (state.strokes.length>20) {state.strokes.shift(); layer.firstChild.remove();}
-        refresh();
+        refresh(true);
       } else node.remove();
       pointer=null;
       delete area.closest('.chart').dataset.busy;

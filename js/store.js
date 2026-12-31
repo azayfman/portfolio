@@ -90,6 +90,10 @@ function restore(raw) {
 
 const words = (v, most) => typeof v === 'string' ? v.slice(0, most) : '';
 const cleanHit = h => h?.at && h?.price ? {side: h.side === 'below' ? 'below' : 'above', target: +h.target || null, price: +h.price, at: +h.at} : null;
+const validInk=ink=>record(ink) && Object.keys(ink).every(k=>['intraday','daily'].includes(k) &&
+  Array.isArray(ink[k]) && ink[k].length<=20 && ink[k].every(stroke=>Array.isArray(stroke) &&
+    stroke.length>=2 && stroke.length<=800 && stroke.every(p=>Array.isArray(p) && p.length===2 &&
+      p.every(Number.isFinite) && Math.abs(p[0])<=8.64e15 && p[1]>0 && p[1]<=1e15)));
 function cleanItems(list, day) {
   if (!Array.isArray(list)) return null;
   const items = new Map();
@@ -98,6 +102,7 @@ function cleanItems(list, day) {
     if (symbol && ['targetBps','benchmarkBps'].every(k=>i[k]===undefined ||
         (Number.isInteger(i[k]) && i[k]>=0 && i[k]<=10000)) && validActions(i,today()) && validConversions(i,today())) {
       const item = makeItem(type, symbol, words(i.name, 80) || null, {
+        ...(validInk(i.ink) && {ink:i.ink}),
         ...(Array.isArray(i.observations) && {observations:i.observations.filter(validObservation)}),
         ...(i.targetBps!==undefined && {targetBps:i.targetBps}),
         ...(i.benchmarkBps!==undefined && {benchmarkBps:i.benchmarkBps}),
@@ -135,6 +140,7 @@ export function readBackup(text) {
   // Import all rows or none. Silently filtering a damaged trade changes the cost of later sales.
   for (const i of raw.items) {
     if (!record(i) || typeof i.symbol !== 'string' || !cleanSymbol(i.type, i.symbol) ||
+        (i.ink!==undefined && !validInk(i.ink)) ||
         (i.observations!==undefined && (!Array.isArray(i.observations) || !i.observations.every(validObservation))) ||
         (i.type !== undefined && !['stock', 'crypto'].includes(i.type)) ||
         ['note','name','group'].some(k => i[k] != null && typeof i[k] !== 'string') ||
