@@ -238,3 +238,27 @@ test('a market request waiting on size or latency respects the pending order cap
   assert.equal(b.orders.length,98);
   assert.equal(b.positions[id].qty,2.5);
 });
+
+test('trigger preview reprices an existing leveraged position and leaves the original untouched',()=>{
+  const b=setup({leverage:4,maintenance:20});
+  submit(b,market('buy',24));
+  const t=market('buy',10,{kind:'Limit',target:90});
+  assert.throws(()=>preview(b,t,quote(100),1100),/buying power/);
+  assert.equal(b.positions[id].mark,100);
+  submit(b,t);
+  assert.match(tick(b,quote(90,1300))[0].failed,/buying power/);
+  assert.equal(b.positions[id].qty,24);
+});
+
+test('partial fills reserve the next commission and disabling a drawdown limit releases the lock',()=>{
+  const b=setup({participation:50,commission:1},101);
+  assert.throws(()=>submit(b,market(),quote(100,1200,{volume:1})),/buying power/);
+  assert.equal(b.fills.length,0);
+  const peak=setup({maxDrawdown:1});
+  submit(peak);
+  tick(peak,quote(89,1200));
+  assert.equal(riskLock(peak),'Drawdown limit');
+  settings(peak,{maxDrawdown:0});
+  settings(peak,{maxDrawdown:5});
+  assert.equal(riskLock(peak),'');
+});

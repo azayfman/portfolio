@@ -41,6 +41,8 @@ export function settings(book,options){
   check(b.leverage>=prior||v.exposure+v.reserved<=v.value*b.leverage+1e-8||!v.exposure&&!v.reserved,
     'Reduce exposure or cancel orders before lowering leverage.');
   Object.assign(book,b);
+  if(!b.maxDrawdown) delete book.drawdownLocked;
+  if(!b.maxDayLoss) delete book.dayLocked;
 }
 export function newBook(initial=10000){
   check(positive(initial) && initial>=1,'Enter a starting balance from $1 to $10 billion.');
@@ -219,7 +221,10 @@ function availableQty(b,o,q){
 function execute(b,o,q,now){
   const qty=availableQty(b,o,q);
   const px=execution(b,qty?{...o,qty}:o,q);
-  capacity(b,o,need(b,o,px,q.price));
+  // A partial fill incurs a fee now and needs room for at least one more
+  // fee on the remainder. Never spend power reserved for a different order.
+  const extra=qty&&qty<o.qty?b.commission*b.leverage:0;
+  capacity(b,o,need(b,o,px,q.price)+extra);
   if(qty&&opening(o.side)){
     // A small position with a large commission can hit the configured
     // loss limits before the next print. Reject that entry up front.
@@ -301,6 +306,9 @@ export function preview(b,ticket,q,now){
   if(!o.price){
     next.orders=next.orders.filter(x=>x!==o);
     const trigger={id:o.id,at:now,price:crossing(next,o,q),volume:q.volume};
+    // Reprice existing shares at the trigger, just as tick() will. A
+    // falling buy limit can lose power on an existing leveraged position.
+    if(next.positions[o.id]) next.positions[o.id].mark=trigger.price;
     execute(next,o,trigger,now);
   }
   next.participation=b.participation??0;
