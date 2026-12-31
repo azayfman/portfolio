@@ -1,6 +1,6 @@
 // Market data only. Quotes retain provider time even when a REST request was just made.
 import {getJSON, getQuote, getToday, QuoteError} from './providers.js';
-import {closeOf, isOpen, newYork, tradingDay} from './market.js';
+import {closeOf, isOpen, stockSession, newYork, tradingDay} from './market.js';
 import {validBar} from './bars.js';
 
 const MIN = 60000;
@@ -29,7 +29,7 @@ function cryptoQuote(data,stream) {
 // One socket per service. Each symbol has independent freshness and polling state.
 // Only the UI may coalesce paints. Send every trade to the order engine, including
 // price reversals within the same millisecond in one Finnhub packet.
-function service(stock,slots,key,onQuote,onStatus) {
+function service(stock,slots,key,onQuote,onStatus,extended) {
   const controller = new AbortController(), {signal} = controller;
   let socket, lastPacket=0, failures=0, reconnect=0, nextPoll=0, blocked=false;
   function status(s,text) {
@@ -40,7 +40,7 @@ function service(stock,slots,key,onQuote,onStatus) {
   }
   function deliver(s,q,stream) {
     const now=Date.now(), {at,price,volume,trade,source}=q;
-    if (signal.aborted || !s || !positive(price) || !Number.isSafeInteger(at) ||
+    if (signal.aborted || !s || s.removed || !positive(price) || !Number.isSafeInteger(at) ||
         at<=0 || at<s.last) return;
     if (at>now+2000) {
       if (now-s.last>15000) status(s,'Future timestamp · check your clock');
@@ -66,7 +66,7 @@ function service(stock,slots,key,onQuote,onStatus) {
     status(s,source);
     if (signal.aborted) return;
     onQuote({id:s.id,price:+price,at,source,
-      ...(positive(volume)&&{volume:+volume}),...(q.bid&&{bid:q.bid,ask:q.ask})});
+      ...(trade!=null&&{tradeId:trade}),...(positive(volume)&&{volume:+volume}),...(q.bid&&{bid:q.bid,ask:q.ask})});
   }
   function disconnect() {
     const old=socket;
@@ -127,7 +127,7 @@ function service(stock,slots,key,onQuote,onStatus) {
       if (!positive(q.price) || !positive(q.at)) throw problem('unknown');
       deliver(s,q,false);
     } catch (e) {
-      if (signal.aborted) return;
+      if (signal.aborted || s.removed) return;
       if (Date.now()-s.last>15000) status(s,errors[e.kind]??errors.network);
       if (stock && e.kind==='key') {
         for (const item of slots.values()) status(item,errors.key);
@@ -143,7 +143,7 @@ function service(stock,slots,key,onQuote,onStatus) {
     if (signal.aborted || blocked) return;
     if (socket && now-lastPacket>(socket.readyState===1?45000:10000)) disconnect();
     if (!socket && now>=reconnect) open();
-    if (now<nextPoll || (stock && !isOpen(now))) return;
+    if (now<nextPoll || (stock && !isOpen(now) && !(extended && stockSession(now)))) return;
     // Pick the longest-waiting symbol. Respect the existing app-wide key quota.
     let due;
     for (const s of slots.values()) {
@@ -156,23 +156,54 @@ function service(stock,slots,key,onQuote,onStatus) {
   }
   const timer=setInterval(pump,500);
   queueMicrotask(pump);
-  return ()=>{clearInterval(timer); controller.abort(); disconnect();};
+  return {
+    close(){clearInterval(timer);controller.abort();disconnect();},
+    update(next){
+      const removed=[],added=[];
+      for(const [symbol,s] of slots) if(!next.has(symbol)){
+        s.removed=true;slots.delete(symbol);removed.push(symbol);
+      }
+      for(const [symbol,s] of next) if(!slots.has(symbol)){
+        slots.set(symbol,s);added.push(symbol);
+      }
+      if(socket?.readyState!==1) return;
+      // Keep the held symbols streaming through market changes and tab switches.
+      try{
+        for(const [type,products] of [['unsubscribe',removed],['subscribe',added]]){
+          if(!products.length) continue;
+          if(stock) for(const symbol of products) socket.send(JSON.stringify({type,symbol}));
+          else socket.send(JSON.stringify({type,product_ids:products,channels:['ticker','matches','heartbeat']}));
+        }
+      }catch{disconnect();}
+    }
+  };
 }
 
-export function connectPractice({ids,key,onQuote,onStatus=()=>{}}) {
-  const stocks=new Map(), coins=new Map(), stops=[];
-  for (const id of new Set(ids)) {
-    const parsed=ticker.exec(id);
-    if (!parsed) { onStatus(id,'Invalid symbol.'); continue; }
-    const stock=parsed[1]==='stock', symbol=parsed[2];
-    if (stock && !key) { onStatus(id,'Add a Finnhub key in Settings for live stocks.'); continue; }
-    const slots=stock?stocks:coins;
-    slots.set(stock?symbol:symbol+'-USD',{id,symbol,last:0,streamed:0,next:0,seen:new Set()});
-    onStatus(id,stock&&!isOpen()?'Regular session closed':'Connecting…');
+export function connectPractice({ids,key,onQuote,onStatus=()=>{},extended=false}) {
+  const services=new Map();
+  let prior=new Set();
+  function update(ids){
+    const stocks=new Map(),coins=new Map(),next=new Set(ids);
+    for(const id of next){
+      const parsed=ticker.exec(id);
+      if(!parsed){onStatus(id,'Invalid symbol.');continue;}
+      const stock=parsed[1]==='stock',symbol=parsed[2];
+      if(stock&&!key){onStatus(id,'Add a Finnhub key in Settings for live stocks.');continue;}
+      (stock?stocks:coins).set(stock?symbol:symbol+'-USD',{id,symbol,last:0,streamed:0,next:0,seen:new Set()});
+      if(!prior.has(id)) onStatus(id,stock&&!isOpen()&&!extended?'Regular session closed':'Connecting…');
+    }
+    prior=next;
+    for(const [stock,group] of [[true,stocks],[false,coins]]){
+      const current=services.get(stock);
+      if(!group.size){current?.close();services.delete(stock);}
+      else if(current) current.update(group);
+      else services.set(stock,service(stock,group,key,onQuote,onStatus,extended));
+    }
   }
-  if (stocks.size) stops.push(service(true,stocks,key,onQuote,onStatus));
-  if (coins.size) stops.push(service(false,coins,null,onQuote,onStatus));
-  return ()=>{for (const stop of stops) stop();};
+  update(ids);
+  const close=()=>{for(const s of services.values()) s.close();services.clear();};
+  close.update=update;
+  return close;
 }
 
 const iso = t=>new Date(t).toISOString();
@@ -188,9 +219,9 @@ function bounds(stock,date) {
 function bar(t,c,o,h,l,v) {
   return [t,...[c,o,h,l].map(x=>positive(x)?+x:null),t,positive(v)?+v:null];
 }
-async function stockHistory(symbol,chartKey,signal,start,end) {
+async function stockHistory(symbol,chartKey,signal,start,end,extended) {
   if (!chartKey) throw problem('key','Add a Twelve Data key in Settings for stock minute history.');
-  if (start==null) return getToday({type:'stock',symbol},{chartKey,signal,minutes:1});
+  if (start==null) return getToday({type:'stock',symbol},{chartKey,signal,minutes:1,extended});
   const canonical=s=>/^(BRK|BF)-[AB]$/.test(s)?s.replace('-','.'):s;
   const params=new URLSearchParams({symbol:canonical(symbol),country:'United States',interval:'1min',
     start_date:utc(start),end_date:utc(end-MIN),outputsize:(end-start)/MIN,timezone:'UTC',apikey:chartKey});
@@ -205,7 +236,7 @@ async function stockHistory(symbol,chartKey,signal,start,end) {
 
 // Only finished bars. An explicit date requires an uninterrupted session.
 // Undated live charts may contain gaps. Never fabricate missing minutes.
-export async function minuteBars(id,{chartKey,signal,date}={}) {
+export async function minuteBars(id,{chartKey,signal,date,extended=false}={}) {
   const parsed=ticker.exec(id);
   if (!parsed) throw problem('unknown','Invalid symbol.');
   const stock=parsed[1]==='stock', symbol=parsed[2], now=Date.now();
@@ -213,7 +244,7 @@ export async function minuteBars(id,{chartKey,signal,date}={}) {
   if (end>now) throw problem('unknown','Choose a completed session.');
   try {
     let points;
-    if (stock) points=await stockHistory(symbol,chartKey,signal,start,end);
+    if (stock) points=await stockHistory(symbol,chartKey,signal,start,end,extended);
     else {
       const range=date?'&start='+iso(start)+'&end='+iso(end):'';
       const rows=await getJSON(coinURL+symbol+'-USD/candles?granularity=60'+range,signal);

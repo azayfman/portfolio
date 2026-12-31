@@ -64,7 +64,7 @@ test('keyless Coinbase ticker preserves trade time and spread, then counts each 
   assert.match(f.status['stock:AAPL'],/Finnhub key/);
   assert.match(f.status['crypto:../bad'],/Invalid/);
   assert.equal(request,'https://api.exchange.coinbase.com/products/BTC-USD/ticker');
-  assert.deepEqual(f.quotes,[{id:'crypto:BTC',at:now-14000,price:100,volume:.5,bid:99,ask:101,source:'Coinbase ticker'}]);
+  assert.deepEqual(f.quotes,[{id:'crypto:BTC',at:now-14000,price:100,volume:.5,tradeId:42,bid:99,ask:101,source:'Coinbase ticker'}]);
   const [ws]=f.sockets;
   ws.open();
   assert.deepEqual(ws.sent[0].product_ids,['BTC-USD']);
@@ -199,4 +199,20 @@ test('bad dates, missing keys, cancellations and provider limits are actionable'
   assert.equal(count,0);
   await assert.rejects(load('2026-11-30',{chartKey:'demo'}),{kind:'limit'});
   assert.equal(count,1);
+});
+
+test('moving between symbols preserves active connections, trade IDs and subscriptions',async t=>{
+  const f=await feed(t,['crypto:BTC'],null,()=>new Promise(()=>{}));
+  const [ws]=f.sockets;
+  ws.open();
+  const trade={product_id:'BTC-USD',type:'match',price:'99',time:new Date(now),trade_id:9};
+  ws.emit(trade);
+  f.stop.update(['crypto:BTC','crypto:ETH']);
+  ws.emit(trade);
+  ws.emit({...trade,trade_id:10});
+  f.stop.update(['crypto:BTC']);
+  ws.emit({...trade,product_id:'ETH-USD'});
+  assert.deepEqual(f.quotes.map(q=>q.tradeId),[9,10]);
+  assert.deepEqual(ws.sent.slice(1).map(m=>[m.type,m.product_ids]),[['subscribe',['ETH-USD']],['unsubscribe',['ETH-USD']]]);
+  assert.ok(!ws.closed);
 });
