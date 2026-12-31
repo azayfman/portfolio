@@ -1,9 +1,23 @@
 // When US stock markets trade: 9:30 to 4 in New York, Monday to Friday, except holidays.
 // US equities also have scheduled early closes at 1 PM Eastern.
 const parts = new Intl.DateTimeFormat('en-US', {timeZone: 'America/New_York', year: 'numeric', month: 'numeric', day: 'numeric', weekday: 'short', hour: 'numeric', minute: 'numeric', hourCycle: 'h23'});
+// Trade prints, watchlist rows and quotes often share the same minute.
+// Key by UTC minute so both sides of the fall DST transition stay distinct.
+const minutes = new Map();
+function eastern(ms) {
+  const key = Math.floor((typeof ms==='number' ? Math.trunc(ms) : new Date(ms).getTime()) / 60000);
+  let result = minutes.get(key);
+  if (!result) {
+    const p = Object.fromEntries(parts.formatToParts(ms instanceof Date ? ms : new Date(ms)).map(x => [x.type, x.value]));
+    const y=+p.year, m=+p.month, d=+p.day;
+    result={day:utc(y,m,d), clock:{y,m,d,week:'SunMonTueWedThuFriSat'.indexOf(p.weekday)/3, minutes:p.hour*60 + +p.minute}};
+    if (minutes.size>=4096) minutes.clear();
+    minutes.set(key,result);
+  }
+  return result;
+}
 export function newYork(ms) {
-  const p = Object.fromEntries(parts.formatToParts(new Date(ms)).map(x => [x.type, x.value]));
-  return {y: +p.year, m: +p.month, d: +p.day, week: 'SunMonTueWedThuFriSat'.indexOf(p.weekday) / 3, minutes: p.hour * 60 + +p.minute};
+  return {...eastern(ms).clock};
 }
 
 const DAY = 86_400_000, utc = (y, m, d) => Date.UTC(y, m - 1, d), week = t => new Date(t).getUTCDay();
@@ -27,8 +41,7 @@ function holidays(y) {
 export const tradingDay = t => week(t) > 0 && week(t) < 6 && !holidays(new Date(t).getUTCFullYear()).has(t);
 
 export function marketDay(ms) {
-  const {y, m, d} = newYork(ms);
-  return utc(y, m, d);
+  return eastern(ms).day;
 }
 
 function closingMinute(day) {
@@ -40,26 +53,32 @@ function closingMinute(day) {
 // Provider timestamps identify the beginning of a bar. Keep all three
 // trading windows on the same New York date even after UTC midnight.
 export function stockSession(ms) {
-  const n = newYork(ms), day = utc(n.y,n.m,n.d);
-  if (n.minutes<240 || n.minutes>=1200 || !tradingDay(day)) return null;
-  if (n.minutes<570) return 'Premarket';
-  return n.minutes<closingMinute(day) ? 'Regular' : 'After hours';
+  const info=eastern(ms), {clock:n,day}=info;
+  if (info.session===undefined) {
+    info.session=n.minutes<240 || n.minutes>=1200 || !tradingDay(day) ? null :
+      n.minutes<570 ? 'Premarket' : n.minutes<closingMinute(day) ? 'Regular' : 'After hours';
+  }
+  return info.session;
 }
 export function isOpen(ms = Date.now()) {
   return stockSession(ms)==='Regular';
 }
 // The most recent day whose closing price exists, as midnight UTC of that day.
 export function lastClosed(ms = Date.now()) {
-  const n = newYork(ms);
-  let t = utc(n.y, n.m, n.d);
+  const info=eastern(ms), n=info.clock;
+  if (info.closed!==undefined) return info.closed;
+  let t=info.day;
   if (n.minutes < closingMinute(t)) t -= DAY;
   while (!tradingDay(t)) t -= DAY;
+  info.closed=t;
   return t;
 }
 // Session close in New York, including daylight saving time.
 export function closeOf(day) {
   const guess = day + 20 * 3_600_000; // right in summer, an hour early in winter
-  return guess + (closingMinute(day) - newYork(guess).minutes) * 60_000;
+  const info=eastern(guess);
+  if (info.closeDay!==day) { info.closeDay=day; info.closeMinute=closingMinute(day); }
+  return guess + (info.closeMinute - info.clock.minutes) * 60_000;
 }
 
 // Rebase targets once for each confirmed split. Existing hit records retain the

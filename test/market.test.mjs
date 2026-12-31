@@ -352,3 +352,20 @@ test('intraday resampling preserves high, low and volume without bridging gaps',
   assert.deepEqual(bucketBars([bar(0,10),bar(1,12),bar(3,15),bar(4,16)],2,1),
     [[0,12,10,13,9,0,100],[180000,15],[240000,16,16,17,15,240000,50]]);
 });
+
+test('repeated US market clocks keep both sides of DST and opening boundaries independent',async()=>{
+  const {newYork,marketDay}=await import('../js/market.js');
+  const first=Date.parse('2026-11-01T05:58:50Z'), late=first+3600000;
+  assert.equal(newYork(first).minutes,118);
+  assert.equal(newYork(first+70000).minutes,60);
+  assert.equal(newYork(late).minutes,118);
+  assert.equal(newYork(Date.parse('2026-03-08T06:59:59Z')).minutes,119);
+  assert.equal(newYork(Date.parse('2026-03-08T07:00:00Z')).minutes,180);
+  const opening=Date.parse('2026-11-02T14:30:00Z');
+  newYork(opening).minutes=0;
+  assert.equal(newYork(opening+59999).minutes,570);
+  assert.equal(stockSession(opening-1),'Premarket');
+  assert.equal(stockSession(opening),'Regular');
+  assert.equal(marketDay(opening),Date.UTC(2026,10,2));
+  assert.equal(closeOf(marketDay(opening)),Date.parse('2026-11-02T21:00:00Z'));
+});

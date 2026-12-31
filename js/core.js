@@ -52,26 +52,40 @@ export function soon() {
 // Both privacy modes mask personal dollar values. Public market prices stay visible.
 export const own = (text, hidden = store.state.hidden) => hidden ? maskedMoney : text;
 export const listed = words => words.length < 2 ? words.join('') : `${words.slice(0, -1).join(', ')} and ${words.at(-1)}`;
-export const count = (n, item) => `${n.toLocaleString('en-US', {maximumFractionDigits: 8})} ${item.type === 'crypto' ? item.symbol : n === 1 ? 'share' : 'shares'}`;
-export const dayName = ms => new Date(ms).toLocaleDateString([], {month: 'short', day: 'numeric', timeZone: 'America/New_York'});
-export const dateName = day => new Date(day).toLocaleDateString([], {month: 'short', day: 'numeric', year: 'numeric', timeZone: 'UTC'});
+const units = new Intl.NumberFormat('en-US', {maximumFractionDigits: 8});
+const monthDay = new Intl.DateTimeFormat([], {month: 'short', day: 'numeric', timeZone: 'America/New_York'});
+const fullDate = new Intl.DateTimeFormat([], {month: 'short', day: 'numeric', year: 'numeric', timeZone: 'UTC'});
+export const count = (n, item) => `${units.format(n)} ${item.type === 'crypto' ? item.symbol : n === 1 ? 'share' : 'shares'}`;
+const formatDate = (format,value) => {
+  const date = new Date(value);
+  return Number.isNaN(date.getTime()) ? 'Invalid Date' : format.format(date);
+};
+export const dayName = ms => formatDate(monthDay,ms);
+export const dateName = day => formatDate(fullDate,day);
 
 // How old the prices on screen are. Closing prices and prices from outside trading hours name their day.
 export function priceAge() {
-  const quotes = store.state.items.map(i => ({...store.quotes[i.id], type: i.type})).filter(q => q.at);
-  const stocks = quotes.filter(q => q.type === 'stock'), newest = Math.max(...stocks.map(q => q.at));
-  const crypto = Math.max(...quotes.filter(q => q.type === 'crypto').map(q => q.at));
-  const oldest = Math.min(...stocks.map(q => q.at));
-  const late = stocks.filter(q => q.at < closeOf(lastClosed()) - 60000 || newest - q.at > 1800000);
-  const warning = late.length ? ' · Older prices from ' + dayName(oldest) : '';
-  if (!stocks.length) return crypto > 0 ? `Updated ${when(crypto)}` : null;
+  let newest=-Infinity, oldest=Infinity, crypto=-Infinity, closing=false;
+  for (const item of store.state.items) {
+    const q=store.quotes[item.id];
+    if (!q?.at) continue;
+    if (item.type==='crypto') crypto=Math.max(crypto,q.at);
+    else if (item.type==='stock') {
+      if (q.at>newest) {newest=q.at;closing=q.closing;}
+      oldest=Math.min(oldest,q.at);
+    }
+  }
+  if (newest===-Infinity) return crypto>0 ? `Updated ${when(crypto)}` : null;
+  const late = oldest < closeOf(lastClosed()) - 60000 || newest - oldest > 1800000;
+  const warning = late ? ' · Older prices from ' + dayName(oldest) : '';
   const coins = crypto > 0 ? `, crypto ${when(crypto)}` : '';
-  if (stocks.find(q => q.at === newest).closing) return `${crypto > 0 ? `Crypto ${when(crypto)}, stocks` : 'Stocks'} at ${dayName(newest)} close${warning}`;
+  if (closing) return `${crypto > 0 ? `Crypto ${when(crypto)}, stocks` : 'Stocks'} at ${dayName(newest)} close${warning}`;
   if (!isOpen()) return `Market closed. Stocks from ${when(newest)}${coins}${warning}`;
   return `Updated ${when(newest)}${coins}${warning}`;
 }
 export function statusText() {
-  const from = priceAge()?.replace(/^Updated/, 'Prices from').replace(/^Market closed\. /, '');
+  const age = priceAge();
+  const from = age?.replace(/^Updated/, 'Prices from').replace(/^Market closed\. /, '');
   if (store.damaged) return 'Saved data unreadable. Restore a backup in Settings.';
   if (store.conflict) return 'Changed in another tab. Reload before editing.';
   if (store.saveFailed) return "This device's storage is full, so changes aren't being saved";
@@ -81,7 +95,7 @@ export function statusText() {
   if (sync.status === 'unreachable') return from ? `Retrying. ${from}` : "Can't reach prices, retrying";
   if (sync.status === 'partial') return (from || 'Partial update') + ' · Some quotes unavailable';
   if (sync.status === 'updating') return from ? `Updating. ${from}` : 'Updating';
-  return priceAge() ?? 'Connected';
+  return age ?? 'Connected';
 }
 
 // ---- shared pieces ----
