@@ -119,11 +119,67 @@ export function practiceChart(){
     'Chart settings',()=>{panel.hidden=!panel.hidden;settings.setAttribute('aria-expanded',String(!panel.hidden));});
   settings.setAttribute('aria-expanded','false');
   const zoomTools=group('Chart zoom',out,fit,into);zoomTools.classList.add('pc-zoom');
-  const tools=group('Chart options',settings);
+  const full=control(icon('M3 9V3h6M15 3h6v6M21 15v6h-6M9 21H3v-6'),'Expand chart',()=>expand(!expanded()));
+  const tools=group('Chart options',settings,full);
   const toolbar=el('div',{class:'pc-tools'},group('Chart interval',intervals),group('Chart style',types),zoomTools,tools);
   const overlays=group('Indicators',studies);overlays.classList.add('pc-indicators');
-  const node=el('section',{class:'practice-chart','aria-label':'Price history'},toolbar,panel,details,candle,canvas,scroll,overlays);
+  const stage=el('div',{class:'pc-stage'},canvas);
+  const symbol=el('strong'),feed=el('span');
+  const heading=el('div',{class:'pc-heading'},symbol,feed);
+  const actions=el('div',{class:'pc-actions'});
+  const node=el('section',{class:'practice-chart','aria-label':'Price history'},heading,toolbar,panel,details,candle,stage,scroll,overlays,actions);
   const pressed=(b,on)=>b.setAttribute('aria-pressed',String(on));
+
+  // A viewport overlay works on iPhone and keeps the app's modal tickets
+  // above the plot. Leave the chart mounted so zoom and live data survive.
+  let quick=null;
+  const placeholder=document.createComment('chart actions');
+  const expanded=()=>node.classList.contains('pc-expanded');
+  const inert=[];
+  function mountActions(){
+    if(!quick) return;
+    if(quick.parentNode) quick.replaceWith(placeholder);
+    actions.append(quick);
+  }
+  function restoreActions(){
+    if(!quick) return;
+    if(placeholder.parentNode) placeholder.replaceWith(quick);
+    else quick.remove();
+  }
+  function setActions(row){
+    if(expanded()) restoreActions();
+    quick=row;
+    if(expanded()) mountActions();
+  }
+  function exitKey(e){
+    if(e.key!=='Escape'||document.querySelector('dialog[open]')) return;
+    e.preventDefault();
+    expand(false);
+  }
+  function expand(on){
+    if(on===expanded()) return;
+    node.classList.toggle('pc-expanded',on);
+    full.setAttribute('aria-label',full.title=on?'Exit fullscreen':'Expand chart');
+    full.replaceChildren(icon(on?'M3 9h6V3M15 3v6h6M21 15h-6v6M9 21v-6H3':'M3 9V3h6M15 3h6v6M21 15v6h-6M9 21H3v-6'));
+    if(on){
+      mountActions();
+      node.setAttribute('role','dialog');node.setAttribute('aria-modal','true');
+      for(let child=node;child.parentElement&&child!==document.body;child=child.parentElement){
+        for(const sibling of child.parentElement.children){
+          if(sibling===child||sibling.inert||sibling.matches('dialog,#note,script,link')) continue;
+          sibling.inert=true;inert.push(sibling);
+        }
+      }
+      document.addEventListener('keydown',exitKey);
+    }else{
+      for(const sibling of inert.splice(0)) sibling.inert=false;
+      node.removeAttribute('role');node.removeAttribute('aria-modal');
+      document.removeEventListener('keydown',exitKey);
+      restoreActions();
+    }
+    if(!dead) full.focus({preventScroll:true});
+    schedule();
+  }
 
   function setIntervalSeconds(n){
     if(seconds===n) return;
@@ -184,6 +240,8 @@ export function practiceChart(){
       lines=indicators(raw,bars,seconds,flags);
       dirty=false;
     }
+    symbol.textContent=data.blind?'Mystery':data.label||data.id?.split(':').at(-1)||'Market';
+    feed.textContent=data.blind?'Blind replay':data.replay?'Replay':data.source||'';
     const total=bars.length;
     const count=Math.min(total,windowSize??Math.max(30,Math.floor(w/7)));
     const right=end===null?total:Math.max(count,bars.findLastIndex(b=>b[0]<=end)+1);
@@ -412,7 +470,7 @@ export function practiceChart(){
   scheme.addEventListener('change',schedule);
   document.fonts.ready.then(schedule);
   return {
-    node,
+    node,actions,setActions,expanded,collapse:()=>expand(false),
     update(next){
       if(dead) return;
       if(next.id!==data.id || !next.bars?.length || next.bars.at(-1)[0]<(data.bars?.at(-1)?.[0]??0)){
@@ -426,6 +484,7 @@ export function practiceChart(){
     },
     destroy(){
       dead=true;
+      expand(false);
       cancelAnimationFrame(nextFrame);
       resize.disconnect();theme.disconnect();scheme.removeEventListener('change',schedule);
     }
