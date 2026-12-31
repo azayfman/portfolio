@@ -362,11 +362,11 @@ export function lineChart(points, options) {
   let start;
   const pair = () => {
     const [a, b] = pointers.values(), box = stage.querySelector('.plot')?.getBoundingClientRect() ?? stage.getBoundingClientRect();
-    return {span: Math.max(1, Math.abs(b - a)), anchor: Math.max(0, Math.min(1, ((a + b) / 2 - box.left) / box.width))};
+    return {span: Math.max(1, Math.hypot(b.x-a.x,b.y-a.y)), anchor: Math.max(0, Math.min(1, ((a.x + b.x) / 2 - box.left) / box.width))};
   };
   stage.addEventListener('pointerdown', e => {
     if (!e.target.closest('.plot')) return;
-    pointers.set(e.pointerId, e.clientX);
+    pointers.set(e.pointerId,{x:e.clientX,y:e.clientY});
     if (pointers.size === 2) {
       start = {...pair(), size: size(), offset: state.offset};
       root.dataset.busy = '';
@@ -375,7 +375,7 @@ export function lineChart(points, options) {
   });
   stage.addEventListener('pointermove', e => {
     if (!pointers.has(e.pointerId)) return;
-    pointers.set(e.pointerId, e.clientX);
+    pointers.set(e.pointerId,{x:e.clientX,y:e.clientY});
     if (!start || pointers.size !== 2) return;
     e.stopPropagation();
     const {span, anchor} = pair();

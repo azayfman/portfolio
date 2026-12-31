@@ -630,3 +630,9 @@ fieldset.stack select { min-width:0; max-width:100%; }
 @media (forced-colors:active) {
   .chips[aria-label="Watchlist filter"] [aria-pressed=true] { border:2px solid Highlight; }
 }
+@media (pointer:coarse) {
+  .plot-tools button { min-width:44px; min-height:44px; }
+  .plot-tools { row-gap:4px; }
+  .zoom, .plot-modes { max-width:100%; flex-wrap:wrap; }
+  .chips { overscroll-behavior-inline:contain; }
+}
