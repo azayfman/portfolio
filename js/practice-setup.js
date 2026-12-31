@@ -39,8 +39,8 @@ const fields={leverage:'Leverage (×)',maintenance:'Maintenance (%)',commission:
   maxTradeLoss:'Position loss ($)',maxDayLoss:'Daily loss ($)',maxDrawdown:'Drawdown (%)',
   defaultDollars:'Default order ($)',goal:'Profit target ($)',maxDrift:'Recheck move (bps)'};
 const checks={cashOnly:'Cash only · 1×, long only',noShort:'Disable short selling',wholeShares:'Whole US shares only',
-  extended:'Extended hours · stock limits',confirmClose:'Confirm quick exits',sounds:'Sound on fills and alerts',shortcuts:'Keyboard shortcuts'};
-const extra={defaultDollars:0,quickDollars:[],maxDrift:10,goal:0,sounds:false,shortcuts:false,confirmClose:true};
+  extended:'Extended hours · stock limits',compactTicket:'Compact market ticket',confirmClose:'Confirm quick exits',sounds:'Sound on fills and alerts',shortcuts:'Keyboard shortcuts'};
+const extra={defaultDollars:0,quickDollars:[],maxDrift:10,goal:0,sounds:false,shortcuts:false,compactTicket:false,confirmClose:true};
 const group=(title,...nodes)=>el('details',{},el('summary',{},title),el('div',{class:'pt-stack'},nodes));
 function accounts(ctx){
   const data=ctx.state(),name=el('input',{maxlength:32,placeholder:'Account name'}),initial=number(10000),error=errorBox();
@@ -118,8 +118,8 @@ export function setup(ctx){
     group('Account rules',toggle('cashOnly'),toggle('noShort'),toggle('wholeShares'),
       !ctx.replay()&&[toggle('extended'),hint('US stock limits only outside regular hours, from 4 a.m. to four hours after close ET. Requires fresh provider data. Linked exits wait for the regular session. Day trading uses regular hours only.')]),
     group('Ticket & shortcuts',inputs('buffer','defaultDollars','maxDrift'),field('Quick amounts ($)',quick),
-      hint('Use commas for up to five presets. Max leaves a percentage unused. Market orders ask for a second review if the price moves beyond your threshold since the last displayed estimate. Zero disables each setting.'),
-      toggle('confirmClose'),toggle('sounds'),toggle('shortcuts'),
+      hint('Use commas for up to five presets. Max leaves a percentage unused. Market orders ask for a second review if the estimated fill moves beyond your threshold since the last displayed estimate. Zero disables each setting.'),
+      toggle('compactTicket'),toggle('confirmClose'),toggle('sounds'),toggle('shortcuts'),
       hint('B buys, S sells, Shift+S shorts and C covers. X closes the current position. Order shortcuts open the ticket.')),
     group('Fees, spread & interest',inputs('commission','spread','slip','borrow','shortRate'),
       hint('1 bp = 0.01%. Spread applies when bid and ask are missing. Slippage applies on every fill. Interest accrues overnight on loans and short positions.')),

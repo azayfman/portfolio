@@ -65,6 +65,11 @@ function riskRows(b,id,open){
       if(loss>0&&gain>0) items.push(row('Risk / reward',el('b',{},'1 to '+(gain/loss).toFixed(2))));
     }
   }
+  if(open&&b.maxTradeLoss>0) items.push(row('Position loss limit',el('b',{},money(b.maxTradeLoss))));
+  if(open&&(b.maxDayLoss>0||b.maxDrawdown>0)){
+    const floor=Math.max(b.maxDayLoss>0?(b.dayBase??b.initial)-b.maxDayLoss:0,b.maxDrawdown>0?b.peak*(1-b.maxDrawdown/100):0);
+    items.push(row('Until loss lock',el('b',{},money(v.value-floor))));
+  }
   if(warning) items.push(el('b',{class:'down'},'Margin warning · A 1% move or less could force a sale. Reduce size.'));
   return items;
 }
@@ -83,6 +88,10 @@ export function ticket(ctx,side,id,existing){
     trigger=el('span'),conditions=pair(field(trigger,target),field('Duration',duration));
   const submit=button(existing?'Replace order':'Place '+side+' order',place,'primary');
   let submitted=false,shown;
+  const compact=defaults.compactTicket&&!existing&&!outside();
+  const typeFields=pair(field('Order type',kind),field('Size by',method));
+  const orderOptions=el('details',{},el('summary',{},'Market order · '+method.value),typeFields,conditions);
+  const summary=orderOptions.firstChild;
   const quick=[.25,.5,.75,1].map(f=>button(f===1?'Max':f*100+'%',()=>{
     try{
       const {max,cut}=read();
@@ -115,6 +124,7 @@ export function ticket(ctx,side,id,existing){
       const {b,q,now,spec,v,px}=read(),block=ctx.block(id),{qty}=spec;
       const age=q?Math.max(0,(now-q.at)/1000):0,limit=b.maxAge??5;
       conditions.hidden=kind.value==='Market';
+      if(compact) summary.textContent=kind.value+' order · '+method.value+(!conditions.hidden&&target.value?' at '+price(target.valueAsNumber):'');
       if(!conditions.hidden) trigger.textContent=kind.value+' price ($)';
       const feed=ctx.replay()?'Replay':q?q.source+' · '+age.toFixed(1)+'s / '+limit+'s':'';
       const lines=[row('Last price',el('b',{},q?price(q.price):'—')),hint(feed),
@@ -134,19 +144,20 @@ export function ticket(ctx,side,id,existing){
         }catch(e){lines.push(el('b',{class:'down'},e.message));}
       }
       if(open) lines.push(hint('Max leaves '+(b.buffer??5)+'% of available power unused.'));
+      if(!ctx.replay()&&open&&!b.fills.length) lines.push(hint('Keep the app visible and online for order monitoring.'));
       if((!ctx.replay()&&b.latency)||b.participation) lines.push(hint([
         !ctx.replay()&&b.latency?b.latency+' ms order delay':'',b.participation?b.participation+'% of trade size per print':'',
         'Full-fill estimate · actual costs can vary'].filter(Boolean).join(' · ')));
-      shown=q;
+      shown=px;
       estimate.replaceChildren(...lines);
     }catch(e){alert.textContent=e.message;submit.disabled=true;}
   }
   function place(){
     if(submitted) return;
     try{
-      const {q,now,spec,b}=read(),block=ctx.block(id);
+      const {q,now,spec,b,px}=read(),block=ctx.block(id);
       if(block) throw Error(block);
-      if(shown&&(b.maxDrift??10)>0&&kind.value==='Market'&&Math.abs(q.price/shown.price-1)*10000>(b.maxDrift??10)){
+      if(shown&&(b.maxDrift??10)>0&&kind.value==='Market'&&Math.abs(px/shown-1)*10000>(b.maxDrift??10)){
         refresh();throw Error('Price moved. Review the new estimate and submit again.');
       }
       const result=ctx.edit((data,r)=>{
@@ -156,11 +167,13 @@ export function ticket(ctx,side,id,existing){
       });
       submitted=true;submit.disabled=true;closeSheet();ctx.notify([result]);
     }catch(e){
-      if(![...estimate.children].some(n=>n.textContent===e.message)) alert.textContent=e.message;
+      const warning=[...estimate.children].find(n=>n.textContent===e.message);
+      if(warning) warning.scrollIntoView({block:'center'});
+      else alert.textContent=e.message;
     }
   }
   const form=el('div',{class:'pt-form pt-ticket',oninput:refresh,onchange:refresh},
-    pair(field('Order type',kind),field('Size by',method)),conditions,
+    compact?orderOptions:[typeFields,conditions],
     field('Amount',size),el('div',{class:'pt-quick'},quick),!!presets?.length&&el('div',{class:'pt-wrap'},presets),
     estimate,
     open&&el('details',{open:!!existing?.bracket},el('summary',{},'Stop-loss & take-profit'),g.nodes),

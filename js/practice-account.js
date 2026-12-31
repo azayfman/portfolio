@@ -13,7 +13,8 @@ export const exercise={
   'Beat SPY':'Finish ahead of SPY over 30 calendar days in Live, or beat SPY over one bundled replay.'
 };
 export function challenge(b,benchmark,now,replay){
-  const exits=roundTrips(b), wins=exits.filter(f=>f.profit>0);
+  const exits=['Standard','Day trading','Beat SPY'].includes(b.challenge)?[]:roundTrips(b);
+  const wins=exits.filter(f=>f.profit>0);
   const flat=!Object.keys(b.positions).length, gain=totals(b).value/b.initial-1;
   switch(b.challenge){
     case 'Day trading':return b.missed?'Missed close':flat&&gain>0?'Flat and profitable':'Goal open';

@@ -70,7 +70,7 @@ function start(){
       f.kind+' order #'+f.num+' placed'));
   }
   function edit(change){
-    if(failure) throw Error(failure||'Trading is closed.');
+    if(failure) throw Error(failure);
     const result=account.edit((d,r)=>{
       if(d.mode==='live') rollover(r.book,Date.now());
       return change(d,r);
@@ -92,7 +92,10 @@ function start(){
     pause();controller?.abort();feed?.();feed=null;
     subscribed='';quotes={};status={};prints=[];
   }
-  function halt(e){failure=e.message;stop();paintSoon();}
+  function halt(e){
+    failure=e.message;stop();paintSoon();
+    if(!view) toast('Trading paused · '+failure);
+  }
   function persist(){
     if(!dirty||failure) return;
     try{account.save();dirty=false;lastSave=Date.now();}
