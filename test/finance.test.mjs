@@ -505,3 +505,9 @@ test('wash review sees retained purchases and next-year reinvestments through da
   assert.equal(check(1,0).repurchased,sold);
   assert.equal(check(1,1,'crypto').reviewUntil,undefined);
 });
+
+test('fund overlap compares common weights regardless of position size',()=>{
+  const text='fund,symbol,weight_percent\nX,A,20\nX,B,30\nY,A,40\nY,B,5';
+  const r=fundExposure(text,[{symbol:'X',value:5000},{symbol:'Y',value:100}]);
+  assert.deepEqual(r.pairs,[{left:'X',right:'Y',weight:25,shared:2}]);
+});

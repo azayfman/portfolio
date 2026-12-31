@@ -365,7 +365,7 @@ function exposureReport() {
       if (!input.isConnected || store.state.hidden) return;
       const held=store.state.items.filter(i=>i.type==='stock' && i.shares>0);
       const positions=held.map(i=>({symbol:i.symbol,value:i.shares*store.quotes[i.id]?.price}));
-      const {list,total,remainder}=fundExposure(text,positions);
+      const {list,total,remainder,pairs}=fundExposure(text,positions);
       const overlap=list.filter(r=>r.sources.length>1);
       result.replaceChildren(grid(fact('Stocks & funds',money(total)),fact('Unassigned in funds',money(remainder))),
         note(overlap.length+' symbols held through multiple positions. Based on saved prices at import.'));
@@ -383,6 +383,9 @@ function exposureReport() {
         append();
         result.append(block);
       }
+      if (pairs.length) result.append(el('details',{},el('summary',{},'Fund pairs by shared weight'),
+        note('Sums the smaller weight for each shared ticker. Partial files give a lower bound. Showing up to 25 pairs.'),
+        pairs.slice(0,25).map(p=>el('p',{},p.left+' / '+p.right+' · '+p.weight.toFixed(2)+'% overlap · '+p.shared+' shared tickers'))));
       display('Overlapping positions',overlap);
       display('All identified exposures',list);
     } catch(e) {result.replaceChildren(note(e.message));}

@@ -112,5 +112,18 @@ export function fundExposure(text, positions) {
     remainder+=value*Math.max(0,100-weight)/100;
   }
   const list=[...exposure.values()].sort((a,b)=>b.value-a.value);
-  return {total,remainder,list};
+  // Compare percentage weights rather than dollar amounts. Missing
+  // constituents add no overlap, so these are lower bounds.
+  const pairs=[];
+  const names=[...funds.keys()];
+  for (const [i,left] of names.entries()) for (const right of names.slice(i+1)) {
+    let weight=0,shared=0;
+    const a=funds.get(left),b=funds.get(right);
+    for (const [symbol,pct] of a) if (b.has(symbol)) {
+      shared++;
+      weight+=Math.min(pct,b.get(symbol));
+    }
+    pairs.push({left,right,weight,shared});
+  }
+  return {total,remainder,list,pairs:pairs.sort((a,b)=>b.weight-a.weight)};
 }
