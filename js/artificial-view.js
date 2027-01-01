@@ -77,18 +77,23 @@ export function artificialView(ctx,morning){
   // A fixed historical reference, separate from the four bundled days and
   // from the user's account. See Offline comparisons in the README.
   const reference=el('details',{},el('summary',{},'Without the four biggest wins'),
-    hint('Historical exit test · Sep 2022 – Sep 2023 · 271 sessions. Both plans entered the same trades on reconstructed morning lists. Each day started with $10,000.'),
-    hint('Original earned $30.28 on 143 closed trades. Removing its four largest wins left a $163.24 loss. Staged earned $55.18 and lost $157.84 without its four largest wins.'),
-    hint('Staged cut the average loss from $37.29 to $23.37, but wins fell from 85 to 60. Both plans had 6 profitable months out of 13.'),
-    hint('Timed earned $244.65 and kept $41.38 without its four biggest wins. It was developed after this period was examined, so it needs separate validation.'),
-    hint('These figures include modeled trading costs. WFC had no closing price on March 13, 2023 and is excluded. Gaps in price history and later stock listings limit this test.'));
+    hint('All three plans lost money in the independent follow-up. Each figure removes that plan’s four largest net wins.'),
+    el('b',{},'Jul 2021 – Aug 2022 · 295 sessions'),
+    hint('158 identical entries with completed exits in all three plans. Two dates with missing exits were set aside.'),
+    ...[['Original',-445.10],['Staged',-324.14],['Timed',-648.47]].map(([label,v])=>row(label,el('b',{class:tone(v)},change(v)))),
+    hint('Staged cut the average loss from $32.63 to $22.53 and held losing trades 87 minutes less on average. It also reduced wins from 89 to 66.'),
+    el('b',{},'Sep 2022 – Sep 2023 · 271 sessions'),
+    hint('143 closed trades per plan. WFC had no closing price on March 13, 2023 and is excluded.'),
+    ...[['Original',-163.24],['Staged',-157.84],['Timed',41.38]].map(([label,v])=>row(label,el('b',{class:tone(v)},change(v)))),
+    hint('Timed was developed after this second period had been examined. Adding 0.05% slippage per market fill turned its $41.38 gain into a $76.82 loss.'),
+    hint('Each day started with $10,000. Figures include modeled costs. Reconstructed morning lists, later stock listings and missing prices limit these tests.'));
   const comparisonPlan=()=>exitPlan.value==='timed'?'timed':'staged';
   function showRule(){
     const agreement=rule.value==='agreement';
     chooseExit.hidden=reference.hidden=!agreement;
     if(!agreement) reference.open=false;
     text(ruleHint,agreement?
-      (exitPlan.value==='timed'?'Timed gives a trade two hours before tightening its loss limit. Its profit target is 5% farther from entry than Original’s.':
+      (exitPlan.value==='timed'?'Timed gives a losing trade up to two hours before tightening the initial stop. Its profit target is 5% farther from entry than Original’s.':
         exitPlan.value==='staged'?'Staged tightens the stop after an early gain. It aims for 10% more profit per share before costs.':'Original uses a target one stop distance above entry.')+
       ' Compare Original with '+(comparisonPlan()==='timed'?'Timed':'Staged')+' on identical entries. Changing plans restarts the day.':
       'Compare with Breakout on the same eight stocks. Changing rules restarts the day.');

@@ -97,6 +97,14 @@ const unresolved=sessions.filter(s=>s.open).length;
 const net=unresolved?null:sessions.reduce((sum,s)=>sum+s.net,0);
 const trades=sessions.flatMap(s=>s.trades);
 const consistency=tradeConsistency(trades.map(t=>({profit:t.net,at:t.exited})));
-console.log(JSON.stringify({rule:ruleNames[rule],extra,delay:!!values.delay,exitAfterGap:!!values.exitAfterGap,
+const report=JSON.stringify({rule:ruleNames[rule],extra,delay:!!values.delay,exitAfterGap:!!values.exitAfterGap,
   fixed:!directory||!!values.fixed,carry:!!shared,unresolved,net,
-  wins:trades.filter(t=>t.net>0).length,closed:trades.length,consistency,sessions},null,2));
+  wins:trades.filter(t=>t.net>0).length,closed:trades.length,consistency,sessions},null,2);
+// Verify the exported ledger as well as the in-memory totals. The bot has
+// one round trip per day, with no partial orders or overnight borrowing.
+for(const s of JSON.parse(report).sessions){
+  if(s.open){assert.equal(s.net,null);continue;}
+  const pnl=s.trades.reduce((sum,t)=>sum+t.gross-t.fees,0);
+  assert(Number.isFinite(s.net)&&Math.abs(s.net-pnl)<1e-6,s.day+' net differs from fills');
+}
+console.log(report);

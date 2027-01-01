@@ -38,6 +38,8 @@ try{
         if(key==='agreement'){
           await reference.click();
           await bot.getByText(/WFC had no closing price/).waitFor();
+          await bot.getByText('−$648.47',{exact:true}).waitFor();
+          await bot.getByText(/158 identical entries/).waitFor();
           await fits(bot);
           await reference.click();
           if(process.env.SHOTS) await bot.locator('.bot-comparison').screenshot({path:process.env.SHOTS+'/exits-'+width+'.png'});
@@ -45,7 +47,7 @@ try{
           await bot.getByText(/Staged tightens/).waitFor();
           assert.equal(await bot.locator('.bot-table').count(),0);
           await exits.selectOption('timed');
-          await bot.getByText(/Timed gives a trade/).waitFor();
+          await bot.getByText(/Timed gives a losing trade/).waitFor();
           await click('Compare four days',bot);
           await bot.locator('.bot-table').waitFor({timeout:20000});
           const timed=await bot.locator('.bot-table').innerText();
