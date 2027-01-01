@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {tradeConsistency,botAccount,candidate,decide,botPrint,holding,historicalStep,pauseEntries} from '../js/artificial.js';
+import {advance} from '../js/practice-replay.js';
 import {riskLock} from '../js/practice-engine.js';
 import {library,bundled} from '../js/practice-library.js';
 const minute=60000,start=Date.parse('2026-11-09T14:30:00Z'),end=start+15*minute;
@@ -184,5 +185,18 @@ test('experimental replay targets one stop distance and tightens only after a ha
       if(i===0) assert.equal(p.guard.stop,startStop);
       else assert.ok(p.guard.stop>p.avg);
     }
+  }
+});
+
+test('fractional bot targets fill at the crossing, independent of the later high, while real gaps improve the price',()=>{
+  for(const [open,high,price] of [[4.57,4.65,4.6083425],[4.57,4.9,4.6083425],[4.7,4.9,4.69859]]){
+    const s=plan();
+    Object.assign(s.plan,{stop:.13200000000000073,c:4.475,target:1});
+    print(s,0,4.475);
+    const at=end+minute;
+    const tape={id,bars:[[at,open,open,high,open,at,10000]]};
+    const result=advance(s.book,tape,-1);
+    assert.equal(result.events[0].reason,'Take-profit');
+    assert.equal(result.events[0].price,price);
   }
 });

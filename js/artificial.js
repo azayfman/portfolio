@@ -231,9 +231,12 @@ export function botPrint(s,q,now){
     explain(s,now,'Wait','Even one share would exceed the cash, liquidity or risk budget.',id);return;
   }
   b.maxTradeLoss=budget;
+  // Use the same precision as priceFor. A fractional remainder above an
+  // executable target would skip the crossing and fill at the candle high.
+  const take=Math.round((entry+plan.target*plan.stop)*1e8)/1e8;
   let f;
   try{
-    f=order(b,{id,side:'buy',kind:'Market',qty,tag:plan.label==='Breakout'?'Breakout':'Momentum',bracket:{stop,take:entry+plan.target*plan.stop}},q,now);
+    f=order(b,{id,side:'buy',kind:'Market',qty,tag:plan.label==='Breakout'?'Breakout':'Momentum',bracket:{stop,take}},q,now);
   }catch(e){
     explain(s,now,'Wait','Skipped the entry. '+e.message,id);return;
   }
