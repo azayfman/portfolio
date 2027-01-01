@@ -1,7 +1,7 @@
 // Keeps the app itself on the device so it opens with no connection. Prices are not handled here: see js/store.js.
 // VERSION is a fingerprint of the files below. Run "node tools/stamp.mjs" after changing any of them,
 // or installed copies will stay on the old version.
-const VERSION = 'd7d4bb043081';
+const VERSION = 'fa4e13a155f0';
 const FILES = [
   'index.html', 'manifest.webmanifest', 'css/app.css', 'fonts/dm-sans.woff2', 'fonts/manrope.woff2', 'js/pulse.js',
   'js/import.js', 'js/statement.js', 'js/accounts.js', 'js/reports.js', 'js/cash.js', 'js/insights.js', 'js/vault.js', 'js/snapshots.js', 'js/encrypted.js', 'js/lock.js', 'js/background.js', 'js/logos.js', 'js/app.js', 'js/theme.js', 'js/store.js', 'js/providers.js', 'js/sync.js', 'js/math.js',
@@ -57,7 +57,7 @@ const DIGESTS = {
   "js/rumor-replay.js": "luxVnfQMBQeqgUYpdfDvp2YyzyCZRshthOT0XoB61Q8=",
   "js/motion.js": "RqRfuzvNCddfoA5oKbXfhW5lB2WyFz3x3kYWbJPITO0=",
   "js/updates.js": "jiaIvht2QX279oFj/t9GK0hAn8Zk50iOhPQdmlB5Tf8=",
-  "js/market.js": "s/ISi8jaM3pTtaSSGhSWvjTfcxwi5Oo2qB2Q27hCbi4=",
+  "js/market.js": "mK0TWVesh0vNfu5fG2233o/bOqtKkene/1BTi1aV4Vs=",
   "js/daily.js": "kZw+etGicPOBQkf+J45tTrBICqb7zJNTF5QQHMCntBM=",
   "js/core.js": "FmrrI41pBtxkZOOOAe2zHVwoCxNM8QycH97VGPodMyI=",
   "js/dom.js": "H9kgoXCx9i5RA+akQjMilt0/2uhJIF4skqYfmJcQs94=",
@@ -86,7 +86,7 @@ const DIGESTS = {
   "js/forecast.js": "qjacyNrfdqms6X1o+38OB6VT0Oox2GIEJqe45VSsDZM=",
   "js/stories.js": "Eq/VNNRubLd570sxUekoOneOx5vCN5eE/zybbh8PytQ=",
   "js/settings.js": "59YCV3eiEwMc+DwBsTC+G2StglsmaoByOzMbABtU6I0=",
-  "js/artificial.js": "yJxb6efy1vzbmBqhAofuw5SwGlJdlVXQfWSWGe25mCQ=",
+  "js/artificial.js": "ZXCIuQTogfu3BmTrP1qpt6Yi0/vxZLdHHVr2Q33f3k4=",
   "js/artificial-view.js": "2BJtzHSsYmKpTlbBCdb72P4T20MM2DDpxK5rFuBnxYU=",
   "js/premarket.js": "PLqMFzi+tzx/Kt5mq7NVQxH4kAixzs9fddGrd/cQ9mA=",
   "js/practice-morning.js": "LvR2cYXmpFZg7L2g2+62gKUaFRi0Cp0QimqtPLoWLNk=",

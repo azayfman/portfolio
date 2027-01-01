@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {marketTrend,replayStocks,exitStats,tradeConsistency,botAccount,candidate,decide,botPrint,holding,historicalStep,pauseEntries} from '../js/artificial.js';
+import {marketTrend,replayStocks,exitStats,tradeConsistency,botAccount,replayAccount,candidate,decide,botPrint,holding,historicalStep,pauseEntries} from '../js/artificial.js';
 import {advance} from '../js/practice-replay.js';
 import {riskLock} from '../js/practice-engine.js';
 import {library,bundled} from '../js/practice-library.js';
@@ -338,4 +338,80 @@ test('an accepted filter preserves Staged orders, while a veto stays in cash for
   assert.equal(skipped.filterDay,skipped.book.day);
   const gap=enter('filtered',-.3,200);
   assert.equal(gap.filterDay,undefined,'a gap already prevented the trade');
+});
+
+function retest(delay=0,extra=0){
+  const s=replayAccount(delay,extra);
+  decide(s,{[id]:series},end,'retest',marketBars([...Array(12).fill(.2),.5,.6,.7]));
+  assert.equal(s.plan.watch,true);
+  print(s);
+  assert.ok(s.retest&&!s.plan&&!holding(s));
+  return s;
+}
+function completed(s,n,close){
+  const t=end+(n-1)*minute;
+  const bars=close==null?[]:[[t,close,close,close,close,t,10000]];
+  decide(s,{[id]:bars},t+minute,'retest');
+}
+test('retest uses a completed close and waits the entire execution delay after confirmation',()=>{
+  const s=retest(2,5),{stop,c}=s.retest;
+  assert.equal(s.book.slip,6);
+  completed(s,1,c+.2*stop);
+  assert.equal(s.plan,null);
+  completed(s,2,c+.1*stop);
+  assert.equal(s.plan.at,end+4*minute);
+  for(const n of [2,3]){
+    print(s,n*minute,c);
+    assert.equal(s.book.fills.length,0);
+    completed(s,n+1,c);
+  }
+  print(s,4*minute,c);
+  const p=s.book.positions[id];
+  assert.ok(p&&s.entry.staged);
+  assert.equal(p.guard.stop,c-1.5*stop);
+  assert.equal(s.entry.distance,stop*1.5);
+  assert.ok(p.qty>0&&p.qty*1.5*stop<50);
+  const old=plan();
+  print(old);
+  assert.ok(p.qty<old.book.positions[id].qty);
+  assert.ok(s.book.fills[0].price>old.book.fills[0].price);
+  completed(s,5,p.entryPrice+.31*s.entry.distance);
+  assert.ok(Math.abs(p.guard.stop-(p.entryPrice-.1*s.entry.distance))<1e-7);
+});
+test('retest never backfills a missing close, an expired setup or a quote outside its price limits',()=>{
+  for(const kind of ['gap','late','high','low']){
+    const s=retest(),{c,stop}=s.retest;
+    if(kind==='gap') completed(s,1,null);
+    if(kind==='late'){
+      completed(s,1,c-.2*stop);completed(s,2,c+.2*stop);
+    }
+    if(kind==='high'||kind==='low'){
+      completed(s,1,c);
+      print(s,minute,c+(kind==='high'?.51:-.31)*stop);
+    }
+    completed(s,3,c);
+    assert.equal(s.filterDay,s.book.day);
+    assert.equal(s.retest,null);
+    assert.ok(!s.plan&&!holding(s)&&!s.book.fills.length);
+  }
+  const s=retest();pauseEntries(s);
+  assert.ok(!s.plan&&!s.retest);
+});
+test('retest keeps the market veto and ordinary Staged fills on slower advances',()=>{
+  for(const move of [-.2,.7]){
+    const results=['filtered','retest'].map(rule=>{
+      const s=replayAccount(1,10);
+      decide(s,{[id]:series},end,rule,marketBars(Array(15).fill(move)));
+      print(s);
+      assert.equal(s.book.fills.length,0);
+      print(s,minute);
+      assert.equal(!!holding(s),move>0);
+      return s.book.positions;
+    });
+    assert.deepEqual(...results);
+  }
+  assert.throws(()=>replayAccount(-1));
+  assert.throws(()=>replayAccount(3));
+  assert.throws(()=>replayAccount(.5));
+  assert.throws(()=>replayAccount(0,Infinity));
 });

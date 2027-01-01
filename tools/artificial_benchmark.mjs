@@ -5,19 +5,20 @@ import {readFileSync,readdirSync} from 'node:fs';
 import {join} from 'node:path';
 import {parseArgs} from 'node:util';
 import assert from 'node:assert/strict';
-import {tradeConsistency,ruleNames,replayStocks as fixed,botAccount,decide,botPrint,botExit,holding} from '../js/artificial.js';
+import {tradeConsistency,ruleNames,replayStocks as fixed,replayAccount,usesMarketFilter,decide,botPrint,botExit,holding} from '../js/artificial.js';
 import {advance} from '../js/practice-replay.js';
 import {marketDay,closeOf,newYork,stockSession} from '../js/market.js';
 import {library,bundled} from '../js/practice-library.js';
 
 const {values,positionals}=parseArgs({allowPositionals:true,options:{
   from:{type:'string'},to:{type:'string'},opening:{type:'boolean'},fixed:{type:'boolean'},
-  carry:{type:'boolean'},exitAfterGap:{type:'boolean'},rule:{type:'string'},delay:{type:'boolean'},extra:{type:'string',default:'0'}
+  carry:{type:'boolean'},exitAfterGap:{type:'boolean'},rule:{type:'string'},delay:{type:'boolean'},lag:{type:'string'},extra:{type:'string',default:'0'}
 }});
 const [directory]=positionals;
 const rule=values.rule??(values.opening?'opening':'breakout');
 assert(Object.hasOwn(ruleNames,rule)&&(!values.opening||rule==='opening'),'Choose a single rule from '+Object.keys(ruleNames).join(', '));
-const extra=Number(values.extra);
+const extra=Number(values.extra),lag=Number(values.lag??(values.delay?1:0));
+assert(!(values.delay&&values.lag!=null)&&[0,1,2].includes(lag),'Choose --delay or --lag=0, 1 or 2');
 assert(positionals.length<=1&&Number.isFinite(extra)&&extra>=0&&extra<=100,'Expected at most one directory and 0–100 extra bps');
 const dates=directory?readdirSync(directory).filter(f=>/^\d{4}-\d\d-\d\d\.json$/.test(f)).map(f=>f.slice(0,10)):
   [...new Set(library.map(key=>key.split(' ')[1]))];
@@ -36,7 +37,7 @@ function inputs(day){
   const names=values.fixed?fixed:picks;
   assert(Array.isArray(names)&&names.length<=16&&new Set(names).size===names.length,day+' invalid list');
   // Keep the market proxy out of the list eligible for a trade.
-  const extraNames=rule==='filtered'?fixed.filter(symbol=>!names.includes(symbol)):[];
+  const extraNames=usesMarketFilter(rule)?fixed.filter(symbol=>!names.includes(symbol)):[];
   const tapes=[...names,...extraNames].map(symbol=>{
     assert(/^[A-Z][A-Z0-9.-]{0,14}$/.test(symbol),'Invalid symbol');
     const data=all[symbol]??Array(length).fill(null);
@@ -56,18 +57,11 @@ function run(day,state){
   const {start,length,tapes,reference=[]}=inputs(day);
   const b=state.book,first=b.fills.length,before=b.realized;
   const series=Object.fromEntries(tapes.map(t=>[t.id,[]]));
-  const market=rule==='filtered'?{...series,...Object.fromEntries(reference.map(t=>[t.id,[]]))}:series;
-  b.slip=1+extra;
-  let delayed=null,missing=0;
+  const market=usesMarketFilter(rule)?{...series,...Object.fromEntries(reference.map(t=>[t.id,[]]))}:series;
+  let missing=0;
   for(let i=0;i<length;i++){
     const at=start+60000*i;
-    // Stress only. Move the entry window one minute later, retaining the
-    // original signal price and gap check. Live signals expire in 15 seconds.
-    if(values.delay){
-      if(delayed){state.plan={...delayed,at};delayed=null;}
-      else if(state.plan){delayed=state.plan;state.plan=null;}
-    }
-    const id=holding(state)||state.plan?.id,tape=tapes.find(t=>t.id===id);
+    const id=holding(state)||(state.plan?.at<=at?state.plan.id:null),tape=tapes.find(t=>t.id===id);
     if(tape?.bars[i]){
       botPrint(state,{id,price:tape.bars[i][2],at},at);
       if(holding(state)) for(const f of advance(b,tape,i-1).events) botExit(state,f);
@@ -81,19 +75,19 @@ function run(day,state){
     for(const t of tapes) if(t.bars[i]) series[t.id].push(t.bars[i]);
     for(const t of reference) if(t.bars[i]) market[t.id].push(t.bars[i]);
     if(i<length-1) decide(state,series,at+60000,rule,market);
-    if(rule==='filtered'&&state.filterDay===b.day) break;
-    if(delayed) state.plan=null;
     assert(b.cash>=0&&Object.keys(b.positions).length<=1);
+    if(usesMarketFilter(rule)&&state.filterDay===b.day) break;
+    if(b.fills.length>first&&b.fills.at(-1)?.closed) break;
   }
   const open=holding(state);
-  return {day,...(rule==='filtered'&&state.filterDay===b.day?{skipped:true}:{}),net:open?null:b.realized-before,open:open||null,missing,drawdown:b.drawdown,
+  return {day,...(usesMarketFilter(rule)&&state.filterDay===b.day?{skipped:true}:{}),net:open?null:b.realized-before,open:open||null,missing,drawdown:b.drawdown,
     trades:b.fills.slice(first).filter(f=>f.closed).map(f=>({id:f.id,entered:f.since,exited:f.at,qty:f.qty,
       gross:f.gross,fees:f.entryFee+f.fee,net:f.profit,reason:f.reason}))};
 }
 
-const shared=values.carry?botAccount():null,sessions=[];
+const shared=values.carry?replayAccount(lag,extra):null,sessions=[];
 for(const day of days){
-  sessions.push(run(day,shared||botAccount()));
+  sessions.push(run(day,shared||replayAccount(lag,extra)));
   // A missing close invalidates a continuous-account comparison. Never
   // reset an open position or pretend the following day starts flat.
   if(shared&&holding(shared)) break;
@@ -102,7 +96,7 @@ const unresolved=sessions.filter(s=>s.open).length;
 const net=unresolved?null:sessions.reduce((sum,s)=>sum+s.net,0);
 const trades=sessions.flatMap(s=>s.trades);
 const consistency=tradeConsistency(trades.map(t=>({profit:t.net,at:t.exited})));
-const report=JSON.stringify({rule:ruleNames[rule],extra,delay:!!values.delay,exitAfterGap:!!values.exitAfterGap,
+const report=JSON.stringify({rule:ruleNames[rule],extra,lag,delay:lag>0,exitAfterGap:!!values.exitAfterGap,
   fixed:!directory||!!values.fixed,carry:!!shared,unresolved,net,
   wins:trades.filter(t=>t.net>0).length,closed:trades.length,consistency,sessions},null,2);
 // Verify the exported ledger as well as the in-memory totals. The bot has

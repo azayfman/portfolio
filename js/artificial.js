@@ -5,7 +5,7 @@ import {advance} from './practice-replay.js';
 import {eligible,liveTick,rollover,sessionEnd} from './practice-account.js';
 import {marketDay,stockSession,closeOf,newYork} from './market.js';
 
-export const ruleNames={breakout:'Breakout',opening:'Opening strength',volume:'Volume',agreement:'Agreement',staged:'Agreement · Staged',timed:'Agreement · Timed',filtered:'Staged · Market filter'};
+export const ruleNames={breakout:'Breakout',opening:'Opening strength',volume:'Volume',agreement:'Agreement',staged:'Agreement · Staged',timed:'Agreement · Timed',filtered:'Staged · Market filter',retest:'Staged · Rising only · Retest'};
 export const liveRule='breakout';
 export const replayStocks=['AAPL','AMD','AMZN','GOOGL','META','MSFT','NVDA','TSLA'];
 const minute=60000;
@@ -59,6 +59,16 @@ export function botAccount(initial=10000){
     maxDayLoss:initial*.02,maxTradeLoss:initial*.005});
   return {book,notes:[],focus:null,plan:null,decision:0};
 }
+// Only historical accounts can request execution stress. Live quotes
+// still expire 15 seconds after the original decision.
+export function replayAccount(delay=0,extra=0){
+  if(!Number.isInteger(delay)||delay<0||delay>2||!Number.isFinite(extra)||extra<0||extra>100)
+    throw RangeError('Invalid replay delay or slippage');
+  const s=botAccount();
+  s.entryDelay=delay*minute;
+  s.book.slip+=extra;
+  return s;
+}
 export function explain(s,at,action,text,id=s.focus){
   const last=s.notes[0];
   if(last?.action===action&&last.text===text&&last.id===id) return;
@@ -69,7 +79,7 @@ function begin(s,now){
   if(s.book.day!==marketDay(now)){
     rollover(s.book,now);
     s.book.maxDayLoss=Math.max(.01,s.book.dayBase*.02);
-    s.decision=0;s.plan=null;s.changed=0;
+    s.decision=0;s.plan=null;s.retest=null;s.changed=0;
     s.notes=s.notes.filter(n=>marketDay(n.at)===s.book.day);
     if(!holding(s)) s.focus=null;
   }
@@ -85,7 +95,7 @@ function sell(s,q,at,why){
   if(f) botExit(s,f);
 }
 export function pauseEntries(s){
-  s.plan=null;
+  s.plan=null;s.retest=null;
   if(holding(s)) s.exit='Stopped watching · closing on the next fresh trade';
 }
 
@@ -143,7 +153,8 @@ export function marketTrend(series,end){
     (!strong?'Below the +0.50% minimum.':rising?'The last 3 minutes held above or matched the 15-minute average.':'The 3-minute average fell below the 15-minute average.');
   return {pass:strong&&rising,count,latest,recent,trend,reason};
 }
-const agreement=rule=>rule==='agreement'||rule==='staged'||rule==='timed'||rule==='filtered';
+export const usesMarketFilter=rule=>rule==='filtered'||rule==='retest';
+const agreement=rule=>rule==='agreement'||rule==='staged'||rule==='timed'||usesMarketFilter(rule);
 const pct=x=>(x*100).toFixed(1)+'%';
 function setup(rows,end,rule){
   const top=(list,score)=>list.reduce((best,r)=>!best||score(r)>score(best)?r:best,null);
@@ -169,7 +180,7 @@ function setup(rows,end,rule){
     const plan=trend(r,reason,ruleNames[rule]);
     // Keep the original entry, gap limit and sized risk distance for all
     // Agreement variants. No shares are added when the stop moves up.
-    if(rule==='staged'||rule==='filtered') Object.assign(plan,{target:1.1,protect:.7,trail:.65,staged:true});
+    if(rule==='staged'||usesMarketFilter(rule)) Object.assign(plan,{target:1.1,protect:.7,trail:.65,staged:true});
     else if(rule==='timed') Object.assign(plan,{target:1.05,protect:.55,trail:.55,timed:true});
     else if(rule!=='breakout') Object.assign(plan,{target:1,protect:.5,trail:.65});
     return plan;
@@ -184,11 +195,43 @@ function setup(rows,end,rule){
 }
 
 // Signal selection is complete before the next executable print arrives.
+function stayFlat(s,id,at,reason){
+  s.retest=s.plan=null;
+  s.filterDay=s.book.day;
+  explain(s,at,'Wait',reason+' Staying in cash today.',id);
+}
+function queueEntry(s,plan,end){
+  const delay=s.entryDelay||0;
+  s.plan={...plan,at:end+delay};
+  if(delay) explain(s,end,'Wait',plan.reason+'. Testing a '+delay/minute+' min entry delay.',plan.id);
+}
+// A retest observes up to two completed closes. Even when a close
+// qualifies, only a later executable quote can buy shares.
+function checkRetest(s,series,end,left){
+  const p=s.retest,bar=series[p.id]?.at(-1);
+  if(!bar||bar[0]!==end-minute||end!==p.next||!(bar[1]>0&&bar[6]>0))
+    return stayFlat(s,p.id,end,'A minute was missing during the retest.');
+  if(left<=15*minute+(s.entryDelay||0))
+    return stayFlat(s,p.id,end,'Too late for a new entry.');
+  if(Math.abs(bar[1]-p.c)<=.15*p.stop){
+    s.retest=null;
+    const reason=p.reason+'. Retest confirmed near '+price(p.c)+'. Using a wider stop and sizing to the same risk budget';
+    queueEntry(s,{...p,confirmed:true,reason},end);
+    if(!s.entryDelay) explain(s,end,'Wait',reason+'. Checking the next price.',p.id);
+  }else if(end>=p.at+2*minute){
+    stayFlat(s,p.id,end,'No retest near the breakout within two minutes.');
+  }else{
+    p.next=end+minute;
+    explain(s,end,'Wait','One more minute to confirm near '+price(p.c)+'.',p.id);
+  }
+}
 export function decide(s,series,end,rule='opening',reference=series){
   const report=rule!=='opening';
   if(end<=s.decision||stockSession(end)!=='Regular') return;
   begin(s,end);
-  s.decision=end;s.plan=null;
+  s.decision=end;
+  if(s.entryDelay&&s.plan?.at>=end&&!riskLock(s.book)) return;
+  s.plan=null;
   const b=s.book,held=holding(s),left=closeOf(b.day)-end;
   if(riskLock(b)){
     if(held) s.exit='Daily loss limit';
@@ -230,6 +273,7 @@ export function decide(s,series,end,rule='opening',reference=series){
     return;
   }
   if(s.filterDay===b.day) return;
+  if(s.retest) return checkRetest(s,series,end,left);
   if(b.fills.at(-1)?.closed&&marketDay(b.fills.at(-1).at)===b.day){
     if(end-b.fills.at(-1).at>minute) explain(s,end,'Wait','One trade completed. Staying in cash to avoid repeat trades and fees.');
     return;
@@ -263,12 +307,17 @@ export function decide(s,series,end,rule='opening',reference=series){
         'Enough stocks are rising. Still waiting for a 14-minute breakout with momentum.':clockHint(end));
     return;
   }
-  if(rule==='filtered'){
+  if(usesMarketFilter(rule)){
     best.market=marketTrend(reference,end);
     if(best.market.pass) best.reason+=' · '+best.market.reason;
   }
-  s.plan={...best,at:end};
-  if(prev===best.id||!prev) explain(s,end,'Wait',best.reason+'. Checking the next trade price before buying.');
+  const m=best.market;
+  if(rule==='retest'&&m.pass&&m.recent-m.trend>=.10){
+    // Validate the original quote first. Any simulated execution delay
+    // starts after confirmation, never during this observation window.
+    s.plan={...best,at:end,watch:true};
+  }else queueEntry(s,best,end);
+  if((prev===best.id||!prev)&&s.plan.at===end) explain(s,end,'Wait',best.reason+'. Checking the next trade price before buying.');
 }
 
 function clockHint(end){
@@ -289,6 +338,8 @@ export function botPrint(s,q,now){
   const plan=s.plan;
   if(!plan||id!==plan.id||q.at<plan.at||now<plan.at) return;
   s.plan=null;
+  if(plan.confirmed&&(q.price<plan.c-.3*plan.stop||q.price>plan.c+.5*plan.stop))
+    return stayFlat(s,id,now,'The quote left the retest entry range.');
   if(now-plan.at>15000||sessionEnd(id,now)-now<=15*minute||riskLock(b)||
     Math.abs(q.price-plan.c)>plan.stop*.5){
     explain(s,now,'Wait','Price moved too far or the entry window closed. Skipping the trade.',id);
@@ -297,7 +348,8 @@ export function botPrint(s,q,now){
   const value=totals(b).value;
   const budget=Math.min(value*.005,value-(b.dayBase-b.maxDayLoss));
   const entry=priceFor(b,'buy',q.price,q);
-  const stop=q.price-plan.stop,exit=priceFor(b,'sell',stop);
+  const distance=plan.confirmed?1.5*plan.stop:plan.stop;
+  const stop=q.price-distance,exit=priceFor(b,'sell',stop);
   const unit=entry-exit+fillFee(b,'Market',entry)+fillFee(b,'Market',exit);
   // One position, 50% cash exposure at most and at most 2% of recent
   // average minute volume. Gaps can still lose more than the risk budget.
@@ -308,14 +360,17 @@ export function botPrint(s,q,now){
   // Reject only a setup that otherwise could enter. A failed market
   // check ends the session so a later, different breakout cannot replace it.
   if(plan.market&&!plan.market.pass){
-    s.filterDay=b.day;
-    explain(s,now,'Wait',plan.market.reason+' Staying in cash today.',id);
+    return stayFlat(s,id,now,plan.market.reason);
+  }
+  if(plan.watch&&!plan.confirmed){
+    s.retest={...plan,next:plan.at+minute};
+    explain(s,now,'Wait','The market accelerated. Waiting up to two completed minutes for a retest near '+price(plan.c)+'.',id);
     return;
   }
   b.maxTradeLoss=budget;
   // Use the same precision as priceFor. A fractional remainder above an
   // executable target would skip the crossing and fill at the candle high.
-  const take=Math.round((entry+plan.target*plan.stop)*1e8)/1e8;
+  const take=Math.round((entry+plan.target*distance)*1e8)/1e8;
   let f;
   try{
     f=order(b,{id,side:'buy',kind:'Market',qty,tag:plan.label==='Breakout'?'Breakout':'Momentum',bracket:{stop,take}},q,now);
@@ -323,7 +378,7 @@ export function botPrint(s,q,now){
     explain(s,now,'Wait','Skipped the entry. '+e.message,id);return;
   }
   f.botSetup=plan.label;
-  s.entry={distance:plan.stop,label:plan.label,protect:plan.protect,trail:plan.trail,staged:plan.staged,timed:plan.timed};
+  s.entry={distance,label:plan.label,protect:plan.protect,trail:plan.trail,staged:plan.staged,timed:plan.timed};
   explain(s,now,'Buy',plan.reason+'. '+qty+' shares at '+price(f.price)+' · planned risk '+price(unit*qty)+'.',id);
 }
 
@@ -331,7 +386,7 @@ export function botPrint(s,q,now){
 // minute's OHLC, using Replay’s more adverse path for ambiguous exits.
 export function historicalStep(s,tapes,index,rule='opening'){
   const i=index+1,t=tapes[0].bars[i][0],end=t+minute;
-  const id=holding(s)||s.plan?.id,tape=tapes.find(x=>x.id===id);
+  const id=holding(s)||(s.plan?.at<=t?s.plan.id:null),tape=tapes.find(x=>x.id===id);
   if(tape){
     botPrint(s,{id,at:t,price:tape.bars[i][2]},t);
     if(holding(s)){
@@ -340,7 +395,7 @@ export function historicalStep(s,tapes,index,rule='opening'){
     }
   }
   if(i===tapes[0].bars.length-1){
-    s.plan=null;
+    s.plan=s.retest=null;
     const last=s.book.fills.at(-1);
     if(s.filterDay===s.book.day) return i;
     explain(s,end,'Wait',last?'Closing bell. Finished in cash with '+signed(s.book.realized)+' net.':
