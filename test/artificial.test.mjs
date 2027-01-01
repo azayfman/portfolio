@@ -250,3 +250,40 @@ test('time-based Agreement exit queues at 150 minutes, observes the next print, 
     }
   }
 });
+
+test('Timed keeps Agreement sizing, applies the two-hour floor from a fresh close, and never lowers protection',()=>{
+  const entry=rule=>{
+    const s=botAccount();decide(s,{[id]:series},end,rule);print(s);
+    return s;
+  };
+  const original=entry('agreement').book.positions[id];
+  for(const move of [-.85,-.7,.72]){
+    const s=entry('timed'),p=s.book.positions[id],risk=s.entry.distance;
+    assert.equal(p.qty,original.qty);assert.equal(p.entryPrice,original.entryPrice);
+    assert.equal(p.guard.stop,original.guard.stop);
+    assert.equal(p.guard.take,Math.round((p.entryPrice+1.05*risk)*1e8)/1e8);
+    function finish(at,delta,stale=false){
+      const c=p.entryPrice+delta*risk,t=end+(at-1)*minute;
+      decide(s,{[id]:[[t-(stale?minute:0),c,c,c,c,t,12000]]},t+minute,'timed');
+    }
+    finish(119,move<0?move:.54);
+    assert.equal(p.guard.stop,original.guard.stop);assert.ok(!s.exit);
+    finish(120,move,true);
+    assert.equal(p.guard.stop,original.guard.stop);assert.ok(!s.exit);
+    finish(121,move);
+    assert.equal(holding(s),id);
+    if(move<-.8){
+      assert.match(s.exit,/two hours/);
+      print(s,121*minute+500,p.entryPrice-.9*risk);
+      assert.ok(!holding(s));
+      assert.equal(s.book.fills.at(-1).at,end+121*minute+500);
+      assert.ok(s.book.fills.at(-1).price<p.entryPrice-.8*risk);
+    }else if(move<0){
+      assert.equal(p.guard.stop,p.entryPrice-.8*risk);assert.ok(!s.exit);
+    }else{
+      const raised=p.guard.stop;
+      assert.ok(Math.abs(raised-(p.entryPrice+.17*risk))<1e-7);
+      finish(122,.45);assert.equal(p.guard.stop,raised);
+    }
+  }
+});

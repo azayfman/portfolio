@@ -44,6 +44,15 @@ try{
           await exits.selectOption('staged');
           await bot.getByText(/Staged tightens/).waitFor();
           assert.equal(await bot.locator('.bot-table').count(),0);
+          await exits.selectOption('timed');
+          await bot.getByText(/Timed gives a trade/).waitFor();
+          await click('Compare four days',bot);
+          await bot.locator('.bot-table').waitFor({timeout:20000});
+          const timed=await bot.locator('.bot-table').innerText();
+          assert.ok(timed.includes('Timed')&&timed.includes('+$74.50')&&timed.includes('+$72.41'));
+          await fits(bot);
+          await exits.selectOption('agreement');
+          assert.equal(await bot.locator('.bot-table').count(),0);
         }
         await fits(bot);
       }
