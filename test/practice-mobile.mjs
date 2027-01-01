@@ -1,3 +1,4 @@
+import {readFile} from 'node:fs/promises';
 // Trade on a narrow phone. Only the provider transport is mocked, so price
 // validation, matching, charts, account storage and all tickets run normally.
 import assert from 'node:assert/strict';
@@ -246,6 +247,12 @@ try {
   await checkLabels();
   await click('Journal');
   await checkLabels();
+  await page.evaluate(()=>Object.defineProperty(navigator,'canShare',{value:()=>false}));
+  const [pdf]=await Promise.all([page.waitForEvent('download'),click('Export my trades PDF')]);
+  const pdfText=await readFile(await pdf.path(),'utf8');
+  assert.match(pdfText,/Your trading history/);
+  assert.ok(pdfText.includes('+$48.40'));
+  assert.doesNotMatch(pdfText,/Follow the breakout|Bot trading history/);
   await sheet.getByLabel('Filter fills').selectOption('Entries');
   await sheet.locator('summary').filter({hasText:'Buy BTC'}).click();
   await sheet.getByText('Follow the breakout').waitFor();

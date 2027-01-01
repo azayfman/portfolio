@@ -1,3 +1,4 @@
+import {checkTaxHub} from './tax-hub.mjs';
 import {mobileFixture} from './mobile-fixture.mjs';
 import {checkPortfolioPDF} from './portfolio-pdf.mjs';
 // Narrow touch layout and private-account regressions. No external network.
@@ -381,6 +382,7 @@ try {
   }
   assert.deepEqual(errors,[]);
   await checkPortfolioPDF(browser);
+  await checkTaxHub(browser);
   console.log(engine+' mobile checks passed');
 } finally { await browser.close(); }
 

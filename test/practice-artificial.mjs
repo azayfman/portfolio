@@ -1,3 +1,4 @@
+import {readFile} from 'node:fs/promises';
 import assert from 'node:assert/strict';
 import {createRequire} from 'node:module';
 import {mobileFixture} from './mobile-fixture.mjs';
@@ -122,6 +123,19 @@ try{
     await click('Next trade',bot);
     assert.match(await bot.innerText(),/Complete · 1 closed/);
     assert.match(await bot.innerText(),/10,003.38/);
+    const saved=await page.evaluate(()=>JSON.parse(localStorage['pf:practice']).botHistory[0]);
+    assert.equal(saved.fills,2);
+    assert.equal(saved.complete,true);
+    assert.equal(saved.rule,'opening');
+    await bot.getByText('Performance',{exact:true}).click();
+    await page.evaluate(()=>Object.defineProperty(navigator,'canShare',{value:()=>false}));
+    const [pdf]=await Promise.all([page.waitForEvent('download'),click('Export bot trades PDF',bot)]);
+    const text=await readFile(await pdf.path(),'utf8');
+    assert.match(text,/Bot trading history/);
+    assert.match(text,/TSLA/);
+    assert.match(text,/Opening strength/);
+    assert.doesNotMatch(text,/Your trading history/);
+    await bot.getByText('Performance',{exact:true}).click();
     assert.match(await bot.innerText(),/In cash/);
     await bot.getByText(/Decision log/).click();
     await bot.locator('.bot-log').getByText(/Sell TSLA/).first().waitFor();
