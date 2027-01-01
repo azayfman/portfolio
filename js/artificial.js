@@ -5,6 +5,7 @@ import {advance} from './practice-replay.js';
 import {eligible,liveTick,rollover,sessionEnd} from './practice-account.js';
 import {marketDay,stockSession,closeOf,newYork} from './market.js';
 
+export const replayStocks=['AAPL','AMD','AMZN','GOOGL','META','MSFT','NVDA','TSLA'];
 const minute=60000;
 export const stockName=id=>id?.split(':')[1]||'';
 const stock=id=>/^stock:[A-Z][A-Z0-9.-]{0,14}$/.test(id);

@@ -83,6 +83,12 @@ Open [Trade → Artificial](https://azayfman.github.io/portfolio/#artificial) to
 
 Live bot trades are local to a separate $10,000 account per profile. They cannot place brokerage orders. Keep the screen open and connected. Stopping or leaving Artificial cancels pending entries and requests an exit at a fresh price. Backgrounding interrupts the feed. The app checks available minute bars on return, so some exits can be late or missed. Start live monitoring again each trading day. The sample sessions were used during development and do not establish profitability.
 
+#### Offline comparisons
+
+Run `node tools/artificial_benchmark.mjs` to replay the four examples as independent $10,000 days. Add `--opening` for opening strength, `--extra=5` to add five basis points of slippage per market fill or `--delay` to move the entry window a minute later for a stress test. A delayed order still needs to pass the gap check. Live orders expire normally.
+
+For other sessions, supply a local directory of `YYYY-MM-DD.json` files. Each file contains an array of the 09:30 ET Unix timestamp in milliseconds, an object mapping tickers to regular-session minute arrays, and a list of up to 16 tickers selected before the open. Use `[open, high, low, close, volume]` for a minute and `null` for each missing bar. Keep early closes and days without picks. Use `--fixed` for the eight replay stocks instead of the list. Filter dates with `--from=YYYY-MM-DD` and `--to=YYYY-MM-DD`. Output includes trade costs and missing minutes while exposed. An unclosed position leaves aggregate net unset.
+
 ### 9 AM premarket report
 
 Open [Trade → 9 AM report](https://azayfman.github.io/portfolio/#premarket) in Live mode. The same group appears under **Choose market** and in the **Market movers** list selector. Tap a row to load its chart. The group rolls over with each new report, including a day with zero matches. It leaves your personal list, orders and holdings alone.

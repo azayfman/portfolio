@@ -3,9 +3,8 @@ import {money,price,percent,change,tone} from './math.js';
 import {minuteBars} from './practice-feed.js';
 import {lastClosed,marketDay,stockSession} from './market.js';
 import {totals} from './practice-engine.js';
-import {botAccount,historicalStep,holding,stockName} from './artificial.js';
+import {replayStocks as liquid,botAccount,historicalStep,holding,stockName} from './artificial.js';
 
-const liquid=['AAPL','AMD','AMZN','GOOGL','META','MSFT','NVDA','TSLA'];
 const clock=new Intl.DateTimeFormat('en-US',{hour:'numeric',minute:'2-digit',timeZone:'America/New_York'});
 const day=new Intl.DateTimeFormat('en-US',{month:'short',day:'numeric',year:'numeric',timeZone:'UTC'});
 const row=(...items)=>el('div',{class:'pt-row'},items);
