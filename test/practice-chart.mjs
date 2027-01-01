@@ -11,7 +11,8 @@ try{
     await page.addStyleTag({url:'./css/practice-chart.css'});
     await page.evaluate(async()=>{
       const {practiceChart}=await import('./js/practice-chart.js');
-      const chart=practiceChart(),id='stock:AAPL',bars=[];
+      window.selections=[];
+      const chart=practiceChart({onPrice:(id,price)=>selections.push({id,price})}),id='stock:AAPL',bars=[];
       for(let i=0;i<79;i++){
         const t=Date.parse('2025-09-03T13:30:00Z')+60000*i,px=100+i;
         bars.push([t,px,px-1,px+1,px-1,t,100]);
@@ -94,11 +95,40 @@ try{
       await frame();
       assert.notEqual(await index(),first);
       assert.equal(await page.evaluate(()=>scrollY),0);
+      // A lifted finger, a pinch and moving back to the initial point
+      // must never start a late order on this gesture.
+      const spot={x:x+width*.25,y:y+40};
+      await touch('touchMove',[spot]);
+      await page.waitForTimeout(580);
       await touch('touchEnd',[]);
+      await touch('touchStart',[spot]);await touch('touchEnd',[]);
+      await touch('touchStart',[{...spot,id:1},{x:x+width*.6,y:y+50,id:2}]);
+      await page.waitForTimeout(580);
+      await touch('touchEnd',[]);
+      assert.equal(await page.evaluate(()=>selections.length),0);
     }
     await select('Candles');
     await select('Fit');
     assert.equal(await pan.isVisible(),false);
+    if(engine==='chromium'){
+      const rect=await plot.boundingBox();
+      const client=await page.context().newCDPSession(page);
+      const dispatch=(type,touchPoints)=>client.send('Input.dispatchTouchEvent',{type,touchPoints});
+      const y=(10+rect.height-28-Math.floor(rect.height*.15))/2;
+      const spot={x:rect.x+rect.width*.2,y:rect.y+y};
+      await dispatch('touchStart',[spot]);
+      await page.waitForFunction(()=>selections.length===1);
+      await dispatch('touchEnd',[]);
+      const chosen=await page.evaluate(()=>selections[0]);
+      assert.equal(chosen.id,'stock:AAPL');
+      assert.ok(Math.abs(chosen.price-139)<1,'selected price follows touch height, not the nearest candle');
+      await dispatch('touchStart',[spot]);
+      await dispatch('touchCancel',[]);
+      await page.waitForTimeout(580);
+      assert.equal(await page.evaluate(()=>selections.length),1);
+    }
+    await key('End');await key('Enter');
+    assert.equal(await page.evaluate(()=>selections.at(-1).price),178);
     assert.equal(await root.getByRole('button',{name:'Five-second bars'}).count(),0);
     await select('Expand chart');
     assert.equal(await root.getByRole('button',{name:'Quick order'}).count(),1);
