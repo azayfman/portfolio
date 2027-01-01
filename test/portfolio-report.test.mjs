@@ -75,3 +75,32 @@ test('cash, transfers or closed trades alone are reportable, an empty watchlist 
   assert.equal(sale.sell,null);
   assert.equal(sale.t.totalGain,null);
 });
+
+import {pdfPage,pdfBlob} from '../js/pdf.js';
+
+function checkPDF(text) {
+  assert.ok(text.startsWith('%PDF-1.4'));
+  const xref = Number(text.match(/startxref\n(\d+)\n%%EOF/)[1]);
+  const lines = text.slice(xref).split('\n');
+  assert.equal(lines[0],'xref');
+  const count = Number(lines[1].split(' ')[1]);
+  for (let i=1;i<count;i++) {
+    const offset = Number(lines[2+i].slice(0,10));
+    assert.ok(text.startsWith(i+' 0 obj\n',offset));
+  }
+  const pages = Number(text.match(/\/Type \/Pages \/Count (\d+)/)[1]);
+  const streams = [...text.matchAll(/\/Length (\d+) >>\nstream\n([\s\S]*?)endstream/g)];
+  assert.equal(streams.length,pages);
+  for (const [,length,body] of streams) assert.equal(body.length,Number(length));
+  return pages;
+}
+
+test('PDF bytes have valid offsets and escape delimiters and controls inside text',async()=>{
+  const page = pdfPage();
+  page.text(36,30,'ABC (crypto)\\\n',10,'0 0 0');
+  const file = pdfBlob([page,page]);
+  assert.equal(file.type,'application/pdf');
+  const text = await file.text();
+  assert.equal(checkPDF(text),2);
+  assert.ok(text.includes(String.raw`(ABC \(crypto\)\\?) Tj`));
+});
