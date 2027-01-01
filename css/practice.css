@@ -54,6 +54,9 @@
 .pt-player { padding-bottom:10px; border-bottom:1px solid var(--line); margin-bottom:6px; font-size:.8rem }
 .pt-player progress { display:block; width:100%; accent-color:var(--graph); height:6px; margin-bottom:10px }
 .pt-form { display:grid; grid-template-columns:minmax(0,1fr); gap:12px; padding-block:8px 20px }
+.pt-chart-order button { padding-inline:8px }
+.pt-chart-order .pt-hint { margin:0 }
+.pt-chart-order .pt-row { flex-wrap:wrap }
 .pt-form label { display:grid; grid-template-columns:minmax(0,1fr); align-content:start; gap:5px; font-size:.82rem }
 .pt-form summary { padding:10px 0; font-weight:620; cursor:pointer }
 .pt-form details { border-top:1px solid var(--line) }

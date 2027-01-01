@@ -207,12 +207,27 @@ export function practiceChart(options={}){
   let data={bars:[]},bars=[],seconds=60,mode='candles',windowSize=null,end=null,cursor=null;
   let nextFrame=0,dead=false,geometry=null,pinch=null;
   const held=new Map();
+  let press=null;
+  function cancelPress(){
+    if(!press) return;
+    clearTimeout(press.timer);
+    press=null;
+    schedule();
+  }
+  function resetPointers(){
+    cancelPress();
+    held.clear();pinch=cursor=null;
+  }
   const flags={volume:true,ema:false,vwap:false,trades:true,grid:true,fast:9,slow:20,sma:false,bands:false};
   const clock=t=>(seconds<60?etSeconds:et).format(t);
   let lines=[],dirty=true,markers;
   const changed=()=>{dirty=true;schedule();};
   const canvas=el('canvas',{role:'slider',tabindex:0,'aria-label':'Price chart, Eastern time',
     'aria-valuemin':1,'aria-valuemax':1,'aria-valuenow':1,'aria-valuetext':'Waiting for prices'});
+  if(options.onPrice){
+    canvas.setAttribute('aria-description','Hold still to trade at a price. Press Enter to use the selected close.');
+    canvas.setAttribute('aria-keyshortcuts','Enter');
+  }
   const ctx=canvas.getContext('2d');
   const stamp=el('strong'),volume=el('span'),study=el('span');
   const fields=['O','H','L','C'].map(label=>el('span',{},label,el('b')));
@@ -259,7 +274,7 @@ export function practiceChart(options={}){
     group('Additional overlays',average,toggle('Bands','Bollinger bands, 20 bars and two standard deviations','bands'),
       toggle('Grid','Horizontal grid lines','grid')),
     el('div',{class:'pc-periods'},windows('fast','EMA',[5,8,9,12,20,21,26,50]),windows('slow','SMA',[10,20,50,100,200])),
-    el('p',{},'Seconds use captured live trades. Averages use the selected bar length. Bands show two standard deviations around the 20-bar mean. VWAP uses available volume in loaded history. Missing bars are skipped.'));
+    el('p',{},'Seconds use captured live trades. Averages use the selected bar length. Bands show two standard deviations around the 20-bar mean. VWAP uses available volume in loaded history. Missing bars are skipped.'+(options.onPrice?' Hold still on a price to open order choices. Drag to inspect candles.':'')));
   const settings=control(icon('M3 7h8m5 0h5M3 17h4m5 0h9M11 7a2.5 2.5 0 1 0 5 0 2.5 2.5 0 1 0-5 0M7 17a2.5 2.5 0 1 0 5 0 2.5 2.5 0 1 0-5 0'),
     'Chart settings',()=>{panel.hidden=!panel.hidden;settings.setAttribute('aria-expanded',String(!panel.hidden));});
   settings.setAttribute('aria-expanded','false');
@@ -288,6 +303,7 @@ export function practiceChart(options={}){
   let draft=null,drag=null,failure='';
   const tradeKey=({id,replay,position:p})=>p&&[id,replay,p.tradeId,p.at,p.qty,p.guard?.stop,p.guard?.take,p.guard?.trail].join('|');
   function edit(on){
+    cancelPress();
     failure='';drag=null;draft=on?tradeKey(data):null;
     editor.hidden=!on;
     move.setAttribute('aria-expanded',String(on));
@@ -393,6 +409,7 @@ export function practiceChart(options={}){
   }
   function expand(on){
     if(on===expanded()) return;
+    resetPointers();
     node.classList.toggle('pc-expanded',on);
     full.setAttribute('aria-label',full.title=on?'Exit fullscreen':'Expand chart');
     full.replaceChildren(icon(on?'M3 9h6V3M15 3v6h6M21 15h-6v6M9 21v-6H3':'M3 9V3h6M15 3h6v6M21 15v6h-6M9 21H3v-6'));
@@ -420,8 +437,8 @@ export function practiceChart(options={}){
     if(seconds===n||n<60&&!hasSeconds(data)) return;
     seconds=n;
     guide.update(data,seconds);
-    geometry=windowSize=end=cursor=pinch=null;
-    held.clear();
+    geometry=windowSize=end=null;
+    resetPointers();
     changed();
   }
   function schedule(){
@@ -527,6 +544,7 @@ export function practiceChart(options={}){
     high+=pad; low=Math.max(0,low-pad);
     // Freeze the price scale while dragging, including during new quotes.
     if(drag) ({high,low}=drag.geometry);
+    if(press) ({high,low}=press.scale);
     const volHeight=flags.volume&&maxVol>0 ? Math.floor(h*.15):0;
     const top=10,bottom=h-28-volHeight;
     ctx.font='500 11px "DM Sans", system-ui';
@@ -552,7 +570,7 @@ export function practiceChart(options={}){
     };
     const last=shown.at(-1)[1], positive=color('positive'), negative=color('negative');
     const slope=last>=shown[0][2], ink=slope?color('up'):color('down');
-    const guide=shown[selected-start][1];
+    const guide=press?.level??shown[selected-start][1];
     for(let j=0;j<=4;j++){
       const p=low+(high-low)*j/4;
       if(flags.grid) line(0,y(p),width,y(p),color('line'));
@@ -672,26 +690,61 @@ export function practiceChart(options={}){
     const [a,b]=[...held.values()];
     return Math.max(1,Math.hypot(a.x-b.x,a.y-b.y));
   }
+  // Arm only on the original down event. A scrub that returns to its
+  // starting point or a pinch that loses a finger can never rearm it.
+  function armPrice(e,x,rect){
+    if(!options.onPrice||draft||e.isPrimary===false||x<0||x>geometry.width) return;
+    const y=e.clientY-rect.top,{top,bottom,high,low}=geometry;
+    if(y<top||y>bottom) return; // Volume bars and time labels have no price.
+    const level=high-(y-top)/(bottom-top)*(high-low);
+    if(!(level>0)) return;
+    const pending=press={pointer:e.pointerId,x:e.clientX,y:e.clientY,scale:geometry,level};
+    pending.timer=setTimeout(()=>{
+      if(press!==pending) return;
+      cancelPress();
+      if(dead||draft||document.hidden||!canvas.isConnected||held.size!==1||
+        !held.has(pending.pointer)||!canvas.hasPointerCapture(pending.pointer)||
+        document.querySelector('dialog[open]')) return;
+      const now=canvas.getBoundingClientRect();
+      if(['width','height','top','left'].some(k=>Math.abs(now[k]-rect[k])>1)) return;
+      options.onPrice(data.id,level);
+    },500);
+  }
+  function otherPointer(e){
+    if(press&&press.pointer!==e.pointerId) cancelPress();
+  }
+  document.addEventListener('pointerdown',otherPointer,true);
+  document.addEventListener('visibilitychange',cancelPress);
+  window.addEventListener('blur',cancelPress);
+  canvas.addEventListener('contextmenu',e=>{if(options.onPrice) e.preventDefault();});
   // Prevent the app's global pull-to-refresh from starting on the plot.
   canvas.addEventListener('touchstart',e=>e.stopPropagation(),{passive:true});
   canvas.addEventListener('pointerdown',e=>{
     if(!geometry || held.size>=2 || e.button!==0) return;
-    const x=e.clientX-canvas.getBoundingClientRect().left;
+    const rect=canvas.getBoundingClientRect(),x=e.clientX-rect.left;
     canvas.setPointerCapture(e.pointerId);
     held.set(e.pointerId,{x,y:e.clientY});
     if(held.size===2){
       const [a,b]=[...held.values()];
       pinch={base:geometry,distance:distance(),anchor:clamp((a.x+b.x)/2/geometry.width,0,1)};
-    }else inspect(x);
+    }else{
+      armPrice(e,x,rect);
+      inspect(x);
+    }
   });
   canvas.addEventListener('pointermove',e=>{
     if(!geometry) return;
     const x=e.clientX-canvas.getBoundingClientRect().left;
+    if(press?.pointer===e.pointerId){
+      const moved=p=>Math.hypot(p.clientX-press.x,p.clientY-press.y)>5;
+      if(moved(e)||e.getCoalescedEvents?.().some(moved)) cancelPress();
+    }
     if(held.has(e.pointerId)) held.set(e.pointerId,{x,y:e.clientY});
     if(pinch && held.size===2) zoom(pinch.distance/distance(),pinch.anchor,pinch.base);
     else if(held.size || e.pointerType==='mouse') inspect(x);
   });
   function release(e){
+    if(press?.pointer===e.pointerId) cancelPress();
     held.delete(e.pointerId);
     pinch=null;
     if(!held.size){cursor=null;schedule();}
@@ -709,7 +762,9 @@ export function practiceChart(options={}){
       cursor=bars[i][0];
       if(i===bars.length-1) end=null;
       schedule();
-    }else if(key==='Escape'){cursor=end=null;schedule();}
+    }else if(key==='Enter'&&options.onPrice&&!draft){
+      if(!e.repeat&&!held.size) options.onPrice(data.id,bars[current][1]);
+    }else if(key==='Escape'){cancelPress();cursor=end=null;schedule();}
     else if(['+','=','-'].includes(key)) zoom(key==='-'?1.55:1/1.55);
     else return;
     e.preventDefault();
@@ -729,7 +784,7 @@ export function practiceChart(options={}){
   scheme.addEventListener('change',schedule);
   document.fonts.ready.then(schedule);
   return {
-    node,actions,setActions,expanded,collapse:()=>expand(false),
+    node,actions,setActions,expanded,collapse:()=>{resetPointers();expand(false);},
     source(label,guideBlock,canBuy){
       if(dead) return;
       const change=!data.replay&&!data.blind&&label!==data.source;
@@ -745,8 +800,8 @@ export function practiceChart(options={}){
       const family=seconds<60?'seconds':'bars';
       if(next.id!==data.id || next.replay!==data.replay || !next[family]?.length ||
           next[family].at(-1)[0]<(data[family]?.at(-1)?.[0]??0)){
-        cursor=end=windowSize=pinch=null;
-        held.clear();
+        geometry=end=windowSize=null;
+        resetPointers();
       }
       if((next.interval===1||next.interval===5) && next.interval!==data.interval) setIntervalSeconds(next.interval*60);
       if(seconds<60&&!hasSeconds(next)) setIntervalSeconds(60);
@@ -758,6 +813,10 @@ export function practiceChart(options={}){
     },
     destroy(){
       dead=true;
+      resetPointers();
+      document.removeEventListener('pointerdown',otherPointer,true);
+      document.removeEventListener('visibilitychange',cancelPress);
+      window.removeEventListener('blur',cancelPress);
       expand(false);
       cancelAnimationFrame(nextFrame);
       resize.disconnect();theme.disconnect();scheme.removeEventListener('change',schedule);

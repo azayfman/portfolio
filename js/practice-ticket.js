@@ -148,14 +148,55 @@ function riskRows(b,id,open){
   if(warning) items.push(el('b',{class:'down'},'Margin warning · A 1% move or less could force a sale. Reduce size.'));
   return items;
 }
-export function ticket(ctx,side,id,existing,shortcut=''){
+// A chart press selects a price, never an executable market order. Keep
+// the level fixed across fresh quotes and recheck the position on review.
+export function chartOrder(ctx,id,level){
+  const {id:active,book}=ctx.run();
+  if(active!==id||!(level>0)||!Number.isFinite(level)||ctx.done()) return;
+  const decimals=id.startsWith('stock:')&&level>=1?2:Math.min(8,Math.max(2,4-Math.floor(Math.log10(level))));
+  const selected=Number(level.toFixed(decimals));
+  if(!selected) return;
+  const formatted=selected.toLocaleString('en-US',{style:'currency',currency:'USD',maximumFractionDigits:decimals});
+  const p=book.positions[id],long=p?.qty>0,short=p?.qty<0;
+  const buy=short?'cover':'buy',sell=long?'sell':'short';
+  const allowShort=!book.noShort&&!book.cashOnly;
+  const quote=ctx.quote(id)?.price;
+  const replay=ctx.replay(),trade=p?.tradeId??p?.at,qty=p?.qty;
+  const warning=errorBox();
+  function valid(){
+    const current=ctx.run(),pos=current.book.positions[id];
+    return current.id===id&&ctx.replay()===replay&&(pos?.tradeId??pos?.at)===trade&&pos?.qty===qty;
+  }
+  const pick=(side,kind)=>{
+    const label=actions[side]+(kind==='Limit'?' limit':' stop market');
+    const up=side==='buy'||side==='cover';
+    return button(label,()=>{
+      if(!valid()){
+        warning.textContent='Position changed. Close this menu and select a price again.';
+        return;
+      }
+      ticket(ctx,side,id,null,kind,{selected,valid});
+    },kind==='Stop'?'secondary':up?'primary':'secondary pt-sell',{'aria-haspopup':'dialog'});
+  };
+  const stopSide=selected>quote?buy:selected<quote?sell:null;
+  const showStop=stopSide&&(stopSide!=='short'||allowShort)&&(replay||!isExtended(id,Date.now()));
+  openSheet('Trade '+ctx.label(id),el('div',{class:'pt-form pt-chart-order'},
+    row(el('span',{},'Selected price'),el('strong',{class:'pt-price'},formatted)),
+    pair(pick(buy,'Limit'),long||allowShort?pick(sell,'Limit'):button('Sell limit',()=>{},'secondary pt-sell',{disabled:true})),
+    hint('Buy at this price or lower. Sell at this price or higher. A marketable limit can fill immediately.'),
+    !p&&hint(allowShort?'Short opens a new short position.':'You need a position to sell in this account.'),
+    showStop&&pick(stopSide,'Stop'),
+    showStop&&hint('A stop triggers a market order when the price reaches this level. The fill can differ.'),
+    warning));
+}
+export function ticket(ctx,side,id,existing,shortcut='',chart=null){
   const open=side==='buy'||side==='short',name=actions[side],stock=id.startsWith('stock:'),units=stock?'Shares':'Coins';
   const current=()=>ctx.run().book,held=()=>Math.abs(current().positions[id]?.qty??0);
   const defaults=current(),dollars=!existing&&open&&defaults.defaultDollars;
   const outside=()=>!ctx.replay()&&isExtended(id,Date.now());
   const size=number(existing?.qty??(open?dollars||'':held())),method=options([units,'Dollars'],dollars?'Dollars':units);
   const initial=shortcut==='Limit'||shortcut==='Stop'?shortcut:outside()?'Limit':'Market';
-  const kind=options({Market:'Market',Limit:name+' limit',Stop:'Stop market'},existing?.kind??initial),target=number(existing?.target);
+  const kind=options({Market:'Market',Limit:name+' limit',Stop:'Stop market'},existing?.kind??initial),target=number(existing?.target??chart?.selected);
   const heading=el('span'),guidance=hint(''),planNote=hint('');
   const g=open?guards(existing?.bracket,true,shortcut==='Bracket'?'oco':exitPlan(existing?.bracket),revise):null;
   const duration=options(['Day','Good till canceled'],existing&&!existing.expires?'Good till canceled':'Day');
@@ -181,6 +222,7 @@ export function ticket(ctx,side,id,existing,shortcut=''){
     method.value='Dollars';size.value=n;revise();
   },'pt-chip'));
   function read(required=false){
+    if(chart&&!chart.valid()) throw Error('Position changed. Close the ticket and select a price again.');
     const b=without(current(),existing),raw=ctx.quote(id),v=totals(b),pending=kind.value!=='Market';
     const q=raw&&outside()?{...raw,extended:true}:raw;
     const now=ctx.replay()?q.at:Date.now(),extended=stock&&!ctx.replay()&&extendedHours(b)&&kind.value==='Limit';

@@ -8,7 +8,7 @@ import {artificialView} from './artificial-view.js';
 import {marketTools} from './practice-market.js';
 import {stockSession} from './market.js';
 import {practiceStats,equityWidget} from './practice-stats.js';
-import {ticket,protection,exitPlan,exitSummary,row,pair,options,hint,pnl,number,field,errorBox,quoteInfo} from './practice-ticket.js';
+import {ticket,chartOrder,protection,exitPlan,exitSummary,row,pair,options,hint,pnl,number,field,errorBox,quoteInfo} from './practice-ticket.js';
 import {choose,replaySetup,setup,oneTapSetup} from './practice-setup.js';
 import {states,rules} from './strategies.js';
 import {headlines,ago} from './news.js';
@@ -128,6 +128,7 @@ function orderShortcuts(ctx){
 export function workspace(ctx){
   const {run,replay,edit,quote,block,label}=ctx;
   const chart=practiceChart({
+    onPrice:(id,level)=>chartOrder(ctx,id,level),
     guideEnabled:ctx.state().patternGuide===true,guideHistory:ctx.guideHistory,
     guideHorizon:ctx.state().patternHorizon,
     saveGuide(enabled,horizon){

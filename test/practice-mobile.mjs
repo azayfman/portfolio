@@ -111,6 +111,37 @@ try {
   await click('Line chart',view);
   await view.getByRole('button',{name:'Line chart',pressed:true}).waitFor();
   await click('Candles',view);
+  async function pressPlot(yRatio,drag=false){
+    await plot.scrollIntoViewIfNeeded();
+    const box=await plot.boundingBox(),x=box.x+box.width*.4,y=box.y+box.height*yRatio;
+    await page.mouse.move(x,y);
+    await page.mouse.down();
+    if(drag){
+      await page.mouse.move(x+28,y+12);
+      await page.mouse.move(x,y);
+      await page.waitForTimeout(610);
+      assert.equal(await sheet.isVisible(),false,'returning to the start after a drag must not open a menu');
+    }else{
+      await sheet.locator('.pt-chart-order').waitFor();
+    }
+    await page.mouse.up();
+    if(drag) return;
+    await fits(sheet);
+    return Number((await sheet.locator('.pt-price').innerText()).replace(/[$,]/g,''));
+  }
+  const beforeHold=await book();
+  await pressPlot(.46,true);
+  const lower=await pressPlot(.61);
+  assert.ok(lower<10500&&lower>9900);
+  await click('Buy limit');
+  assert.equal(await sheet.getByLabel('Order type').inputValue(),'Limit');
+  assert.equal(Number(await sheet.getByLabel('Limit price ($)').inputValue()),lower);
+  await click('Close');await close();
+  const higher=await pressPlot(.2);
+  assert.ok(higher>lower,'chart height selects a price independently of the candle close');
+  await click('Close');await close();
+  assert.deepEqual((await book()).orders,beforeHold.orders);
+  assert.deepEqual((await book()).fills,beforeHold.fills);
   const guide=view.getByRole('switch',{name:'Pattern guide'});
   const verdict=view.locator('.pc-verdict');
   const expectCall=action=>verdict.filter({hasText:new RegExp('^'+action+'$')}).waitFor();
@@ -505,6 +536,12 @@ try {
   await view.getByRole('button',{name:'Sell 50%',disabled:true}).waitFor();
   await emit(10100);
   await click('Expand chart',view);
+  const level=await pressPlot(.35);
+  await click('Sell limit');
+  assert.equal(Number(await sheet.getByLabel('Limit price ($)').inputValue()),level);
+  assert.equal(await amount.inputValue(),'0.02');
+  await click('Close');await close();
+  assert.equal((await book()).positions['crypto:BTC'].qty,.02,'a hold must never use one-tap execution');
   await click('Sell 50%',view.locator('.pc-expanded'));
   assert.equal(await sheet.isVisible(),false);
   assert.equal((await book()).positions['crypto:BTC'].qty,.01);
