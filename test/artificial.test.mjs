@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {tradeConsistency,botAccount,candidate,decide,botPrint,holding,historicalStep,pauseEntries} from '../js/artificial.js';
+import {exitStats,tradeConsistency,botAccount,candidate,decide,botPrint,holding,historicalStep,pauseEntries} from '../js/artificial.js';
 import {advance} from '../js/practice-replay.js';
 import {riskLock} from '../js/practice-engine.js';
 import {library,bundled} from '../js/practice-library.js';
@@ -199,4 +199,12 @@ test('fractional bot targets fill at the crossing, independent of the later high
     assert.equal(result.events[0].reason,'Take-profit');
     assert.equal(result.events[0].price,price);
   }
+});
+
+test('exit statistics split net wins and losses and ignore missing times and flat results',()=>{
+  assert.deepEqual(exitStats([
+    {profit:25,at:5*minute,since:minute},{profit:15,at:12*minute,since:2*minute},
+    {profit:-8,at:12*minute},{profit:0,at:20*minute,since:0}
+  ]),{wins:{count:2,mean:20,minutes:7},losses:{count:1,mean:-8,minutes:null}});
+  assert.deepEqual(exitStats([]).wins,{count:0,mean:null,minutes:null});
 });

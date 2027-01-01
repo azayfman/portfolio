@@ -1,7 +1,7 @@
 // Keeps the app itself on the device so it opens with no connection. Prices are not handled here: see js/store.js.
 // VERSION is a fingerprint of the files below. Run "node tools/stamp.mjs" after changing any of them,
 // or installed copies will stay on the old version.
-const VERSION = 'c12f66d03e63';
+const VERSION = '03e6698b5a92';
 const FILES = [
   'index.html', 'manifest.webmanifest', 'css/app.css', 'fonts/dm-sans.woff2', 'fonts/manrope.woff2', 'js/pulse.js',
   'js/import.js', 'js/statement.js', 'js/accounts.js', 'js/reports.js', 'js/cash.js', 'js/insights.js', 'js/vault.js', 'js/snapshots.js', 'js/encrypted.js', 'js/lock.js', 'js/background.js', 'js/logos.js', 'js/app.js', 'js/theme.js', 'js/store.js', 'js/providers.js', 'js/sync.js', 'js/math.js',
@@ -86,8 +86,8 @@ const DIGESTS = {
   "js/forecast.js": "qjacyNrfdqms6X1o+38OB6VT0Oox2GIEJqe45VSsDZM=",
   "js/stories.js": "Eq/VNNRubLd570sxUekoOneOx5vCN5eE/zybbh8PytQ=",
   "js/settings.js": "59YCV3eiEwMc+DwBsTC+G2StglsmaoByOzMbABtU6I0=",
-  "js/artificial.js": "5UDVeObaho3fETbrYfg4f7SJeQTtLGHx7d1Y5Ray1hY=",
-  "js/artificial-view.js": "h3Nv6r8Y21cB/JleWv04OZZjY8aJJx7WoSA4unMVjQw=",
+  "js/artificial.js": "ABS3WicLSayvbnv6MAXYaIDbYZ6+oHCu/25ZB+r+W1A=",
+  "js/artificial-view.js": "8GCvTmosgSK8cisk4eQC1L9SRlSqlZM5amPCZTpEfPY=",
   "js/premarket.js": "PLqMFzi+tzx/Kt5mq7NVQxH4kAixzs9fddGrd/cQ9mA=",
   "js/practice-morning.js": "LvR2cYXmpFZg7L2g2+62gKUaFRi0Cp0QimqtPLoWLNk=",
   "js/practice-market.js": "QfiR9omcvhkFO5ULOJ5xnZAvANGG7MYD8g7cpQ4afQ0=",

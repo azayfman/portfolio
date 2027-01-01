@@ -3,7 +3,7 @@ import {money,price,percent,change,tone} from './math.js';
 import {minuteBars} from './practice-feed.js';
 import {lastClosed,marketDay,stockSession} from './market.js';
 import {totals} from './practice-engine.js';
-import {ruleNames,liveRule,replayStocks as liquid,tradeConsistency,botAccount,historicalStep,holding,stockName} from './artificial.js';
+import {ruleNames,liveRule,replayStocks as liquid,exitStats,tradeConsistency,botAccount,historicalStep,holding,stockName} from './artificial.js';
 
 const clock=new Intl.DateTimeFormat('en-US',{hour:'numeric',minute:'2-digit',timeZone:'America/New_York'});
 const day=new Intl.DateTimeFormat('en-US',{month:'short',day:'numeric',year:'numeric',timeZone:'UTC'});
@@ -104,6 +104,7 @@ export function artificialView(ctx,morning){
   let request,download,shownLog,partial=[],trackKey,comparisonRun=0;
   const packaged=date=>library.filter(key=>key.endsWith(' '+date)&&liquid.includes(key.split(' ')[0])).map(bundled);
   const net=value=>el('b',{class:tone(value)},change(value));
+  const heldFor=minutes=>minutes==null?'':minutes<1?' · <1 min':' · '+Math.round(minutes)+' min';
   function performanceRows(){
     if(!results.open||dead) return;
     const fills=current().book.fills;
@@ -125,6 +126,9 @@ export function artificialView(ctx,morning){
         hint('No closed trades yet. Open gains and losses appear in equity.'));
     if(live) for(const [label,g] of groups){
       track.append(row(label+' · '+g.wins+'/'+g.n+' wins',net(g.profit)));
+      const {wins,losses}=exitStats(g.exits);
+      if(wins.count) track.append(row('Average win'+heldFor(wins.minutes),net(wins.mean)));
+      if(losses.count) track.append(row('Average loss'+heldFor(losses.minutes),net(losses.mean)));
       const r=tradeConsistency(g.exits);
       if(r.withoutFour===null){
         track.append(hint('The four-win check needs at least five closed trades and four wins with this rule.'));
@@ -150,7 +154,7 @@ export function artificialView(ctx,morning){
     const alternative=rule.value==='breakout'?'opening':rule.value;
     const table=el('div',{class:'bot-table'},el('b',{},'Day'),
       el('b',{},alternative==='opening'?'Opening':ruleNames[alternative]),el('b',{},'Breakout'));
-    const sums=[0,0],wins=[0,0],counts=[0,0],fees=[0,0];
+    const sums=[0,0],wins=[0,0],counts=[0,0],fees=[0,0],trades=[[],[]];
     const days=[...new Set(library.map(k=>k.split(' ')[1]))].sort();
     for(const [j,value] of days.entries()){
       text(scorecard,'Comparing day '+(j+1)+' of '+days.length+'…');
@@ -167,6 +171,7 @@ export function artificialView(ctx,morning){
         }
         const closed=b.fills.some(f=>f.closed);
         if(closed) counts[k]++;
+        trades[k].push(...b.fills.filter(f=>f.closed));
         if(b.realized>0) wins[k]++;
         sums[k]+=b.realized;
         fees[k]+=b.fills.reduce((v,f)=>v+f.fee,0);
@@ -174,6 +179,12 @@ export function artificialView(ctx,morning){
       }
     }
     table.append(el('b',{},'Net'),...sums.map(net),el('span',{},'Fees'),...fees.map(v=>el('span',{},money(v))),el('span',{},'Wins'),...wins.map((w,k)=>el('span',{},w+' / '+counts[k])));
+    const stats=trades.map(exitStats);
+    for(const [side,label] of [['wins','Win'],['losses','Loss']]){
+      table.append(el('span',{},'Avg '+label.toLowerCase()),
+        ...stats.map(s=>s[side].count?net(s[side].mean):el('span',{},'—')),
+        el('span',{},label+' hold'),...stats.map(s=>el('span',{},s[side].minutes==null?'—':Math.round(s[side].minutes)+' min')));
+    }
     scorecard.replaceChildren(table,hint('Net includes fees and modeled execution costs. Each day starts with $10,000. Cash days are outside the win count.'));
     compareButton.disabled=false;
   }

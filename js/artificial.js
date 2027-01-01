@@ -37,6 +37,23 @@ export function tradeConsistency(exits){
     positive:[...months.values()].filter(x=>x>0).length,months:months.size};
 }
 
+// Only completed round trips count. An older fill without a recorded
+// entry time contributes to net profit but not to average holding time.
+export function exitStats(exits){
+  function side(sign){
+    let total=0,count=0,elapsed=0,timed=0;
+    for(const {profit,at,since} of exits){
+      if(!(profit*sign>0)) continue;
+      total+=profit;count++;
+      if(Number.isFinite(since)&&Number.isFinite(at)&&at>=since){
+        elapsed+=at-since;timed++;
+      }
+    }
+    return {count,mean:count?total/count:null,minutes:timed?elapsed/(timed*minute):null};
+  }
+  return {wins:side(1),losses:side(-1)};
+}
+
 export function botAccount(initial=10000){
   const book=Object.assign(newBook(initial),{cashOnly:true,noShort:true,wholeShares:true,challenge:'Day trading',
     maxDayLoss:initial*.02,maxTradeLoss:initial*.005});
