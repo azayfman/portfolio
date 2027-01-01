@@ -63,3 +63,53 @@ test('only same-session US common stocks and ADRs with prior regular close, comp
   }
   assert.throws(()=>listings({data:[],totalCount:10},at),/Incomplete/);
 });
+
+import {loadHistory,morningVolumes,rollingArchive,sessionsThrough,summary} from '../tools/premarket-history.mjs';
+
+const tradingDate=Date.UTC(2026,2,9);
+const series=(start='2026-03-09T08:00Z')=>({symbol:'AMD',interval:'30minute',bounds:'extended',
+  historicals:Array.from({length:11},(_,i)=>({session:'pre',begins_at:new Date(Date.parse(start)+i*1800000).toISOString(),
+    volume:i<9?100:5000000,interpolated:false}))});
+test('import exactly 04:00–08:30 ET and respect exchange holidays, early closes and DST',()=>{
+  const days=sessionsThrough(tradingDate);
+  assert.equal(days.length,20);
+  assert.equal(days[1],Date.UTC(2026,2,6));
+  const span=sessionsThrough(Date.UTC(2026,11,31));
+  assert.equal(span.at(-1),Date.UTC(2026,11,3));
+  assert.ok(span.includes(Date.UTC(2026,11,24)));
+  assert.ok(!span.includes(Date.UTC(2026,11,25)));
+  const d=series();
+  d.historicals.push(...series('2026-03-06T09:00Z').historicals);
+  assert.deepEqual([...morningVolumes(d,new Set(days))],[[days[0],900],[days[1],900]]);
+  assert.equal(morningVolumes(d,new Set([days[1]])).size,1);
+});
+test('reject missing half hours, duplicate prints, invalid volumes and interpolated positive counts',()=>{
+  const days=new Set([tradingDate]);
+  for(const patch of [{session:'reg'},{interpolated:true},{volume:null},{volume:100.2},{volume:-1},{begins_at:'bad'}]){
+    const d=series();Object.assign(d.historicals[2],patch);
+    assert.equal(morningVolumes(d,days).size,0);
+  }
+  const d=series();d.historicals.push(d.historicals[1]);
+  assert.equal(morningVolumes(d,days).size,0);
+  d.historicals.pop();
+  d.historicals[0].interpolated=true;d.historicals[0].volume=0;
+  assert.equal(morningVolumes(d,days).get(tradingDate),800);
+  d.historicals.forEach(x=>{x.volume=0;});
+  assert.equal(morningVolumes(d,days).size,0);
+});
+test('bounded batches only populate requested stocks and dates, skipping unavailable symbols',async()=>{
+  const days=sessionsThrough(tradingDate);
+  const old=[{day:days[1],volumes:{AMD:70,BAD:-1}},{day:days.at(-1)-86400000,volumes:{AMD:60}}];
+  const archive=rollingArchive(days,old);
+  const request=async url=>{
+    assert.equal(new URL(url).searchParams.get('symbols'),'AMD,AAPL');
+    return {ok:true,json:()=>({results:[series(),{...series(),symbol:'NVDA'}]})};
+  };
+  await loadHistory(['AMD','AMD','../','AAPL'],archive,{request});
+  assert.deepEqual(archive[0].volumes,{AMD:900});
+  assert.deepEqual(archive[1].volumes,{AMD:70});
+  assert.equal(summary(archive).days,2);
+  const saved=structuredClone(archive);
+  await loadHistory(['AMD'],archive,{request:async()=>({status:429,ok:false})});
+  assert.deepEqual(archive,saved);
+});
