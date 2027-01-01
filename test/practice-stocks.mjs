@@ -22,7 +22,13 @@ try{
     })});
   });
   const header=page.locator('#bar'),close=()=>sheet.waitFor({state:'hidden'});
-  const quote=async p=>{await page.waitForFunction(()=>window.usStream?.readyState===1);await page.evaluate(x=>printSpy(x),p);};
+  // The session clock jump may reconnect the socket. Check and deliver in
+  // the same browser task so a disconnect cannot land between them.
+  const quote=price=>page.waitForFunction(p=>{
+    if(window.usStream?.readyState!==1) return false;
+    printSpy(p);
+    return true;
+  },price);
   const book=()=>page.evaluate(()=>JSON.parse(localStorage['pf:practice']).live.book);
   await page.locator('[data-tab=trade]').click();
   await view.locator('.pt-symbol').click();
