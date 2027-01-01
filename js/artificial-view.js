@@ -66,14 +66,26 @@ export function artificialView(ctx,morning){
   const log=el('div',{class:'bot-log'}),count=el('summary',{},'Decision log');
   const journal=el('details',{},count,log);
   const settings=button('Set up stock prices →',()=>app.go('settings','prices'),'pt-link');
-  const rule=menu('Replay entry rule',Object.entries(ruleNames));
+  const rule=menu('Replay entry rule',Object.entries(ruleNames).filter(([key])=>key!=='staged'));
   const chooseRule=row(el('label',{for:'bot-rule'},'Replay rule'),rule);
   rule.id='bot-rule';rule.value='breakout';
+  const exitPlan=menu('Agreement exit plan',[['agreement','Original'],['staged','Staged']]);
+  exitPlan.id='bot-exit-plan';
+  const chooseExit=row(el('label',{for:exitPlan.id},'Exit plan'),exitPlan);
+  const selectedRule=()=>rule.value==='agreement'?exitPlan.value:rule.value;
+  const ruleHint=hint('');
+  function showRule(){
+    const agreement=rule.value==='agreement';
+    chooseExit.hidden=!agreement;
+    text(ruleHint,agreement?
+      (exitPlan.value==='staged'?'Staged tightens the stop after an early gain and allows a 10% higher target.':'Original uses a target one stop distance above entry.')+
+      ' Compare both exits on the same entries. Changing plans restarts the day.':
+      'Compare with Breakout on the same eight stocks. Changing rules restarts the day.');
+  }
+  showRule();
   const compareButton=button('Compare four days',compare,'pt-chip');
   const scorecard=el('div',{class:'bot-comparison','aria-live':'polite'});
-  const comparison=el('div',{},chooseRule,
-    hint('Changing rules restarts the day. Compare Volume, Agreement or Opening strength with Breakout on eight fixed stocks. The four examples were used in development.'),
-    compareButton,scorecard);
+  const comparison=el('div',{},chooseRule,chooseExit,ruleHint,compareButton,scorecard);
   const track=el('div',{class:'bot-track'});
   const results=el('details',{},el('summary',{},'Performance'),track,comparison);
   const detail=el('details',{},el('summary',{},'Strategy & risk'),
@@ -83,7 +95,8 @@ export function artificialView(ctx,morning){
     hint('Agreement · Experimental replay. A breakout needs two of three signals from the eligible stocks. These are the Volume test, an average gain above 1% and all stocks rising. A single stock can meet the two price tests on its own.'),
     hint('Each stock needs 15 consecutive minutes with volume, a price of at least $2 and roughly $4M traded in those minutes. Thin or erratic trading can rule it out. Only completed bars count.'),
     hint('One cash position at a time. Whole shares only, no shorting. Target risk is 0.5% of equity, including modeled costs. Exposure is capped at 50% of cash and 2% of recent average minute volume. Gaps and halts can exceed the planned loss.'),
-    hint('The stop distance is the larger of 2.3% or six times the average minute range. Breakout and Opening strength target twice that distance and start trailing after a gain of one stop distance. Volume and Agreement target one stop distance and start trailing at half that gain, 65% of a stop distance behind the close.'),
+    hint('The stop distance is the larger of 2.3% or six times the average minute range. Breakout and Opening strength target twice that distance and start trailing after a gain of one stop distance. Volume and original Agreement target one stop distance and start trailing halfway there.'),
+    hint('Staged · Agreement keeps the same entry and share count. All percentages here refer to the initial stop distance. A 30% gain tightens the stop to 10% below entry. At 70%, the stop trails 65% behind the close. The target is 110%. After 150 minutes, a loss of 65% or more queues an exit. Only completed minutes count.'),
     hint('At most one completed trade per day. No entries in the last 15 minutes or after a 2% daily loss. The bot seeks to close two minutes before the bell.'),
     hint('Separate $10,000 ledger. Market fills include a 0.05% fee on each side, 4 bps spread and 1 bp slippage per side. Profit targets use a 0.02% fee. No broker orders.'),
     hint('Live entries run only while watching with a Finnhub key. Leaving or stopping queues an exit. After an interruption, missing prices can delay exits. Historical runs use the same rules and a new balance each time.'),
@@ -151,9 +164,11 @@ export function artificialView(ctx,morning){
     pause();paint();
     const task=++comparisonRun;
     compareButton.disabled=true;
+    const agreement=rule.value==='agreement';
     const alternative=rule.value==='breakout'?'opening':rule.value;
+    const second=agreement?'staged':'breakout';
     const table=el('div',{class:'bot-table'},el('b',{},'Day'),
-      el('b',{},alternative==='opening'?'Opening':ruleNames[alternative]),el('b',{},'Breakout'));
+      el('b',{},agreement?'Original':alternative==='opening'?'Opening':ruleNames[alternative]),el('b',{},agreement?'Staged':'Breakout'));
     const sums=[0,0],wins=[0,0],counts=[0,0],fees=[0,0],trades=[[],[]];
     const days=[...new Set(library.map(k=>k.split(' ')[1]))].sort();
     for(const [j,value] of days.entries()){
@@ -167,7 +182,7 @@ export function artificialView(ctx,morning){
             await new Promise(done=>setTimeout(done,0));
             if(dead||comparisonRun!==task) return;
           }
-          historicalStep(account,data,i,k===1?'breakout':alternative);
+          historicalStep(account,data,i,k===1?second:alternative);
         }
         const closed=b.fills.some(f=>f.closed);
         if(closed) counts[k]++;
@@ -185,7 +200,7 @@ export function artificialView(ctx,morning){
         ...stats.map(s=>s[side].count?net(s[side].mean):el('span',{},'—')),
         el('span',{},label+' hold'),...stats.map(s=>el('span',{},s[side].minutes==null?'—':Math.round(s[side].minutes)+' min')));
     }
-    scorecard.replaceChildren(table,hint('Net includes fees and modeled execution costs. Each day starts with $10,000. Cash days are outside the win count.'));
+    scorecard.replaceChildren(table,hint('These four examples were used in development. Net includes fees and modeled execution costs. Each day starts with $10,000. Cash days are outside the win count.'));
     compareButton.disabled=false;
   }
   function cancelSession(){
@@ -239,7 +254,7 @@ export function artificialView(ctx,morning){
     if(untilTrade) pause();
     const before=sim.book.fills.length;
     for(let i=0;i<n&&!finished();i++){
-      index=historicalStep(sim,tapes,index,rule.value);
+      index=historicalStep(sim,tapes,index,selectedRule());
       if(sim.book.fills.length!==before){waitingUntil=performance.now()+1800;break;}
     }
     if(finished()) pause();
@@ -277,7 +292,8 @@ export function artificialView(ctx,morning){
     else if(!sim&&library){resetHistory();play();}
     paint();
   }
-  rule.onchange=dates.onchange=()=>{
+  rule.onchange=exitPlan.onchange=dates.onchange=()=>{
+    showRule();
     if(!library) return;
     stopComparison();scorecard.replaceChildren();cancelSession();resetHistory();play();paint();
   };
@@ -318,7 +334,7 @@ export function artificialView(ctx,morning){
     text(name,stockName(id)||'Scanning');text(last,px?price(px)+(stale?' · '+clock.format(q?.at||bars.at(-1)[0])+' ET':''):'—');
     const pos=b.positions[held];
     const size=live?ids.length:tapes?.length||0;
-    const activeRule=ruleNames[live?liveRule:rule.value];
+    const activeRule=ruleNames[live?liveRule:selectedRule()];
     text(exposure,pos?pos.qty+' shares · Stop '+price(pos.guard.stop)+' · Target '+price(pos.guard.take):
       live&&!size?'Waiting for today’s 9 AM group':'In cash · '+size+' stock'+(size===1?'':'s')+' · '+(live&&morning.today().length?'9 AM report · ':'')+activeRule);
     settings.hidden=!live||!!store.state.key;

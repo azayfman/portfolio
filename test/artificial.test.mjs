@@ -208,3 +208,45 @@ test('exit statistics split net wins and losses and ignore missing times and fla
   ]),{wins:{count:2,mean:20,minutes:7},losses:{count:1,mean:-8,minutes:null}});
   assert.deepEqual(exitStats([]).wins,{count:0,mean:null,minutes:null});
 });
+
+test('Agreement exits share the same entry and risk sizing, then Staged tightens only from completed closes',()=>{
+  const enter=rule=>{
+    const s=botAccount();decide(s,{[id]:series},end,rule);print(s);
+    return s;
+  };
+  const a=enter('agreement'),s=enter('staged'),p=s.book.positions[id],risk=s.entry.distance;
+  const original=a.book.positions[id];
+  assert.equal(p.entryPrice,original.entryPrice);assert.equal(p.qty,original.qty);
+  assert.equal(p.guard.stop,original.guard.stop);
+  assert.ok(Math.abs(p.guard.take-p.entryPrice-risk*1.1)<1e-7);
+  const first=p.guard.stop;
+  function close(i,factor,stale=false){
+    const c=p.entryPrice+factor*risk,at=end+i*minute;
+    decide(s,{[id]:[[at-(stale?minute:0),c,c,p.guard.take,c,at,1000]]},at+minute,'staged');
+  }
+  close(0,.29);assert.equal(p.guard.stop,first);
+  close(1,.8,true);assert.equal(p.guard.stop,first);
+  close(2,.31);assert.equal(p.guard.stop,p.entryPrice-.1*risk);
+  close(3,.15);assert.equal(p.guard.stop,p.entryPrice-.1*risk);
+  close(4,.71);assert.ok(p.guard.stop>p.avg);
+  const trailed=p.guard.stop;close(5,.65);assert.equal(p.guard.stop,trailed);
+});
+test('time-based Agreement exit queues at 150 minutes, observes the next print, and leaves recovering stocks open',()=>{
+  for(const factor of [-.64,-.66]){
+    const s=botAccount();decide(s,{[id]:series},end,'staged');print(s);
+    const p=s.book.positions[id],c=p.entryPrice+factor*s.entry.distance;
+    const check=i=>{
+      const t=end+(i-1)*minute;
+      decide(s,{[id]:[[t,c,c,c,c,t,12000]]},t+minute,'staged');
+    };
+    check(149);assert.ok(!s.exit);
+    check(150);assert.equal(holding(s),id);
+    assert.equal(!!s.exit,factor<-.65);
+    print(s,150*minute+500,c);
+    assert.equal(!!holding(s),factor>-.65);
+    if(!holding(s)){
+      assert.equal(s.book.fills.at(-1).at,end+150*minute+500);
+      assert.match(s.book.fills.at(-1).reason,/150 minutes/);
+    }
+  }
+});

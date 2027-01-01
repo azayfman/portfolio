@@ -18,18 +18,27 @@ try{
     assert.doesNotMatch(await bot.locator('.bot-track').innerText(),/false|\[object/);
     const table=await bot.locator('.bot-table').innerText();
     assert.match(table,/Cash/);assert.match(table,/3 of 4|3 \/ 4/);
-    assert.match(table,/\+\$102.57/);
+    assert.match(table,/\+\$101.74/);
     assert.match(table,/−\$6.34/);
     await fits(bot);
     if(process.env.SHOTS) await bot.locator('.bot-comparison').screenshot({path:process.env.SHOTS+'/comparison-'+width+'.png'});
     if(width===320){
-      for(const [key,label,net] of [['volume','Volume','+$87.48'],['agreement','Agreement','+$74.52']]){
+      for(const [key,label,net] of [['volume','Volume','+$85.36'],['agreement','Original','+$72.41']]){
         await bot.getByLabel('Replay entry rule').selectOption(key);
         assert.equal(await bot.locator('.bot-table').count(),0);
         await click('Compare four days',bot);
         await bot.locator('.bot-table').waitFor({timeout:20000});
         const result=await bot.locator('.bot-table').innerText();
-        assert.ok(result.includes(label)&&result.includes(net)&&result.includes('+$102.57'));
+        assert.ok(result.includes(label)&&result.includes(net)&&result.includes(key==='agreement'?'+$76.59':'+$101.74'));
+        assert.match(result,/Win hold/);assert.match(result,/Avg loss/);
+        const exits=bot.getByLabel('Agreement exit plan');
+        assert.equal(await exits.isVisible(),key==='agreement');
+        if(key==='agreement'){
+          if(process.env.SHOTS) await bot.locator('.bot-comparison').screenshot({path:process.env.SHOTS+'/exits-'+width+'.png'});
+          await exits.selectOption('staged');
+          await bot.getByText(/Staged tightens/).waitFor();
+          assert.equal(await bot.locator('.bot-table').count(),0);
+        }
         await fits(bot);
       }
     }

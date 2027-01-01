@@ -5,7 +5,7 @@ import {advance} from './practice-replay.js';
 import {eligible,liveTick,rollover,sessionEnd} from './practice-account.js';
 import {marketDay,stockSession,closeOf,newYork} from './market.js';
 
-export const ruleNames={breakout:'Breakout',opening:'Opening strength',volume:'Volume',agreement:'Agreement'};
+export const ruleNames={breakout:'Breakout',opening:'Opening strength',volume:'Volume',agreement:'Agreement',staged:'Agreement · Staged'};
 export const liveRule='breakout';
 export const replayStocks=['AAPL','AMD','AMZN','GOOGL','META','MSFT','NVDA','TSLA'];
 const minute=60000;
@@ -116,6 +116,7 @@ export function candidate(id,bars,end){
     liquid:c>=2&&vol*c>=4000000&&tr>0&&tr/c<=.02};
 }
 
+const agreement=rule=>rule==='agreement'||rule==='staged';
 const pct=x=>(x*100).toFixed(1)+'%';
 function setup(rows,end,rule){
   const top=(list,score)=>list.reduce((best,r)=>!best||score(r)>score(best)?r:best,null);
@@ -129,7 +130,7 @@ function setup(rows,end,rule){
     const eligible=rows.filter(x=>{
       if(!(x.breakout&&x.move>.01&&x.mean>0&&x.recent>.004)) return false;
       if(rule==='volume') return x.volumeSurge;
-      if(rule==='agreement') return Number(x.volumeSurge)+Number(strong)+Number(allUp)>=2;
+      if(agreement(rule)) return Number(x.volumeSurge)+Number(strong)+Number(allUp)>=2;
       return rule==='breakout';
     });
     const r=top(eligible,x=>x.move*x.c/x.tr);
@@ -137,9 +138,12 @@ function setup(rows,end,rule){
     const group=rows.length>1?rising+' of '+rows.length+' eligible stocks up':'only one eligible stock';
     const signals=[r.volumeSurge&&'higher volume',strong&&'group average above +1%',allUp&&'all eligible stocks up'].filter(Boolean);
     const reason='Cleared the prior 14-minute high · '+group+
-      (rule==='agreement'?' · '+signals.join(', '):rule==='volume'?' · volume over 110% of the prior 14-minute average':'');
+      (agreement(rule)?' · '+signals.join(', '):rule==='volume'?' · volume over 110% of the prior 14-minute average':'');
     const plan=trend(r,reason,ruleNames[rule]);
-    if(rule!=='breakout') Object.assign(plan,{target:1,protect:.5,trail:.65});
+    // Keep the original entry, gap limit and sized risk distance for both
+    // Agreement variants. No shares are added when the stop moves up.
+    if(rule==='staged') Object.assign(plan,{target:1.1,protect:.7,trail:.65,staged:true});
+    else if(rule!=='breakout') Object.assign(plan,{target:1,protect:.5,trail:.65});
     return plan;
   }else if(clock===600){
     const opening=rows.filter(x=>x.elapsed===30);
@@ -168,11 +172,24 @@ export function decide(s,series,end,rule='opening'){
     // Raise protection from the last completed close, never the high
     // of the bar in which the old stop was already active.
     const bar=series[held]?.at(-1),risk=s.entry?.distance;
-    if(!s.exit&&risk&&bar?.[0]===end-minute&&bar[1]>=p.entryPrice+risk*(s.entry.protect??1)){
-      p.guard.stop=Math.max(p.guard.stop,p.avg*1.001,bar[1]-risk*(s.entry.trail??1));
+    if(!s.exit&&risk&&bar?.[0]===end-minute){
+      const close=bar[1];
+      if(s.entry.staged){
+        if(close>=p.entryPrice+.3*risk){
+          p.guard.stop=Math.max(p.guard.stop,p.entryPrice-.1*risk);
+        }
+        if(end-p.at>=150*minute&&close<=p.entryPrice-.65*risk){
+          s.exit='Still down at least 65% of the initial stop distance after 150 minutes';
+        }
+      }
+      if(close>=p.entryPrice+risk*(s.entry.protect??1)){
+        p.guard.stop=Math.max(p.guard.stop,p.avg*1.001,close-risk*(s.entry.trail??1));
+      }
     }
     if(end-p.at<=minute&&!s.exit) return;
-    const reason=p.guard.stop>p.avg?'Raised the stop to protect gains from a completed minute. ':'Holding while price stays inside the exit levels. ';
+    const reason=p.guard.stop>p.avg?'Trailing the stop to protect gains. ':
+      s.entry?.staged&&p.guard.stop>=p.entryPrice-.1*risk?'Tightened the stop after the first gain. ':
+      'Holding while price stays inside the exit levels. ';
     explain(s,end,'Hold',s.exit?'Exit queued · '+s.exit:reason+'Stop '+price(p.guard.stop)+' · target '+price(p.guard.take)+'.',held);
     return;
   }
@@ -205,7 +222,7 @@ export function decide(s,series,end,rule='opening'){
     if(s.focus===prev||!prev) explain(s,end,'Wait',report?
       up<rows.length*.65?up+' of '+rows.length+' eligible stocks are up. Waiting for at least 65%.':
         rule==='volume'?'Waiting for a breakout with momentum and volume over 110% of the prior 14-minute average.':
-        rule==='agreement'?'Waiting for a breakout with two confirmations from volume, average return and participation.':
+        agreement(rule)?'Waiting for a breakout with two confirmations from volume, average return and participation.':
         'Enough stocks are rising. Still waiting for a 14-minute breakout with momentum.':clockHint(end));
     return;
   }
@@ -258,7 +275,7 @@ export function botPrint(s,q,now){
     explain(s,now,'Wait','Skipped the entry. '+e.message,id);return;
   }
   f.botSetup=plan.label;
-  s.entry={distance:plan.stop,label:plan.label,protect:plan.protect,trail:plan.trail};
+  s.entry={distance:plan.stop,label:plan.label,protect:plan.protect,trail:plan.trail,staged:plan.staged};
   explain(s,now,'Buy',plan.reason+'. '+qty+' shares at '+price(f.price)+' · planned risk '+price(unit*qty)+'.',id);
 }
 
