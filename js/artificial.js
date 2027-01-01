@@ -5,7 +5,7 @@ import {advance} from './practice-replay.js';
 import {eligible,liveTick,rollover,sessionEnd} from './practice-account.js';
 import {marketDay,stockSession,closeOf,newYork} from './market.js';
 
-export const ruleNames={breakout:'Breakout',opening:'Opening strength',volume:'Volume',agreement:'Agreement',staged:'Agreement · Staged',timed:'Agreement · Timed'};
+export const ruleNames={breakout:'Breakout',opening:'Opening strength',volume:'Volume',agreement:'Agreement',staged:'Agreement · Staged',timed:'Agreement · Timed',filtered:'Staged · Market filter'};
 export const liveRule='breakout';
 export const replayStocks=['AAPL','AMD','AMZN','GOOGL','META','MSFT','NVDA','TSLA'];
 const minute=60000;
@@ -116,7 +116,34 @@ export function candidate(id,bars,end){
     liquid:c>=2&&vol*c>=4000000&&tr>0&&tr/c<=.02};
 }
 
-const agreement=rule=>rule==='agreement'||rule==='staged'||rule==='timed';
+// Use the same reference stocks for the entire 15-minute window. Only
+// completed minutes in the current session can influence this decision.
+export function marketTrend(series,end){
+  const elapsed=newYork(end).minutes-570,start=end-elapsed*minute;
+  const moves=Array.from({length:15},()=>[]);
+  if(elapsed>=15) for(const symbol of replayStocks){
+    const bars=series['stock:'+symbol];
+    if(!bars) continue;
+    const current=bars.filter(b=>b&&b[0]>=start&&b[0]<end&&b[1]>0&&b[6]>0);
+    const last=current.slice(-15),open=current[0]?.[2];
+    if(current.length<elapsed*.9||current[0][0]!==start||!(open>0)||last.length<15||
+      last.some((bar,i)=>bar[0]!==end-(15-i)*minute)) continue;
+    last.forEach((bar,i)=>moves[i].push((bar[1]/open-1)*100));
+  }
+  const count=moves[0].length;
+  if(count<5) return {pass:false,count,reason:'Only '+count+' of 8 market stocks have enough history. Need at least 5.'};
+  const medians=moves.map(values=>{
+    values.sort((a,b)=>a-b);
+    return (values[Math.floor((count-1)/2)]+values[Math.floor(count/2)])/2;
+  });
+  const average=n=>medians.slice(-n).reduce((sum,v)=>sum+v,0)/n;
+  const latest=medians.at(-1),recent=average(3),trend=average(15);
+  const strong=latest>=.5-1e-10,rising=recent>=trend-1e-10;
+  const reason='Market median '+latest.toFixed(2)+'% since open across '+count+' stocks. '+
+    (!strong?'Below the +0.50% minimum.':rising?'The last 3 minutes held above or matched the 15-minute average.':'The 3-minute average fell below the 15-minute average.');
+  return {pass:strong&&rising,count,latest,recent,trend,reason};
+}
+const agreement=rule=>rule==='agreement'||rule==='staged'||rule==='timed'||rule==='filtered';
 const pct=x=>(x*100).toFixed(1)+'%';
 function setup(rows,end,rule){
   const top=(list,score)=>list.reduce((best,r)=>!best||score(r)>score(best)?r:best,null);
@@ -142,7 +169,7 @@ function setup(rows,end,rule){
     const plan=trend(r,reason,ruleNames[rule]);
     // Keep the original entry, gap limit and sized risk distance for all
     // Agreement variants. No shares are added when the stop moves up.
-    if(rule==='staged') Object.assign(plan,{target:1.1,protect:.7,trail:.65,staged:true});
+    if(rule==='staged'||rule==='filtered') Object.assign(plan,{target:1.1,protect:.7,trail:.65,staged:true});
     else if(rule==='timed') Object.assign(plan,{target:1.05,protect:.55,trail:.55,timed:true});
     else if(rule!=='breakout') Object.assign(plan,{target:1,protect:.5,trail:.65});
     return plan;
@@ -157,7 +184,7 @@ function setup(rows,end,rule){
 }
 
 // Signal selection is complete before the next executable print arrives.
-export function decide(s,series,end,rule='opening'){
+export function decide(s,series,end,rule='opening',reference=series){
   const report=rule!=='opening';
   if(end<=s.decision||stockSession(end)!=='Regular') return;
   begin(s,end);
@@ -202,6 +229,7 @@ export function decide(s,series,end,rule='opening'){
     explain(s,end,'Hold',s.exit?'Exit queued · '+s.exit:reason+'Stop '+price(p.guard.stop)+' · target '+price(p.guard.take)+'.',held);
     return;
   }
+  if(s.filterDay===b.day) return;
   if(b.fills.at(-1)?.closed&&marketDay(b.fills.at(-1).at)===b.day){
     if(end-b.fills.at(-1).at>minute) explain(s,end,'Wait','One trade completed. Staying in cash to avoid repeat trades and fees.');
     return;
@@ -234,6 +262,10 @@ export function decide(s,series,end,rule='opening'){
         agreement(rule)?'Waiting for a breakout with two confirmations from volume, average return and participation.':
         'Enough stocks are rising. Still waiting for a 14-minute breakout with momentum.':clockHint(end));
     return;
+  }
+  if(rule==='filtered'){
+    best.market=marketTrend(reference,end);
+    if(best.market.pass) best.reason+=' · '+best.market.reason;
   }
   s.plan={...best,at:end};
   if(prev===best.id||!prev) explain(s,end,'Wait',best.reason+'. Checking the next trade price before buying.');
@@ -273,6 +305,13 @@ export function botPrint(s,q,now){
   if(!(qty>0&&unit>0&&stop>0)){
     explain(s,now,'Wait','Even one share would exceed the cash, liquidity or risk budget.',id);return;
   }
+  // Reject only a setup that otherwise could enter. A failed market
+  // check ends the session so a later, different breakout cannot replace it.
+  if(plan.market&&!plan.market.pass){
+    s.filterDay=b.day;
+    explain(s,now,'Wait',plan.market.reason+' Staying in cash today.',id);
+    return;
+  }
   b.maxTradeLoss=budget;
   // Use the same precision as priceFor. A fractional remainder above an
   // executable target would skip the crossing and fill at the candle high.
@@ -303,6 +342,7 @@ export function historicalStep(s,tapes,index,rule='opening'){
   if(i===tapes[0].bars.length-1){
     s.plan=null;
     const last=s.book.fills.at(-1);
+    if(s.filterDay===s.book.day) return i;
     explain(s,end,'Wait',last?'Closing bell. Finished in cash with '+signed(s.book.realized)+' net.':
       'Closing bell. No trade passed all the entry checks. Cash unchanged.');
   }else decide(s,Object.fromEntries(tapes.map(x=>[x.id,x.bars.slice(0,i+1)])),end,rule);

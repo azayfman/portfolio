@@ -35,7 +35,9 @@ function inputs(day){
   const length=(closeOf(marketDay(start))-start)/60000;
   const names=values.fixed?fixed:picks;
   assert(Array.isArray(names)&&names.length<=16&&new Set(names).size===names.length,day+' invalid list');
-  const tapes=names.map(symbol=>{
+  // Keep the market proxy out of the list eligible for a trade.
+  const extraNames=rule==='filtered'?fixed.filter(symbol=>!names.includes(symbol)):[];
+  const tapes=[...names,...extraNames].map(symbol=>{
     assert(/^[A-Z][A-Z0-9.-]{0,14}$/.test(symbol),'Invalid symbol');
     const data=all[symbol]??Array(length).fill(null);
     assert(Array.isArray(data)&&data.length===length,day+' '+symbol+' must include missing minutes as null');
@@ -47,13 +49,14 @@ function inputs(day){
     });
     return {id:'stock:'+symbol,bars};
   });
-  return {start,length,tapes};
+  return {start,length,tapes:tapes.slice(0,names.length),reference:tapes.slice(names.length)};
 }
 
 function run(day,state){
-  const {start,length,tapes}=inputs(day);
+  const {start,length,tapes,reference=[]}=inputs(day);
   const b=state.book,first=b.fills.length,before=b.realized;
   const series=Object.fromEntries(tapes.map(t=>[t.id,[]]));
+  const market=rule==='filtered'?{...series,...Object.fromEntries(reference.map(t=>[t.id,[]]))}:series;
   b.slip=1+extra;
   let delayed=null,missing=0;
   for(let i=0;i<length;i++){
@@ -76,12 +79,14 @@ function run(day,state){
       state.plan=null;
     }
     for(const t of tapes) if(t.bars[i]) series[t.id].push(t.bars[i]);
-    if(i<length-1) decide(state,series,at+60000,rule);
+    for(const t of reference) if(t.bars[i]) market[t.id].push(t.bars[i]);
+    if(i<length-1) decide(state,series,at+60000,rule,market);
+    if(rule==='filtered'&&state.filterDay===b.day) break;
     if(delayed) state.plan=null;
     assert(b.cash>=0&&Object.keys(b.positions).length<=1);
   }
   const open=holding(state);
-  return {day,net:open?null:b.realized-before,open:open||null,missing,drawdown:b.drawdown,
+  return {day,...(rule==='filtered'&&state.filterDay===b.day?{skipped:true}:{}),net:open?null:b.realized-before,open:open||null,missing,drawdown:b.drawdown,
     trades:b.fills.slice(first).filter(f=>f.closed).map(f=>({id:f.id,entered:f.since,exited:f.at,qty:f.qty,
       gross:f.gross,fees:f.entryFee+f.fee,net:f.profit,reason:f.reason}))};
 }

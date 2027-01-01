@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {exitStats,tradeConsistency,botAccount,candidate,decide,botPrint,holding,historicalStep,pauseEntries} from '../js/artificial.js';
+import {marketTrend,replayStocks,exitStats,tradeConsistency,botAccount,candidate,decide,botPrint,holding,historicalStep,pauseEntries} from '../js/artificial.js';
 import {advance} from '../js/practice-replay.js';
 import {riskLock} from '../js/practice-engine.js';
 import {library,bundled} from '../js/practice-library.js';
@@ -286,4 +286,56 @@ test('Timed keeps Agreement sizing, applies the two-hour floor from a fresh clos
       finish(122,.45);assert.equal(p.guard.stop,raised);
     }
   }
+});
+
+function marketBars(values,count=8){
+  return Object.fromEntries(replayStocks.slice(0,count).map((ticker,k)=>['stock:'+ticker,
+    values.map((move,i)=>{
+      const t=start+i*minute,c=100+move;
+      return [t,c,100,Math.max(100,c),Math.min(100,c),t,10000];
+    })]));
+}
+test('market filter uses only the last complete window, same-day opens and a broad median',()=>{
+  const flat=Array(15).fill(.5);
+  assert.equal(marketTrend(marketBars(flat,5),end).pass,true);
+  assert.equal(marketTrend(marketBars(flat,4),end).pass,false);
+  assert.equal(marketTrend(marketBars(Array(15).fill(.49)),end).pass,false);
+  const down=marketBars([...Array(12).fill(1),.8,.7,.6]);
+  assert.equal(marketTrend(down,end).pass,false);
+  const up=marketBars([...Array(12).fill(.2),.5,.6,.7]);
+  const original=marketTrend(up,end);
+  assert.ok(original.pass&&original.latest>.69&&original.recent>original.trend);
+  for(const rows of Object.values(up)) rows.push([end,1,105,105,1,end,90000]);
+  assert.deepEqual(marketTrend(up,end),original,'the forming bar is unknown');
+  const narrow=marketBars(Array(15).fill(-1));
+  narrow['stock:AAPL']=marketBars(Array(15).fill(50))['stock:AAPL'];
+  assert.equal(marketTrend(narrow,end).pass,false,'one outsized name cannot rescue a falling basket');
+  for(const rows of Object.values(up).slice(0,4)) rows.splice(6,1);
+  assert.equal(marketTrend(up,end).count,4);
+  const missingOpen=marketBars(Array(20).fill(1));
+  for(const rows of Object.values(missingOpen)) rows.shift();
+  assert.equal(marketTrend(missingOpen,end+5*minute).pass,false);
+});
+
+test('an accepted filter preserves Staged orders, while a veto stays in cash for the rest of the day',()=>{
+  const enter=(rule,move,price=102.24)=>{
+    const s=botAccount();
+    decide(s,{[id]:series},end,rule,marketBars(Array(15).fill(move)));
+    assert.equal(s.plan.id,id);
+    print(s,0,price);
+    return s;
+  };
+  const a=enter('staged',.1),b=enter('filtered',.9);
+  assert.deepEqual(a.book.positions[id],b.book.positions[id]);
+  assert.equal(a.book.cash,b.book.cash);
+  const skipped=enter('filtered',-.3);
+  assert.equal(skipped.book.fills.length,0);
+  assert.equal(skipped.book.cash,10000);
+  assert.match(skipped.notes[0].text,/Staying in cash/);
+  const t=end+minute;
+  decide(skipped,{[id]:[...series,[end,103,102,103,102,end,30000]]},t,'filtered',marketBars(Array(16).fill(1)));
+  assert.equal(skipped.plan,null);
+  assert.equal(skipped.filterDay,skipped.book.day);
+  const gap=enter('filtered',-.3,200);
+  assert.equal(gap.filterDay,undefined,'a gap already prevented the trade');
 });
