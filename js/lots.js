@@ -25,12 +25,15 @@ export function splitRatio(ratio) {
 export const splitSince = (day, splits = []) => splits.reduce((n, [d, ratio]) => d > day ? n * splitRatio(ratio) : n, 1);
 
 // A US long-term holding must be held beyond its first anniversary.
-export function longTerm(bought, sold) {
+export function longTermStart(bought) {
   const date = new Date(bought);
   const month = date.getUTCMonth();
   date.setUTCFullYear(date.getUTCFullYear()+1);
   if (date.getUTCMonth() !== month) date.setUTCDate(0);
-  return sold > date.getTime();
+  return date.getTime()+86400000;
+}
+export function longTerm(bought,sold){
+  return sold >= longTermStart(bought);
 }
 
 const validId = id => typeof id === 'string' && /^[a-zA-Z0-9_-]{1,64}$/.test(id);
