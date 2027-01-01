@@ -378,6 +378,7 @@ export function botPrint(s,q,now){
     explain(s,now,'Wait','Skipped the entry. '+e.message,id);return;
   }
   f.botSetup=plan.label;
+  f.botReason=plan.reason;
   s.entry={distance,label:plan.label,protect:plan.protect,trail:plan.trail,staged:plan.staged,timed:plan.timed};
   explain(s,now,'Buy',plan.reason+'. '+qty+' shares at '+price(f.price)+' · planned risk '+price(unit*qty)+'.',id);
 }

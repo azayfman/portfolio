@@ -1,3 +1,4 @@
+import {sessionRecord} from './practice-account.js';
 import {el,button,store,app} from './core.js';
 import {money,price,percent,change,tone} from './math.js';
 import {minuteBars} from './practice-feed.js';
@@ -197,10 +198,11 @@ export function artificialView(ctx,morning){
   const other=el('details',{hidden:true},el('summary',{},'Another trading day'),
     hint('Load a completed session for the same eight US stocks. This uses up to eight Twelve Data requests. All eight need complete one-minute prices and volume.'),
     row(sessionDate,fetchSession),progress);
+  const saveWarning=el('p',{class:'pt-hint',role:'alert',hidden:true});
   const node=el('section',{class:'bot-view'},
     row(source,dates),row(el('div',{},hint('Bot equity'),account,profit),el('div',{},stamp,status)),
     el('div',{class:'bot-plot'},row(name,last),canvas,exposure),
-    controls,settings,note,results,journal,detail,other);
+    controls,settings,note,saveWarning,results,journal,detail,other);
   let live=false,running=false,dead=false,tapes,sim,index,library,bundled,ids=[],timer,renderKey='',logKey,waitingUntil=0,error='';
   const empty=botAccount();
   let request,download,shownLog,partial=[],trackKey,comparisonRun=0;
@@ -331,6 +333,23 @@ export function artificialView(ctx,morning){
     }
   }
   const finished=()=>!!tapes&&index===tapes[0].bars.length-1;
+  let runInfo,lastSaved;
+  function historicalRecord(){
+    if(!sim||(!sim.book.fills.length&&!finished())) return null;
+    return {...sessionRecord(sim.book,'historical'),...runInfo,complete:finished()};
+  }
+  function saveRun(){
+    if(!ctx.saveBotRun||!sim||lastSaved===index) return;
+    const record=historicalRecord();
+    if(!record) return;
+    try{
+      ctx.saveBotRun(record);
+      lastSaved=index;saveWarning.hidden=true;
+    }catch(e){
+      saveWarning.hidden=false;
+      text(saveWarning,'Bot history not saved. Export this run before changing sessions. '+e.message);
+    }
+  }
   const current=()=>live?ctx.state().artificial||empty:sim||empty;
   const universe=()=>morning.today().slice(0,16);
   function pause(){
@@ -351,6 +370,7 @@ export function artificialView(ctx,morning){
       index=historicalStep(sim,tapes,index,selectedRule());
       if(sim.book.fills.length!==before){waitingUntil=performance.now()+1800;break;}
     }
+    if(finished()||sim.book.fills.length!==before) saveRun();
     if(finished()) pause();
     paint();
   }
@@ -368,9 +388,12 @@ export function artificialView(ctx,morning){
     paint();
   }
   function resetHistory(){
-    pause();waitingUntil=0;renderKey='';
+    if(sim&&holding(sim)) saveRun();
+    pause();waitingUntil=0;renderKey='';lastSaved=null;
     tapes=dates.value==='download'?download:packaged(dates.value);
     sim=scenario();index=-1;
+    runInfo={runId:crypto.randomUUID(),date:tapes[0].date,rule:selectedRule(),
+      delay:+delay.value,extra:+extra.value};
     step(15);
   }
   function select(useLive){
@@ -481,5 +504,5 @@ export function artificialView(ctx,morning){
     dates.replaceChildren(...values.map(value=>el('option',{value},day.format(new Date(value)))));
     if(!live){resetHistory();play();paint();}
   }).catch(()=>{if(!dead){error='Session unavailable. Reload the app to try again.';paint();}});
-  return {node,update:paint,destroy(){dead=true;stopComparison();cancelSession();pause();observer.disconnect();}};
+  return {node,update:paint,destroy(){if(sim&&holding(sim)) saveRun();dead=true;stopComparison();cancelSession();pause();observer.disconnect();}};
 }

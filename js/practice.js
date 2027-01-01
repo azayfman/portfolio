@@ -383,7 +383,7 @@ function start(){
     }else if(view) historyFor(run().id);
     view?.reset();clock(true);
   }
-  const ctx={state,replay,run,spectate,botRunning:()=>!!botIds?.length,botQuote:id=>quotes[id],guideHistory,cancelArchive,done,blind,label,quote,bars,benchmark,block,notify,edit,transact,restart,step,play,pause,
+  const ctx={state,replay,run,spectate,saveBotRun:account.saveBotRun,botRunning:()=>!!botIds?.length,botQuote:id=>quotes[id],guideHistory,cancelArchive,done,blind,label,quote,bars,benchmark,block,notify,edit,transact,restart,step,play,pause,
     enableSounds,ping,gap:()=>gap,ack:()=>{gap='';paint();},seconds:()=>replay()?[]:seconds[run().id]||[],
     scan:ids=>{scanIds=ids;subscribe();},series:id=>history[id]||[],status:id=>status[id],
     prints:()=>prints,playing:()=>!!player,watch:fn=>{watcher=fn;},error:()=>failure,historyError:()=>ohlcError};

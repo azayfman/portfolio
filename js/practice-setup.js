@@ -141,7 +141,7 @@ export function setup(ctx){
   const history=ctx.state().history;
   function apply(reset){
     try{
-      if(reset&&(b.orders.length||b.fills.length||b.alerts?.length)&&!confirm('Reset this account and clear all trades, positions, alerts and orders? Only a summary will remain.')) return;
+      if(reset&&(b.orders.length||b.fills.length||b.alerts?.length)&&!confirm('Reset positions, alerts and orders? Past fills will remain in the trading history PDF.')) return;
       const opts={replayPath:path.value};
       for(const [k,v] of Object.entries(controls)) opts[k]=v.valueAsNumber;
       for(const [k,v] of Object.entries(toggles)) opts[k]=v.checked;
@@ -192,9 +192,9 @@ export function setup(ctx){
       inputs('commission','spread','slip','borrow','shortRate'),
       hint('1 bp = 0.01%. Live crypto market orders walk Coinbase depth. Spread, slippage and impact estimates apply to other markets and historical bars. Interest accrues overnight on loans and short positions.')),
     error,button('Apply settings',()=>apply(false),'primary'),group('Reset account',
-      hint('Reset to change starting capital or trading mode after placing orders. This clears trades, positions, alerts and orders for '+(ctx.replay()?'this replay':'the live account')+'.'),
+      hint('Reset to change starting capital or trading mode after placing orders. Fills stay in your PDF history. This clears positions, alerts and orders for '+(ctx.replay()?'this replay':'the live account')+'.'),
       button('Reset account',()=>apply(true),'secondary wide')),
-    history.length>0&&group('Previous sessions',history.map(h=>el('div',{class:'pt-record'},
+    history.length>0&&group('Previous sessions',history.length>50&&hint('Showing the latest 50. Export your trading history for all saved sessions.'),history.slice(0,50).map(h=>el('div',{class:'pt-record'},
       row(h.mode+' · '+new Date(h.at).toLocaleDateString(),pnl(h.value-h.initial)),
       hint(h.challenge+' · '+h.fills+' fills · '+h.positions+' open · '+money(h.value)+' equity'))))));
 }
@@ -210,7 +210,7 @@ export function replaySetup(ctx){
   const balance=number(last.initial);
   const start=button('Start replay',async()=>{
     const blind=method.selectedIndex===0;
-    if(ctx.state().replay?.book.fills.length&&!confirm('Replace your previous replay? Only a summary will remain.')) return;
+    if(ctx.state().replay?.book.fills.length&&!confirm('Replace your previous replay? Past fills will remain in the trading history PDF.')) return;
     start.disabled=method.disabled=true;error.textContent='';
     try{
       const b=newBook(balance.valueAsNumber);

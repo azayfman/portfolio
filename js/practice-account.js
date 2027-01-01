@@ -225,15 +225,34 @@ export function openPractice(disk,focus='crypto:BTC'){
     save({...state,[state.mode]:next});
     return result;
   }
-  return {get state(){return state;},save,edit,transact,conflict:()=>disk.getItem(key)!==saved};
+  // A watched replay never rolls over or edits a manual account. Replace
+  // the same run on entry, exit and completion instead of counting each twice.
+  function saveBotRun(snapshot){
+    const botHistory=withBotRun(state.botHistory,snapshot);
+    save({...state,botHistory});
+  }
+  return {get state(){return state;},save,edit,transact,saveBotRun,conflict:()=>disk.getItem(key)!==saved};
 }
-export function archive(data,mode){
-  const r=data[mode],b=r?.book;
-  if(!b?.fills.length) return;
+export function withBotRun(history=[],snapshot){
+  return snapshot ? [snapshot,...history.filter(h=>h.runId!==snapshot.runId)] : history;
+}
+
+// Preserve executions when a book is replaced, without keeping its minute
+// tape, private journal text, settings or equity samples. Older summaries
+// still have numeric fills and positions, but no details.
+export function sessionRecord(b,mode,at=Date.now()){
   const v=totals(b);
-  data.history.unshift({mode,id:r.id,at:Date.now(),initial:b.initial,value:v.value,drawdown:b.drawdown,
-    challenge:b.challenge,fills:b.fills.length,positions:Object.keys(b.positions).length});
-  data.history.length=Math.min(50,data.history.length);
+  const {initial,drawdown,challenge,realized,financing,leverage,cash}=b;
+  const omitJournal=({note,reflection,...row})=>row;
+  return {mode,at,initial,value:v.value,drawdown,challenge,fills:b.fills.length,
+    positions:Object.keys(b.positions).length,details:{realized,financing,leverage,cash,open:v.open,
+      fills:b.fills.map(omitJournal),positions:structuredClone(b.positions),orders:b.orders.map(omitJournal)}};
+}
+
+export function archive(data,mode){
+  const r=data[mode];
+  if(!r?.book.fills.length) return;
+  data.history.unshift({...sessionRecord(r.book,mode),id:r.id,date:r.tape?.date});
 }
 
 // Keep the current account at the original root for backward compatibility.
