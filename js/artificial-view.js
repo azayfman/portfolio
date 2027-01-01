@@ -152,7 +152,7 @@ export function artificialView(ctx,morning){
       try{
         error='';
         ids=universe();
-        ctx.spectate(running?[]:ids);
+        ctx.spectate(running?[]:ids,!!morning.today().length);
         running=!running;
       }catch(e){error=e.message;}
     }else if(finished()){resetHistory();play();}
@@ -193,7 +193,7 @@ export function artificialView(ctx,morning){
     if(live&&!holding(s)&&!s.plan){
       const fresh=universe();
       if(ids.join()!==fresh.join()){
-        try{if(running) ctx.spectate(fresh);ids=fresh;}catch(e){error=e.message;}
+        try{if(running) ctx.spectate(fresh,!!morning.today().length);ids=fresh;}catch(e){error=e.message;}
       }
     }
     const b=s.book,v=totals(b);

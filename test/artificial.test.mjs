@@ -11,7 +11,7 @@ const series=Array.from({length:15},(_,i)=>{
 });
 function plan(){
   const s=botAccount();
-  decide(s,{[id]:series},end);
+  decide(s,{[id]:series},end,true);
   assert.equal(s.plan?.id,id);
   assert.equal(s.book.fills.length,0);
   return s;
@@ -65,7 +65,7 @@ test('sampling cannot see the next candle. All four sessions finish flat and cas
       }
     }
     assert.ok(!holding(s));
-    assert.ok(s.book.fills.length<=16);
+    assert.ok(s.book.fills.length<=2);
     trades+=s.book.fills.length;
     assert.ok(s.book.fills.every(f=>['buy','sell'].includes(f.side)&&f.id.startsWith('stock:')));
     assert.ok(Math.abs(s.book.cash-10000-s.book.realized)<1e-5);
@@ -76,10 +76,17 @@ test('a missing volume reading cannot create a breakout and incomplete minutes d
   const rows=structuredClone(series);
   rows[2][6]=0;
   assert.ok(!candidate(id,rows,end));
-  const s=plan();print(s);
+  const s=botAccount();
+  const fall=series.map(([t],i)=>{
+    const c=105-i*.24;
+    return [t,c,c+.15,c+.18,c-.02,t,20000];
+  });
+  decide(s,{[id]:fall},end);
+  assert.equal(s.plan.label,'Rebound');
+  print(s,0,101.64);
   decide(s,{},end+45*minute);
   assert.match(s.exit,/45-minute/);
-  print(s,45*minute+500);
+  print(s,45*minute+500,101.64);
   assert.equal(holding(s),undefined);
   assert.equal(s.notes[0].action,'Sell');
   assert.equal(s.book.fills.at(-1).reason,'45-minute holding limit');
