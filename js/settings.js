@@ -1,3 +1,4 @@
+import {offerFile} from './offer-file.js';
 import {money} from './math.js';
 import {portfolioReport} from './portfolio-report.js';
 import {portfolioPDF} from './portfolio-pdf.js';
@@ -90,22 +91,6 @@ async function saveBackup(said, password = '') {
     store.set({backedUp: {at: Date.now(), changed}});
     said.textContent = 'Export requested. Check that the file was saved before removing the app.';
   }
-}
-
-async function offerFile(file) {
-  try {
-    // On a phone the share sheet offers "Save to Files".
-    if (matchMedia('(pointer: coarse)').matches && navigator.canShare?.({files:[file]})) {
-      await navigator.share({files:[file]});
-      return 'shared';
-    }
-  } catch (error) {
-    if (error.name === 'AbortError') return null;
-  }
-  const url = URL.createObjectURL(file);
-  el('a', {href:url,download:file.name}).click();
-  setTimeout(() => URL.revokeObjectURL(url), 60_000);
-  return 'download';
 }
 
 function reportControls() {

@@ -64,7 +64,7 @@ export function pdfPage() {
   };
 }
 
-export function pdfBlob(pages) {
+export function pdfBlob(pages,title='Portfolio report') {
   // Every emitted character is ASCII so offsets and stream lengths are bytes.
   const chunks = ['%PDF-1.4\n'], offsets = [];
   let size = chunks[0].length;
@@ -83,7 +83,8 @@ export function pdfBlob(pages) {
     object('<< /Type /Page /Parent 2 0 R /Contents '+(offsets.length+2)+' 0 R >>');
     object('<< /Length '+stream.length+' >>\nstream\n'+stream+'endstream');
   }
-  object('<< /Title (Portfolio report) /Creator (Portfolio) >>');
+  const label=ascii(title).replace(/[()\\]/g,'\\$&');
+  object('<< /Title ('+label+') /Creator (Portfolio) >>');
   const count = offsets.length+1;
   chunks.push('xref\n0 '+count+'\n0000000000 65535 f \n');
   for (const offset of offsets) chunks.push(String(offset).padStart(10,'0')+' 00000 n \n');
