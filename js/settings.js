@@ -1,4 +1,6 @@
 import {money} from './math.js';
+import {portfolioReport} from './portfolio-report.js';
+import {portfolioPDF} from './portfolio-pdf.js';
 import {readSnapshot,writeSnapshot,snapshots} from './snapshots.js';
 import {rumorAlerts} from './background.js';
 import {lockSettings} from './lock.js';
@@ -84,20 +86,59 @@ async function saveBackup(said, password = '') {
   catch { said.textContent = 'Could not encrypt this file. No unprotected copy was created.'; return; }
   const name = 'portfolio-' + new Date().toISOString().replace(/[:.]/g, '-') + (password ? '.protected' : '') + '.json';
   const file = new File([contents], name, {type: 'application/json'});
-  const kept = () => {
+  if (await offerFile(file)) {
     store.set({backedUp: {at: Date.now(), changed}});
     said.textContent = 'Export requested. Check that the file was saved before removing the app.';
-  };
+  }
+}
+
+async function offerFile(file) {
   try {
     // On a phone the share sheet offers "Save to Files".
-    if (matchMedia('(pointer: coarse)').matches && navigator.canShare?.({files: [file]})) { await navigator.share({files: [file]}); return kept(); }
+    if (matchMedia('(pointer: coarse)').matches && navigator.canShare?.({files:[file]})) {
+      await navigator.share({files:[file]});
+      return 'shared';
+    }
   } catch (error) {
-    if (error.name === 'AbortError') return; // closed the share sheet
+    if (error.name === 'AbortError') return null;
   }
   const url = URL.createObjectURL(file);
-  el('a', {href: url, download: name}).click();
+  el('a', {href:url,download:file.name}).click();
   setTimeout(() => URL.revokeObjectURL(url), 60_000);
-  kept();
+  return 'download';
+}
+
+function reportControls() {
+  const result = el('p',{role:'status',class:'fine'});
+  const save = button('Export PDF',async()=>{
+    result.textContent = '';
+    if (store.damaged) {
+      result.textContent = 'Saved data could not be read. Recover your portfolio under Backup before exporting.';
+      return;
+    }
+    if ((store.state.hidden || account?.encrypted) &&
+        !confirm('Export all holdings, amounts and activity in a readable PDF without password protection?')) return;
+    save.disabled = true;
+    try {
+      const now = Date.now(), report = portfolioReport(store);
+      if (!report) {
+        result.textContent = 'Add a holding, transaction or cash balance to create a report.';
+        return;
+      }
+      const name = 'portfolio-report-'+new Date(now).toISOString().slice(0,10)+'.pdf';
+      const file = new File([portfolioPDF(report,now)],name,{type:'application/pdf'});
+      const sent = await offerFile(file);
+      result.textContent = sent==='download' ? 'Check your downloads for '+name+'.' :
+        sent ? 'PDF shared. Check your chosen destination.' : 'Export canceled.';
+    } catch {
+      result.textContent = 'Could not export the report. Check your device storage and try again.';
+    } finally {
+      save.disabled = false;
+    }
+  },'primary');
+  return [el('p',{},'Review holdings, gains, cash and the full transaction history for '+(account?.name || 'Main')+', including positions you sold.'),
+    el('p',{class:'fine'},'Created on this device using saved prices. The PDF shows all amounts and has no password. Keep it private.'),
+    save,result];
 }
 
 function restore(found, said) {
@@ -359,6 +400,7 @@ export function settingsView() {
           try { if (!addPortfolio(accountName.value.trim())) accountMessage.textContent='Enter a new, unique portfolio name.'; }
           catch { accountMessage.textContent='Could not create a portfolio. Check available storage.'; }
         }},'Create empty portfolio'),accountMessage,encryptedForm()),
+      setting('report', 'Portfolio report', 'PDF', reportControls()),
       setting('backup', 'Backup', store.state.backedUp ? `Last one ${dayName(store.state.backedUp.at)}` : 'Save or restore',
         el('p', {}, 'Removing the app from your Home Screen deletes everything, so keep a backup. It holds your list, amounts, notes and settings, not your keys. The app reminds you once a month if anything has changed.'),
         el('p', {class: 'fine'}, account?.encrypted ?
