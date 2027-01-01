@@ -1,3 +1,4 @@
+import {tradingExport} from './trading-export.js';
 import {sessionRecord} from './practice-account.js';
 import {el,button,store,app} from './core.js';
 import {money,price,percent,change,tone} from './math.js';
@@ -174,7 +175,7 @@ export function artificialView(ctx,morning){
   const scorecard=el('div',{class:'bot-comparison','aria-live':'polite'});
   const comparison=el('div',{},chooseRule,chooseExit,chooseMarket,chooseTiming,ruleHint,stress,retestResults,compareButton,scorecard,reference,filterResults);
   const track=el('div',{class:'bot-track'});
-  const results=el('details',{},el('summary',{},'Performance'),track,comparison);
+  const results=el('details',{},el('summary',{},'Performance'),track,tradingExport(ctx,'bot',historicalRecord),comparison);
   const detail=el('details',{},el('summary',{},'Strategy & risk'),
     hint('Opening strength · Replay only. The bot compares the first 30 minutes at 10 AM ET. It needs at least three eligible stocks, 65% rising and a leader up over 1%. It skips a missed window.'),
     hint('Breakout · Live waits for today’s 9 AM picks. In both modes the rule needs 65% of eligible stocks rising. It looks for a 14-minute high, a gain over 1% since observation began, a 15-minute gain over 0.4% and a close above the volume-weighted mean. A lone qualifying stock can trade.'),

@@ -1,3 +1,4 @@
+import {tradingExport} from './trading-export.js';
 import {el,button} from './dom.js';
 import {openSheet,closeSheet} from './sheet.js';
 import {store} from './core.js';
@@ -172,7 +173,10 @@ export function setup(ctx){
     }catch(e){error.textContent=e.message;}
   }
   openSheet(ctx.replay()?'Replay settings':'Trading settings',el('div',{class:'pt-form'},
-    accounts(ctx),field('Starting capital ($)',initial),field('Trading mode',goal),info,
+    accounts(ctx),group('Trading history PDFs',
+      hint('Each file shows all amounts without a password. Saved on this device. Personal journal text stays private.'),
+      tradingExport(ctx,'manual'),tradingExport(ctx,'bot')),
+    field('Starting capital ($)',initial),field('Trading mode',goal),info,
     inputs('leverage','maintenance'),margin,
     group('Risk limits & goals',inputs('maxTradeLoss','maxDayLoss','maxDrawdown','goal'),
       hint('Set zero to disable. Position limits close that position. A daily or peak drawdown breach blocks entries and closes positions on eligible prices. Daily limits reset on the next New York date in Live. A drawdown lock lasts until reset or disabled. Gaps can increase losses. Profit targets track progress only.')),

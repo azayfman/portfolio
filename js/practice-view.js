@@ -1,3 +1,4 @@
+import {tradingExport} from './trading-export.js';
 import {$,el,button,icon,store,toast,link,app} from './core.js';
 import {price,money,percent,tone,change} from './math.js';
 import {openSheet,closeSheet} from './sheet.js';
@@ -141,7 +142,7 @@ export function workspace(ctx){
   const settings=tool('Settings','M3 7h9m5 0h4M3 17h4m5 0h9M12 7a2.5 2.5 0 1 0 5 0 2.5 2.5 0 1 0-5 0M7 17a2.5 2.5 0 1 0 5 0 2.5 2.5 0 1 0-5 0',()=>setup(ctx));
   const results=tool('Results','M3 3v18h18M8 16v-4m5 4V8m5 8V4',()=>{
     const {id,book}=run();
-    openSheet('Results',practiceStats({book,blind:ctx.blind(),bars:ctx.bars(),id,mode:ctx.state().mode,benchmark:ctx.benchmark(),edit:ctx.edit}));
+    openSheet('Results',practiceStats({book,blind:ctx.blind(),bars:ctx.bars(),id,mode:ctx.state().mode,benchmark:ctx.benchmark(),edit:ctx.edit,exportPDF:()=>tradingExport(ctx,'manual')}));
   });
   let spectator;
   function watchBot(){

@@ -98,3 +98,25 @@ test('unfinished blind sessions cannot be revealed by exporting from a different
   d.others[0].replay.index=31;
   assert.equal(tradingReport(d,'manual').groups[0].fills,1);
 });
+
+import {tradingPDF} from '../js/trading-pdf.js';
+
+test('separate PDFs show actual net P&L and older summaries, never journal text, comparison studies or other books',async()=>{
+  const d=openPractice(storage()).state;
+  execution(d.live.book,'stock:ALPHA','buy',10,20,0,{note:'personal secret'});
+  execution(d.live.book,'stock:ALPHA','sell',6,22,1000);
+  d.history.push({mode:'replay',initial:200,value:250,fills:50,positions:1,at,drawdown:-.1});
+  d.artificial=botAccount();
+  const entry=execution(d.artificial.book,'stock:BETA','buy',11,35);
+  entry.botSetup='Breakout';entry.botReason='Volume and price rose';
+  const pdf=scope=>tradingPDF(tradingReport(d,scope),at).text();
+  const report=await pdf('manual'),bot=await pdf('bot');
+  assert.match(report,/ALPHA/);
+  assert.match(report,/Older session summaries/);
+  assert.ok(report.includes('Realized +$'+d.live.book.realized.toFixed(2)));
+  assert.match(report,/Open positions/);
+  assert.doesNotMatch(report,/personal secret|BETA|Volume and price rose|undefined|NaN/);
+  assert.match(bot,/BETA/);
+  assert.match(bot,/Volume and price rose/);
+  assert.doesNotMatch(bot,/ALPHA|Older session|personal secret|undefined|NaN/);
+});

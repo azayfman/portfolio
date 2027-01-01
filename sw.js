@@ -1,9 +1,9 @@
 // Keeps the app itself on the device so it opens with no connection. Prices are not handled here: see js/store.js.
 // VERSION is a fingerprint of the files below. Run "node tools/stamp.mjs" after changing any of them,
 // or installed copies will stay on the old version.
-const VERSION = '46a683739248';
+const VERSION = '6da5d89ebbd7';
 const FILES = [
-  'js/offer-file.js', 'js/report-layout.js', 'js/trading-report.js', 'js/portfolio-report.js', 'js/pdf.js', 'js/portfolio-pdf.js',
+  'js/offer-file.js', 'js/report-layout.js', 'js/trading-report.js', 'js/trading-pdf.js', 'js/trading-export.js', 'js/portfolio-report.js', 'js/pdf.js', 'js/portfolio-pdf.js',
   'index.html', 'manifest.webmanifest', 'css/app.css', 'fonts/dm-sans.woff2', 'fonts/manrope.woff2', 'js/pulse.js',
   'js/import.js', 'js/statement.js', 'js/accounts.js', 'js/reports.js', 'js/cash.js', 'js/insights.js', 'js/vault.js', 'js/snapshots.js', 'js/encrypted.js', 'js/lock.js', 'js/background.js', 'js/logos.js', 'js/app.js', 'js/theme.js', 'js/store.js', 'js/providers.js', 'js/sync.js', 'js/math.js',
   'js/chart-tools.js', 'js/chart.js', 'js/bars.js', 'js/history.js', 'js/backfill.js', 'js/outlook.js', 'js/outlook-model.js', 'js/holdout.js', 'js/news.js', 'js/attention.js', 'js/archive.js', 'js/events.js', 'js/journal.js', 'js/outcomes.js', 'js/rumor-replay.js', 'js/motion.js', 'js/updates.js', 'js/market.js', 'js/daily.js', 'js/core.js', 'js/dom.js', 'js/sheet.js', 'js/stock.js', 'js/research.js', 'js/research-panel.js', 'js/trades.js', 'js/lots.js', 'js/corporate.js', 'js/action-form.js', 'js/currency.js', 'js/lot-picker.js',
@@ -20,6 +20,8 @@ const DIGESTS = {
   "js/offer-file.js": "rT5UxgliHoe3nI5wTLus0y84p40OZwOdHET1FbMuyLo=",
   "js/report-layout.js": "HxPXCDij+miGgLkrLGpH/PoRdypL4JgBHp7vYcBBbZI=",
   "js/trading-report.js": "HO0NXcKyvvmSM78jtKWoRVmkLSZChqRNSuKd0C872kg=",
+  "js/trading-pdf.js": "hr5/x/p5AywBWjX2rBPUnPSwRaEndniymiQTqLE9XWs=",
+  "js/trading-export.js": "F6QQZlm1jAVhmz2tHkNv40fJq37OjgdbYQx0cC7S8C0=",
   "js/portfolio-report.js": "Yv8SLrlc658lKYpCoQRakgbdXLQBX5gu2S09q+5/uBk=",
   "js/pdf.js": "iMqATYUsB+iwkh8ECzD8fPX97RSwOiGA3wsrfMXDXS4=",
   "js/portfolio-pdf.js": "/K5fg0l+VFd15fW5KeKrFuxDbaSd2F3uboDN2eEA7Kc=",
@@ -94,7 +96,7 @@ const DIGESTS = {
   "js/stories.js": "Eq/VNNRubLd570sxUekoOneOx5vCN5eE/zybbh8PytQ=",
   "js/settings.js": "sHoavykJulMGMZCLRKpgk3e9uyzuT+lns3B3OjEkGcY=",
   "js/artificial.js": "0m7WSQtJi0u2hLzkUFNtC9cp+F0wNYzbBKKwiHuKnFY=",
-  "js/artificial-view.js": "f1E2/AfgO3NQ65cy2+tafF6XHIrVZKSJpKY71qGTLe0=",
+  "js/artificial-view.js": "XSiEhjtb5XZgKdHSLy3p2buD28hQHiWcu9ahu/JOVqc=",
   "js/premarket.js": "PLqMFzi+tzx/Kt5mq7NVQxH4kAixzs9fddGrd/cQ9mA=",
   "js/practice-morning.js": "LvR2cYXmpFZg7L2g2+62gKUaFRi0Cp0QimqtPLoWLNk=",
   "js/practice-market.js": "QfiR9omcvhkFO5ULOJ5xnZAvANGG7MYD8g7cpQ4afQ0=",
@@ -109,10 +111,10 @@ const DIGESTS = {
   "js/practice-replay.js": "6vWIauvw145BdPgIQW21qzlctQ8Loyk5cLdt3RcZecc=",
   "js/practice-library.js": "SdX2uvbxknMcY86nUK/2L6S/CtCmIjQZ2Vo9X1k2Bns=",
   "js/practice-samples.js": "DqqVdPiCIozCU6cQkp/PtMX6WXvMuyPNgH+dq4OEKR8=",
-  "js/practice-setup.js": "4Y+631X6b3MprXufC1grXe9g7l6MQVtVB+nT1dBZq3Q=",
-  "js/practice-stats.js": "Z5EgzF3useEeheM0Y+wSgd1brWTXEaVL7vzzyLerriM=",
+  "js/practice-setup.js": "x5jDcLsv6ZT8YqqAFfo7dMFdYKYJfdDKXuolK6pxsCo=",
+  "js/practice-stats.js": "t+utt3nieGU1c7Df5cwksVq/hfBbinuA+DeSNlZtILg=",
   "js/practice-ticket.js": "omfbryiiG6Y3oISpfIEbCNJY9nOq9y/MwQxUTtp5+s8=",
-  "js/practice-view.js": "pHUzDEh32GS+sgfi92yADclo88igTFBKIMBF7Scxjwc=",
+  "js/practice-view.js": "kt4MfAZL0s7KOR+RhV3jAGmxWujHmGoRjgSW7DJOiSI=",
   "js/practice.js": "A6nHJYYn/hrGVfWS0nzu0iy4UuQfusvYI9pmmYbA750=",
   "css/practice-market.css": "9g4orJL9EOViTJOOPUBH5PA9vXMgCSAg8iYE6rZ1260=",
   "css/practice.css": "5BQew+FYBVW8nmO/cSsRLxEmUIwuhT4FX8ctblpYuXg=",

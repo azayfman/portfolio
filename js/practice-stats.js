@@ -349,7 +349,8 @@ function fillItem(f,data){
 
 function journal(data){
   const {book,blind}=data;
-  if(!book.fills.length) return [fine('No fills yet.')];
+  const report=!blind&&data.exportPDF?.();
+  if(!book.fills.length) return [fine('No fills yet.'),report];
   const select=el('select',{'aria-label':'Filter fills'},
     ['All fills','Entries','Exits',...new Set(book.fills.map(f=>f.tag))].map(t=>el('option',{value:t},t)));
   const list=el('div',{}), count=el('p',{class:'fine',role:'status'});
@@ -369,7 +370,7 @@ function journal(data){
   }
   select.onchange=draw;
   draw();
-  return [select,count,list,more,blind?fine('Notes and exports remain hidden during blind replay.'):
+  return [report,select,count,list,more,blind?fine('Notes and exports remain hidden during blind replay.'):
     button('Download all fills as CSV',()=>download(data),'secondary')];
 }
 
@@ -401,8 +402,8 @@ function exits({book,blind,id,bars}){
     list,more];
 }
 
-export function practiceStats({book,blind=false,bars=[],id,mode,benchmark,edit}){
-  const data={...structuredClone({book,blind,bars,id,mode,benchmark}),edit};
+export function practiceStats({book,blind=false,bars=[],id,mode,benchmark,edit,exportPDF}){
+  const data={...structuredClone({book,blind,bars,id,mode,benchmark}),edit,exportPDF};
   const body=el('div',{class:'ps-panel'});
   const tabs=el('div',{class:'ps-tabs',role:'group','aria-label':'Trading reports'});
   const views=[['Results',results],['Journal',journal],['Exit review',exits]];
