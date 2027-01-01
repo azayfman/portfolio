@@ -72,3 +72,23 @@ test('sampling cannot see the next candle. All four sessions finish flat and cas
   }
   assert.ok(trades>0);
 });
+test('a missing volume reading cannot create a breakout and incomplete minutes do not extend the time stop',()=>{
+  const rows=structuredClone(series);
+  rows[2][6]=0;
+  assert.ok(!candidate(id,rows,end));
+  const s=plan();print(s);
+  decide(s,{},end+45*minute);
+  assert.match(s.exit,/45-minute/);
+  print(s,45*minute+500);
+  assert.equal(holding(s),undefined);
+  assert.equal(s.notes[0].action,'Sell');
+  assert.equal(s.book.fills.at(-1).reason,'45-minute holding limit');
+});
+test('the morning group can change only the next opportunity, never an existing cash position',()=>{
+  const s=plan();print(s);
+  const seriesB=series.map(([at,c,o,h,l,,v])=>[at+minute,c,o,h,l,at+minute,v]);
+  decide(s,{'stock:NEW':seriesB},end+minute);
+  botPrint(s,{id:'stock:NEW',price:102.25,at:end+minute},end+minute);
+  assert.equal(holding(s),id);
+  assert.equal(s.book.fills.length,1);
+});

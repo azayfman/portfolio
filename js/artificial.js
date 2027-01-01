@@ -20,20 +20,21 @@ export function explain(s,at,action,text,id=s.focus){
   const last=s.notes[0];
   if(last?.action===action&&last.text===text&&last.id===id) return;
   s.notes.unshift({at,action,text,id});
-  if(s.notes.length>80) s.notes.length=80;
+  if(s.notes.length>450) s.notes.length=450;
 }
 function begin(s,now){
   if(s.book.day!==marketDay(now)){
     rollover(s.book,now);
     s.book.maxDayLoss=Math.max(.01,s.book.dayBase*.02);
-    s.cooldown={};s.decision=0;s.plan=null;
+    s.cooldown={};s.decision=0;s.plan=null;s.changed=0;
+    s.notes=s.notes.filter(n=>marketDay(n.at)===s.book.day);
     if(!holding(s)) s.focus=null;
   }
 }
 export function botExit(s,f){
   if(f?.side!=='sell') return;
   s.cooldown[f.id]=f.at+10*minute;s.plan=null;s.entry=null;s.exit=null;
-  explain(s,f.at,'Sell',f.reason+' · '+f.qty+' shares at '+price(f.price)+' · '+signed(f.profit)+' net.',f.id);
+  explain(s,f.at,'Sell',(f.catchUp?'1m estimate · ':'')+f.reason+' · '+f.qty+' shares at '+price(f.price)+' · '+signed(f.profit)+' net.',f.id);
 }
 function sell(s,q,at,why){
   const f=flatten(s.book,q.id,q,why,at);
@@ -53,7 +54,8 @@ export function candidate(id,bars,end){
   for(let i=0;i<15;i++){
     const [at,c,,h,l,,v]=window[i];
     if(at!==end-(15-i)*minute||stockSession(at)!=='Regular'||!(c>0&&h>=c&&c>=l&&l>0)) return;
-    if(v>0){vol+=v;sum+=c*v;}
+    if(!(v>0&&Number.isFinite(v))) return;
+    vol+=v;sum+=c*v;
     slow+=c/15;
     if(i>=10) fast+=c/5;
     if(i>0) tr+=Math.max(h-l,Math.abs(h-window[i-1][1]),Math.abs(l-window[i-1][1]))/14;
@@ -92,9 +94,9 @@ export function decide(s,series,end){
   if(held){
     const p=b.positions[held],r=ranked.find(x=>x.id===held);
     if(left<=2*minute) s.exit='Closing before the bell';
+    if(!s.exit&&end-p.at>=45*minute) s.exit='45-minute holding limit';
     if(!s.exit&&r){
       if(end-p.at>=5*minute&&r.c<r.slow&&r.c<r.vwap) s.exit='Lost the 15-minute trend and volume-weighted mean';
-      else if(end-p.at>=45*minute) s.exit='45-minute holding limit';
       else if(best&&best.id!==held&&end-p.at>=5*minute&&r.c<r.fast&&best.score>r.score+1)
         s.exit=stockName(best.id)+' is stronger and '+stockName(held)+' lost its short trend';
       if(!s.exit&&s.entry&&r.c>=p.entryPrice+s.entry){
@@ -116,7 +118,7 @@ export function decide(s,series,end){
     return;
   }
   const lead=best||ranked[0];
-  if(!lead){explain(s,end,'Wait','Building 15 consecutive minutes of stock data. No gaps are filled in.');return;}
+  if(!lead){explain(s,end,'Wait','Waiting for 15 consecutive minutes with prices and volume. Missing minutes are skipped.');return;}
   const prev=s.focus;
   if(!s.focus||best||!ranked.some(x=>x.id===s.focus)||end-(s.changed||0)>=5*minute){
     s.focus=lead.id;
@@ -165,7 +167,12 @@ export function botPrint(s,q,now){
     explain(s,now,'Wait','Even one share would exceed the cash, liquidity or risk budget.',id);return;
   }
   b.maxTradeLoss=budget;
-  const f=order(b,{id,side:'buy',kind:'Market',qty,tag:'Momentum',bracket:{stop,take:entry+2.4*plan.stop}},q,now);
+  let f;
+  try{
+    f=order(b,{id,side:'buy',kind:'Market',qty,tag:'Momentum',bracket:{stop,take:entry+2.4*plan.stop}},q,now);
+  }catch(e){
+    explain(s,now,'Wait','Skipped the entry. '+e.message,id);return;
+  }
   s.entry=plan.stop;
   explain(s,now,'Buy',plan.reason+' above the volume-weighted mean. '+qty+' shares at '+price(f.price)+' · planned risk '+price(unit*qty)+'.',id);
 }
