@@ -5,16 +5,18 @@ import {readFileSync,readdirSync} from 'node:fs';
 import {join} from 'node:path';
 import {parseArgs} from 'node:util';
 import assert from 'node:assert/strict';
-import {replayStocks as fixed,botAccount,decide,botPrint,botExit,holding} from '../js/artificial.js';
+import {tradeConsistency,ruleNames,replayStocks as fixed,botAccount,decide,botPrint,botExit,holding} from '../js/artificial.js';
 import {advance} from '../js/practice-replay.js';
 import {marketDay,closeOf,newYork,stockSession} from '../js/market.js';
 import {library,bundled} from '../js/practice-library.js';
 
 const {values,positionals}=parseArgs({allowPositionals:true,options:{
   from:{type:'string'},to:{type:'string'},opening:{type:'boolean'},fixed:{type:'boolean'},
-  delay:{type:'boolean'},extra:{type:'string',default:'0'}
+  carry:{type:'boolean'},exitAfterGap:{type:'boolean'},rule:{type:'string'},delay:{type:'boolean'},extra:{type:'string',default:'0'}
 }});
 const [directory]=positionals;
+const rule=values.rule??(values.opening?'opening':'breakout');
+assert(Object.hasOwn(ruleNames,rule)&&(!values.opening||rule==='opening'),'Choose a single rule from '+Object.keys(ruleNames).join(', '));
 const extra=Number(values.extra);
 assert(positionals.length<=1&&Number.isFinite(extra)&&extra>=0&&extra<=100,'Expected at most one directory and 0–100 extra bps');
 const dates=directory?readdirSync(directory).filter(f=>/^\d{4}-\d\d-\d\d\.json$/.test(f)).map(f=>f.slice(0,10)):
@@ -48,10 +50,11 @@ function inputs(day){
   return {start,length,tapes};
 }
 
-function run(day){
+function run(day,state){
   const {start,length,tapes}=inputs(day);
-  const state=botAccount(),b=state.book,series=Object.fromEntries(tapes.map(t=>[t.id,[]]));
-  b.slip+=extra;
+  const b=state.book,first=b.fills.length,before=b.realized;
+  const series=Object.fromEntries(tapes.map(t=>[t.id,[]]));
+  b.slip=1+extra;
   let delayed=null,missing=0;
   for(let i=0;i<length;i++){
     const at=start+60000*i;
@@ -66,22 +69,34 @@ function run(day){
       botPrint(state,{id,price:tape.bars[i][2],at},at);
       if(holding(state)) for(const f of advance(b,tape,i-1).events) botExit(state,f);
     }else if(id){
-      if(holding(state)) missing++;
+      if(holding(state)){
+        missing++;
+        if(values.exitAfterGap) state.exit='Exit after missing minute';
+      }
       state.plan=null;
     }
     for(const t of tapes) if(t.bars[i]) series[t.id].push(t.bars[i]);
-    if(i<length-1) decide(state,series,at+60000,!values.opening);
+    if(i<length-1) decide(state,series,at+60000,rule);
     if(delayed) state.plan=null;
     assert(b.cash>=0&&Object.keys(b.positions).length<=1);
   }
   const open=holding(state);
-  return {day,net:open?null:b.realized,open:open||null,missing,drawdown:b.drawdown,
-    trades:b.fills.filter(f=>f.closed).map(f=>({id:f.id,entered:f.since,exited:f.at,qty:f.qty,
+  return {day,net:open?null:b.realized-before,open:open||null,missing,drawdown:b.drawdown,
+    trades:b.fills.slice(first).filter(f=>f.closed).map(f=>({id:f.id,entered:f.since,exited:f.at,qty:f.qty,
       gross:f.gross,fees:f.entryFee+f.fee,net:f.profit,reason:f.reason}))};
 }
 
-const sessions=days.map(run);
+const shared=values.carry?botAccount():null,sessions=[];
+for(const day of days){
+  sessions.push(run(day,shared||botAccount()));
+  // A missing close invalidates a continuous-account comparison. Never
+  // reset an open position or pretend the following day starts flat.
+  if(shared&&holding(shared)) break;
+}
 const unresolved=sessions.filter(s=>s.open).length;
 const net=unresolved?null:sessions.reduce((sum,s)=>sum+s.net,0);
-console.log(JSON.stringify({rule:values.opening?'Opening strength':'Breakout',extra,delay:!!values.delay,
-  fixed:!directory||!!values.fixed,unresolved,net,sessions},null,2));
+const trades=sessions.flatMap(s=>s.trades);
+const consistency=tradeConsistency(trades.map(t=>({profit:t.net,at:t.exited})));
+console.log(JSON.stringify({rule:ruleNames[rule],extra,delay:!!values.delay,exitAfterGap:!!values.exitAfterGap,
+  fixed:!directory||!!values.fixed,carry:!!shared,unresolved,net,
+  wins:trades.filter(t=>t.net>0).length,closed:trades.length,consistency,sessions},null,2));

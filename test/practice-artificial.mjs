@@ -22,6 +22,17 @@ try{
     assert.match(table,/−\$6.34/);
     await fits(bot);
     if(process.env.SHOTS) await bot.locator('.bot-comparison').screenshot({path:process.env.SHOTS+'/comparison-'+width+'.png'});
+    if(width===320){
+      for(const [key,label,net] of [['volume','Volume','+$87.48'],['agreement','Agreement','+$74.52']]){
+        await bot.getByLabel('Replay entry rule').selectOption(key);
+        assert.equal(await bot.locator('.bot-table').count(),0);
+        await click('Compare four days',bot);
+        await bot.locator('.bot-table').waitFor({timeout:20000});
+        const result=await bot.locator('.bot-table').innerText();
+        assert.ok(result.includes(label)&&result.includes(net)&&result.includes('+$102.57'));
+        await fits(bot);
+      }
+    }
     await bot.getByLabel('Replay entry rule').selectOption('opening');
     await bot.getByText('Performance',{exact:true}).click();
     await bot.getByLabel('Historical session').evaluate(select=>{

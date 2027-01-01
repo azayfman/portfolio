@@ -3,7 +3,7 @@ import {money,price,percent,change,tone} from './math.js';
 import {minuteBars} from './practice-feed.js';
 import {lastClosed,marketDay,stockSession} from './market.js';
 import {totals} from './practice-engine.js';
-import {replayStocks as liquid,tradeConsistency,botAccount,historicalStep,holding,stockName} from './artificial.js';
+import {ruleNames,liveRule,replayStocks as liquid,tradeConsistency,botAccount,historicalStep,holding,stockName} from './artificial.js';
 
 const clock=new Intl.DateTimeFormat('en-US',{hour:'numeric',minute:'2-digit',timeZone:'America/New_York'});
 const day=new Intl.DateTimeFormat('en-US',{month:'short',day:'numeric',year:'numeric',timeZone:'UTC'});
@@ -66,22 +66,24 @@ export function artificialView(ctx,morning){
   const log=el('div',{class:'bot-log'}),count=el('summary',{},'Decision log');
   const journal=el('details',{},count,log);
   const settings=button('Set up stock prices →',()=>app.go('settings','prices'),'pt-link');
-  const rule=menu('Replay entry rule',[['opening','Opening strength'],['breakout','Breakout']]);
+  const rule=menu('Replay entry rule',Object.entries(ruleNames));
   const chooseRule=row(el('label',{for:'bot-rule'},'Replay rule'),rule);
   rule.id='bot-rule';rule.value='breakout';
   const compareButton=button('Compare four days',compare,'pt-chip');
   const scorecard=el('div',{class:'bot-comparison','aria-live':'polite'});
   const comparison=el('div',{},chooseRule,
-    hint('Changing rules restarts the day. Both use the same eight stocks. The four examples helped develop the rules and cannot establish future returns.'),
+    hint('Changing rules restarts the day. Compare Volume, Agreement or Opening strength with Breakout on eight fixed stocks. The four examples were used in development.'),
     compareButton,scorecard);
   const track=el('div',{class:'bot-track'});
   const results=el('details',{},el('summary',{},'Performance'),track,comparison);
   const detail=el('details',{},el('summary',{},'Strategy & risk'),
     hint('Opening strength · Replay only. The bot compares the first 30 minutes at 10 AM ET. It needs at least three eligible stocks, 65% rising and a leader up over 1%. It skips a missed window.'),
     hint('Breakout · Live waits for today’s 9 AM picks. In both modes the rule needs 65% of eligible stocks rising. It looks for a 14-minute high, a gain over 1% since observation began, a 15-minute gain over 0.4% and a close above the volume-weighted mean. A lone qualifying stock can trade.'),
+    hint('Volume · Experimental replay. A breakout also needs volume above 110% of the prior 14-minute average.'),
+    hint('Agreement · Experimental replay. A breakout needs two of three signals from the eligible stocks. These are the Volume test, an average gain above 1% and all stocks rising. A single stock can meet the two price tests on its own.'),
     hint('Each stock needs 15 consecutive minutes with volume, a price of at least $2 and roughly $4M traded in those minutes. Thin or erratic trading can rule it out. Only completed bars count.'),
     hint('One cash position at a time. Whole shares only, no shorting. Target risk is 0.5% of equity, including modeled costs. Exposure is capped at 50% of cash and 2% of recent average minute volume. Gaps and halts can exceed the planned loss.'),
-    hint('The stop distance is the larger of 2.3% or six times the average minute range. The target is twice that distance. After a completed gain of one stop distance, the stop trails higher.'),
+    hint('The stop distance is the larger of 2.3% or six times the average minute range. Breakout and Opening strength target twice that distance and start trailing after a gain of one stop distance. Volume and Agreement target one stop distance and start trailing at half that gain, 65% of a stop distance behind the close.'),
     hint('At most one completed trade per day. No entries in the last 15 minutes or after a 2% daily loss. The bot seeks to close two minutes before the bell.'),
     hint('Separate $10,000 ledger. Market fills include a 0.05% fee on each side, 4 bps spread and 1 bp slippage per side. Profit targets use a 0.02% fee. No broker orders.'),
     hint('Live entries run only while watching with a Finnhub key. Leaving or stopping queues an exit. After an interruption, missing prices can delay exits. Historical runs use the same rules and a new balance each time.'),
@@ -145,7 +147,9 @@ export function artificialView(ctx,morning){
     pause();paint();
     const task=++comparisonRun;
     compareButton.disabled=true;
-    const table=el('div',{class:'bot-table'},el('b',{},'Day'),el('b',{},'Opening'),el('b',{},'Breakout'));
+    const alternative=rule.value==='breakout'?'opening':rule.value;
+    const table=el('div',{class:'bot-table'},el('b',{},'Day'),
+      el('b',{},alternative==='opening'?'Opening':ruleNames[alternative]),el('b',{},'Breakout'));
     const sums=[0,0],wins=[0,0],counts=[0,0],fees=[0,0];
     const days=[...new Set(library.map(k=>k.split(' ')[1]))].sort();
     for(const [j,value] of days.entries()){
@@ -159,7 +163,7 @@ export function artificialView(ctx,morning){
             await new Promise(done=>setTimeout(done,0));
             if(dead||comparisonRun!==task) return;
           }
-          historicalStep(account,data,i,k===1);
+          historicalStep(account,data,i,k===1?'breakout':alternative);
         }
         const closed=b.fills.some(f=>f.closed);
         if(closed) counts[k]++;
@@ -224,7 +228,7 @@ export function artificialView(ctx,morning){
     if(untilTrade) pause();
     const before=sim.book.fills.length;
     for(let i=0;i<n&&!finished();i++){
-      index=historicalStep(sim,tapes,index,rule.value==='breakout');
+      index=historicalStep(sim,tapes,index,rule.value);
       if(sim.book.fills.length!==before){waitingUntil=performance.now()+1800;break;}
     }
     if(finished()) pause();
@@ -262,7 +266,10 @@ export function artificialView(ctx,morning){
     else if(!sim&&library){resetHistory();play();}
     paint();
   }
-  rule.onchange=dates.onchange=()=>{if(!library) return;stopComparison();cancelSession();resetHistory();play();paint();};
+  rule.onchange=dates.onchange=()=>{
+    if(!library) return;
+    stopComparison();scorecard.replaceChildren();cancelSession();resetHistory();play();paint();
+  };
   speed.onchange=()=>{if(running) play();};
   function renderLog(){
     const s=current();
@@ -300,7 +307,7 @@ export function artificialView(ctx,morning){
     text(name,stockName(id)||'Scanning');text(last,px?price(px)+(stale?' · '+clock.format(q?.at||bars.at(-1)[0])+' ET':''):'—');
     const pos=b.positions[held];
     const size=live?ids.length:tapes?.length||0;
-    const activeRule=(live||rule.value==='breakout')?'Breakout':'Opening strength';
+    const activeRule=ruleNames[live?liveRule:rule.value];
     text(exposure,pos?pos.qty+' shares · Stop '+price(pos.guard.stop)+' · Target '+price(pos.guard.take):
       live&&!size?'Waiting for today’s 9 AM group':'In cash · '+size+' stock'+(size===1?'':'s')+' · '+(live&&morning.today().length?'9 AM report · ':'')+activeRule);
     settings.hidden=!live||!!store.state.key;

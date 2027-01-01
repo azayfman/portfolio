@@ -5,6 +5,8 @@ import {advance} from './practice-replay.js';
 import {eligible,liveTick,rollover,sessionEnd} from './practice-account.js';
 import {marketDay,stockSession,closeOf,newYork} from './market.js';
 
+export const ruleNames={breakout:'Breakout',opening:'Opening strength',volume:'Volume',agreement:'Agreement'};
+export const liveRule='breakout';
 export const replayStocks=['AAPL','AMD','AMZN','GOOGL','META','MSFT','NVDA','TSLA'];
 const minute=60000;
 export const stockName=id=>id?.split(':')[1]||'';
@@ -92,22 +94,36 @@ export function candidate(id,bars,end){
   if(!(first[2]>0)) return;
   const move=c/first[2]-1,mean=c/(cash/volume)-1;
   const recent=c/bars[n-15][2]-1;
-  return {id,c,vol,move,mean,recent,tr,elapsed,breakout:c>high,
+  const volumeSurge=bars[n-1][6]*14>1.1*(vol-bars[n-1][6]);
+  return {id,c,vol,move,mean,recent,tr,elapsed,breakout:c>high,volumeSurge,
     liquid:c>=2&&vol*c>=4000000&&tr>0&&tr/c<=.02};
 }
 
 const pct=x=>(x*100).toFixed(1)+'%';
-function setup(rows,end,report){
+function setup(rows,end,rule){
   const top=(list,score)=>list.reduce((best,r)=>!best||score(r)>score(best)?r:best,null);
   const trend=(r,reason,label)=>({...r,reason,label,stop:Math.max(r.c*.023,6*r.tr),target:2});
   const clock=newYork(end).minutes;
-  if(report){
+  if(rule!=='opening'){
     const rising=rows.filter(r=>r.move>0).length;
-    if(rising&&rising>=rows.length*.65){
-      const r=top(rows.filter(x=>x.breakout&&x.move>.01&&x.mean>0&&x.recent>.004),x=>x.move*x.c/x.tr);
-      if(r) return trend(r,'Cleared the prior 14-minute high'+(rows.length>1?
-        ' with '+rising+' of '+rows.length+' eligible stocks up':' as the only eligible stock'),'Breakout');
-    }
+    if(!rising||rising<rows.length*.65) return;
+    const strong=rows.reduce((v,r)=>v+r.move,0)/rows.length>.01;
+    const allUp=rising===rows.length;
+    const eligible=rows.filter(x=>{
+      if(!(x.breakout&&x.move>.01&&x.mean>0&&x.recent>.004)) return false;
+      if(rule==='volume') return x.volumeSurge;
+      if(rule==='agreement') return Number(x.volumeSurge)+Number(strong)+Number(allUp)>=2;
+      return rule==='breakout';
+    });
+    const r=top(eligible,x=>x.move*x.c/x.tr);
+    if(!r) return;
+    const group=rows.length>1?rising+' of '+rows.length+' eligible stocks up':'only one eligible stock';
+    const signals=[r.volumeSurge&&'higher volume',strong&&'group average above +1%',allUp&&'all eligible stocks up'].filter(Boolean);
+    const reason='Cleared the prior 14-minute high · '+group+
+      (rule==='agreement'?' · '+signals.join(', '):rule==='volume'?' · volume over 110% of the prior 14-minute average':'');
+    const plan=trend(r,reason,ruleNames[rule]);
+    if(rule!=='breakout') Object.assign(plan,{target:1,protect:.5,trail:.65});
+    return plan;
   }else if(clock===600){
     const opening=rows.filter(x=>x.elapsed===30);
     const rising=opening.filter(x=>x.move>0).length;
@@ -119,7 +135,8 @@ function setup(rows,end,report){
 }
 
 // Signal selection is complete before the next executable print arrives.
-export function decide(s,series,end,report=false){
+export function decide(s,series,end,rule='opening'){
+  const report=rule!=='opening';
   if(end<=s.decision||stockSession(end)!=='Regular') return;
   begin(s,end);
   s.decision=end;s.plan=null;
@@ -134,11 +151,11 @@ export function decide(s,series,end,report=false){
     // Raise protection from the last completed close, never the high
     // of the bar in which the old stop was already active.
     const bar=series[held]?.at(-1),risk=s.entry?.distance;
-    if(!s.exit&&risk&&bar?.[0]===end-minute&&bar[1]>=p.entryPrice+risk){
-      p.guard.stop=Math.max(p.guard.stop,p.avg*1.001,bar[1]-risk);
+    if(!s.exit&&risk&&bar?.[0]===end-minute&&bar[1]>=p.entryPrice+risk*(s.entry.protect??1)){
+      p.guard.stop=Math.max(p.guard.stop,p.avg*1.001,bar[1]-risk*(s.entry.trail??1));
     }
     if(end-p.at<=minute&&!s.exit) return;
-    const reason=p.guard.stop>p.avg?'Raised the stop after the gain matched the initial risk. ':'Holding while price stays inside the exit levels. ';
+    const reason=p.guard.stop>p.avg?'Raised the stop to protect gains from a completed minute. ':'Holding while price stays inside the exit levels. ';
     explain(s,end,'Hold',s.exit?'Exit queued · '+s.exit:reason+'Stop '+price(p.guard.stop)+' · target '+price(p.guard.take)+'.',held);
     return;
   }
@@ -152,7 +169,7 @@ export function decide(s,series,end,report=false){
   }
   const ranked=Object.entries(series).map(([id,bars])=>candidate(id,bars,end)).filter(Boolean);
   const rows=ranked.filter(r=>r.liquid);
-  const best=setup(rows,end,report);
+  const best=setup(rows,end,rule);
   const lead=best||rows.sort((a,b)=>Math.abs(b.move)-Math.abs(a.move))[0];
   if(!lead){
     explain(s,end,'Wait',ranked.length?'No stock meets the price, trading volume and range limits.':
@@ -170,6 +187,8 @@ export function decide(s,series,end,report=false){
     const up=rows.filter(r=>r.move>0).length;
     if(s.focus===prev||!prev) explain(s,end,'Wait',report?
       up<rows.length*.65?up+' of '+rows.length+' eligible stocks are up. Waiting for at least 65%.':
+        rule==='volume'?'Waiting for a breakout with momentum and volume over 110% of the prior 14-minute average.':
+        rule==='agreement'?'Waiting for a breakout with two confirmations from volume, average return and participation.':
         'Enough stocks are rising. Still waiting for a 14-minute breakout with momentum.':clockHint(end));
     return;
   }
@@ -219,13 +238,13 @@ export function botPrint(s,q,now){
     explain(s,now,'Wait','Skipped the entry. '+e.message,id);return;
   }
   f.botSetup=plan.label;
-  s.entry={distance:plan.stop,label:plan.label};
+  s.entry={distance:plan.stop,label:plan.label,protect:plan.protect,trail:plan.trail};
   explain(s,now,'Buy',plan.reason+'. '+qty+' shares at '+price(f.price)+' · planned risk '+price(unit*qty)+'.',id);
 }
 
 // All tapes share the same clock. Advance only the position through the
 // minute's OHLC, using Replay’s more adverse path for ambiguous exits.
-export function historicalStep(s,tapes,index,report=false){
+export function historicalStep(s,tapes,index,rule='opening'){
   const i=index+1,t=tapes[0].bars[i][0],end=t+minute;
   const id=holding(s)||s.plan?.id,tape=tapes.find(x=>x.id===id);
   if(tape){
@@ -240,6 +259,6 @@ export function historicalStep(s,tapes,index,report=false){
     const last=s.book.fills.at(-1);
     explain(s,end,'Wait',last?'Closing bell. Finished in cash with '+signed(s.book.realized)+' net.':
       'Closing bell. No trade passed all the entry checks. Cash unchanged.');
-  }else decide(s,Object.fromEntries(tapes.map(x=>[x.id,x.bars.slice(0,i+1)])),end,report);
+  }else decide(s,Object.fromEntries(tapes.map(x=>[x.id,x.bars.slice(0,i+1)])),end,rule);
   return i;
 }

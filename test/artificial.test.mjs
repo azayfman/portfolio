@@ -11,7 +11,7 @@ const series=Array.from({length:15},(_,i)=>{
 });
 function plan(){
   const s=botAccount();
-  decide(s,{[id]:series},end,true);
+  decide(s,{[id]:series},end,'breakout');
   assert.equal(s.plan?.id,id);
   assert.equal(s.book.fills.length,0);
   return s;
@@ -84,7 +84,7 @@ test('missing volume and rapid declines cannot create an entry',()=>{
   decide(s,{[id]:fall},end);
   assert.equal(s.plan,null);
   const down=botAccount();
-  decide(down,{[id]:series,'stock:LOW':fall},end,true);
+  decide(down,{[id]:series,'stock:LOW':fall},end,'breakout');
   assert.equal(down.plan,null);
   assert.match(down.notes[0].text,/65%/);
 });
@@ -116,28 +116,28 @@ test('a raised stop only uses a completed close, never loosens and blocks a seco
   const s=plan();print(s);
   const pos=s.book.positions[id],initial=pos.guard.stop,high=pos.entryPrice+1.1*s.entry.distance;
   const bar=(i,close)=>[end+i*minute,close,close,high,close,end+i*minute,10000];
-  decide(s,{[id]:[bar(0,102.3)]},end+minute,true);
+  decide(s,{[id]:[bar(0,102.3)]},end+minute,'breakout');
   assert.equal(pos.guard.stop,initial);
   print(s,minute+1,high);
-  decide(s,{[id]:[bar(1,high)]},end+2*minute,true);
+  decide(s,{[id]:[bar(1,high)]},end+2*minute,'breakout');
   const raised=pos.guard.stop;
   assert.ok(raised>pos.avg);
-  decide(s,{[id]:[bar(2,high-.1)]},end+3*minute,true);
+  decide(s,{[id]:[bar(2,high-.1)]},end+3*minute,'breakout');
   assert.equal(pos.guard.stop,raised);
   print(s,3*minute+1,raised);
   assert.ok(s.book.realized>0&&!holding(s));
   assert.equal(s.book.fills.at(-1).botSetup,'Breakout');
   const shift=ms=>series.map(([t,c,o,h,l,,v])=>[t+ms,c,o,h,l,t+ms,v]);
-  decide(s,{[id]:shift(60*minute)},end+60*minute,true);assert.equal(s.plan,null);
-  decide(s,{[id]:shift(86400000)},end+86400000,true);assert.equal(s.plan.id,id);
+  decide(s,{[id]:shift(60*minute)},end+60*minute,'breakout');assert.equal(s.plan,null);
+  decide(s,{[id]:shift(86400000)},end+86400000,'breakout');assert.equal(s.plan.id,id);
 });
 test('a stale close cannot move the stop and a fresh price still closes before the bell',()=>{
   const s=plan();print(s);
   const p=s.book.positions[id],stop=p.guard.stop;
-  decide(s,{[id]:[[end,110]]},end+2*minute,true);
+  decide(s,{[id]:[[end,110]]},end+2*minute,'breakout');
   assert.equal(p.guard.stop,stop);
   const bell=Date.parse('2026-11-09T20:58:00Z');
-  decide(s,{},bell,true);print(s,bell-end+5);
+  decide(s,{},bell,'breakout');print(s,bell-end+5);
   assert.equal(holding(s),undefined);
   assert.equal(s.book.fills.at(-1).reason,'Closing before the bell');
 });
@@ -153,4 +153,36 @@ test('concentration excludes exactly four profitable exits and preserves cost-ad
   assert.equal(tradeConsistency([]).withoutFour,null);
   trades.push({profit:-3,at:Date.parse('2025-06-03T17:00:00Z')});
   assert.equal(tradeConsistency(trades).months,2);
+});
+
+test('volume and agreement use only the last closed bar and its fourteen predecessors',()=>{
+  const pick=(rows,rule)=>{const s=botAccount();decide(s,rows,end,rule);return s.plan;};
+  const quiet=series.map(r=>[...r.slice(0,-1),10000]);
+  quiet.at(-1)[6]=11000;
+  assert.equal(pick({[id]:quiet},'volume'),null);
+  assert.equal(pick({[id]:quiet},'agreement').label,'Agreement');
+  const other=quiet.map(([t],i)=>[t,100-i*.17,100-i*.17,100.1-i*.17,99.9-i*.17,t,12000]);
+  const mixed={[id]:quiet,'stock:NEXT':quiet,'stock:LAST':other};
+  assert.equal(pick(mixed,'agreement'),null);
+  quiet.at(-1)[6]++;
+  assert.equal(pick(mixed,'volume').label,'Volume');
+  assert.equal(pick(mixed,'agreement'),null);
+  const slightlyDown=quiet.map(([t],i)=>[t,100-i*.01,100-i*.01,100.1-i*.01,99.9-i*.01,t,12000]);
+  assert.equal(pick({...mixed,'stock:LAST':slightlyDown},'agreement').label,'Agreement');
+  assert.equal(pick({[id]:quiet,'stock:LAST':other},'volume'),null);
+});
+test('experimental replay targets one stop distance and tightens only after a half-distance close',()=>{
+  for(const rule of ['volume','agreement']){
+    const s=botAccount();decide(s,{[id]:series},end,rule);
+    const risk=s.plan.stop;
+    print(s);
+    const p=s.book.positions[id],startStop=p.guard.stop;
+    assert.ok(Math.abs(p.guard.take-p.entryPrice-risk)<.000001);
+    for(const [i,factor] of [.49,.51].entries()){
+      const close=p.entryPrice+factor*risk;
+      decide(s,{[id]:[[end+i*minute,close,close,close,close,end+i*minute,10000]]},end+(i+1)*minute,rule);
+      if(i===0) assert.equal(p.guard.stop,startStop);
+      else assert.ok(p.guard.stop>p.avg);
+    }
+  }
 });

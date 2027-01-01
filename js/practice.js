@@ -1,6 +1,6 @@
 // Keep the trade clock and feed independent of the portfolio refresh loop.
 // Every trade goes through the matcher. Only paints and mark-only saves coalesce.
-import {botAccount,decide,explain,holding,botPrint,botExit,pauseEntries} from './artificial.js';
+import {liveRule,botAccount,decide,explain,holding,botPrint,botExit,pauseEntries} from './artificial.js';
 import {stockSession,marketDay} from './market.js';
 import {disk} from './accounts.js';
 import {el,store,toast} from './core.js';
@@ -289,7 +289,7 @@ function start(){
     }
     // Allow the first print of the minute to arrive without trading on old data.
     if(!Object.keys(series).length&&now-end<10000) return;
-    decide(s,series,end,true);
+    decide(s,series,end,liveRule);
     if(now-end>15000&&s.plan){
       explain(s,now,'Wait','Entry window closed. Waiting for the next completed minute.',s.plan.id);
       s.plan=null;
