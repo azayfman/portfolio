@@ -74,18 +74,26 @@ export function artificialView(ctx,morning){
   const chooseExit=row(el('label',{for:exitPlan.id},'Exit plan'),exitPlan);
   const selectedRule=()=>rule.value==='agreement'?exitPlan.value:rule.value;
   const ruleHint=hint('');
+  // A fixed historical reference, separate from the four bundled days and
+  // from the user's account. See Offline comparisons in the README.
+  const reference=el('details',{},el('summary',{},'Without the four biggest wins'),
+    hint('Historical exit test · Sep 2022 – Sep 2023 · 271 sessions. Both plans entered the same trades on reconstructed morning lists. Each day started with $10,000.'),
+    hint('Original earned $30.28 on 143 closed trades. Removing its four largest wins left a $163.24 loss. Staged earned $55.18 and lost $157.84 without its four largest wins.'),
+    hint('Staged cut the average loss from $37.29 to $23.37, but wins fell from 85 to 60. Both plans had 6 profitable months out of 13.'),
+    hint('These figures include modeled trading costs. WFC had no closing price on March 13, 2023 and is excluded. Gaps in price history and later stock listings limit this test.'));
   function showRule(){
     const agreement=rule.value==='agreement';
-    chooseExit.hidden=!agreement;
+    chooseExit.hidden=reference.hidden=!agreement;
+    if(!agreement) reference.open=false;
     text(ruleHint,agreement?
-      (exitPlan.value==='staged'?'Staged tightens the stop after an early gain and allows a 10% higher target.':'Original uses a target one stop distance above entry.')+
+      (exitPlan.value==='staged'?'Staged tightens the stop after an early gain. It aims for 10% more profit per share before costs.':'Original uses a target one stop distance above entry.')+
       ' Compare both exits on the same entries. Changing plans restarts the day.':
       'Compare with Breakout on the same eight stocks. Changing rules restarts the day.');
   }
   showRule();
   const compareButton=button('Compare four days',compare,'pt-chip');
   const scorecard=el('div',{class:'bot-comparison','aria-live':'polite'});
-  const comparison=el('div',{},chooseRule,chooseExit,ruleHint,compareButton,scorecard);
+  const comparison=el('div',{},chooseRule,chooseExit,ruleHint,compareButton,scorecard,reference);
   const track=el('div',{class:'bot-track'});
   const results=el('details',{},el('summary',{},'Performance'),track,comparison);
   const detail=el('details',{},el('summary',{},'Strategy & risk'),
@@ -96,7 +104,7 @@ export function artificialView(ctx,morning){
     hint('Each stock needs 15 consecutive minutes with volume, a price of at least $2 and roughly $4M traded in those minutes. Thin or erratic trading can rule it out. Only completed bars count.'),
     hint('One cash position at a time. Whole shares only, no shorting. Target risk is 0.5% of equity, including modeled costs. Exposure is capped at 50% of cash and 2% of recent average minute volume. Gaps and halts can exceed the planned loss.'),
     hint('The stop distance is the larger of 2.3% or six times the average minute range. Breakout and Opening strength target twice that distance and start trailing after a gain of one stop distance. Volume and original Agreement target one stop distance and start trailing halfway there.'),
-    hint('Staged · Agreement keeps the same entry and share count. All percentages here refer to the initial stop distance. A 30% gain tightens the stop to 10% below entry. At 70%, the stop trails 65% behind the close. The target is 110%. After 150 minutes, a loss of 65% or more queues an exit. Only completed minutes count.'),
+    hint('Staged · With a $1 initial stop distance, a $0.30 gain tightens the stop to $0.10 below entry. At a $0.70 gain the stop trails $0.65 behind the close. The target is $1.10 above entry. From 150 minutes onward, a loss of $0.65 or more queues a sale. All levels scale with the initial stop distance. Only completed minutes move the stop.'),
     hint('At most one completed trade per day. No entries in the last 15 minutes or after a 2% daily loss. The bot seeks to close two minutes before the bell.'),
     hint('Separate $10,000 ledger. Market fills include a 0.05% fee on each side, 4 bps spread and 1 bp slippage per side. Profit targets use a 0.02% fee. No broker orders.'),
     hint('Live entries run only while watching with a Finnhub key. Leaving or stopping queues an exit. After an interruption, missing prices can delay exits. Historical runs use the same rules and a new balance each time.'),

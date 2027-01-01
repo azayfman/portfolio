@@ -33,7 +33,13 @@ try{
         assert.match(result,/Win hold/);assert.match(result,/Avg loss/);
         const exits=bot.getByLabel('Agreement exit plan');
         assert.equal(await exits.isVisible(),key==='agreement');
+        const reference=bot.getByText('Without the four biggest wins',{exact:true});
+        assert.equal(await reference.isVisible(),key==='agreement');
         if(key==='agreement'){
+          await reference.click();
+          await bot.getByText(/WFC had no closing price/).waitFor();
+          await fits(bot);
+          await reference.click();
           if(process.env.SHOTS) await bot.locator('.bot-comparison').screenshot({path:process.env.SHOTS+'/exits-'+width+'.png'});
           await exits.selectOption('staged');
           await bot.getByText(/Staged tightens/).waitFor();
