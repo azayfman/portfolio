@@ -120,8 +120,10 @@ export function artificialView(ctx,morning){
     track.replaceChildren(
       row(el('b',{},live?'Live · All closed trades':'This replay · Closed trades'),net(sum(f=>f.profit))),
       exits.length?hint(wins+' of '+exits.length+' profitable · '+(100*wins/exits.length).toFixed(1)+'% wins · '+money(sum(f=>(f.fee||0)+(f.entryFee||0)))+' in fees'):
-        hint('No closed trades yet. Open gains and losses appear in equity.'),
-      live&&Array.from(groups,([label,g])=>row(label+' · '+g.wins+'/'+g.n+' wins',net(g.profit))));
+        hint('No closed trades yet. Open gains and losses appear in equity.'));
+    if(live) for(const [label,g] of groups){
+      track.append(row(label+' · '+g.wins+'/'+g.n+' wins',net(g.profit)));
+    }
   }
   results.ontoggle=performanceRows;
   function stopComparison(){

@@ -15,6 +15,7 @@ try{
     assert.equal(await bot.getByLabel('Replay entry rule').inputValue(),'breakout');
     await click('Compare four days',bot);
     await bot.locator('.bot-table').waitFor({timeout:20000});
+    assert.doesNotMatch(await bot.locator('.bot-track').innerText(),/false|\[object/);
     const table=await bot.locator('.bot-table').innerText();
     assert.match(table,/Cash/);assert.match(table,/3 of 4|3 \/ 4/);
     assert.match(table,/\+\$102.57/);
