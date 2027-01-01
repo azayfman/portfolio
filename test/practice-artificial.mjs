@@ -104,7 +104,10 @@ try{
   const book=(await ledger()).artificial.book;
   assert.ok(book.realized<0);
   await bot.getByText('Performance',{exact:true}).click();
-  assert.match(await bot.locator('.bot-track').innerText(),/0 of 1 profitable/);
+  // The native details toggle event renders the summary after click returns.
+  const track=bot.locator('.bot-track');
+  await track.getByText(/0 of 1 profitable/).waitFor();
+  assert.match(await track.innerText(),/Breakout · 0\/1 wins/);
   assert.equal(await bot.getByLabel('Replay entry rule').isVisible(),false);
   assert.deepEqual(book.positions,{});
   await click('Stop & exit',bot);
