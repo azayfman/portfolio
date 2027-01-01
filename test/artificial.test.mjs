@@ -72,7 +72,7 @@ test('sampling cannot see the next candle. All four sessions finish flat and cas
   }
   assert.ok(trades>0);
 });
-test('a missing volume reading cannot create a breakout and incomplete minutes do not extend the time stop',()=>{
+test('missing volume and rapid declines cannot create an entry',()=>{
   const rows=structuredClone(series);
   rows[2][6]=0;
   assert.ok(!candidate(id,rows,end));
@@ -82,14 +82,11 @@ test('a missing volume reading cannot create a breakout and incomplete minutes d
     return [t,c,c+.15,c+.18,c-.02,t,20000];
   });
   decide(s,{[id]:fall},end);
-  assert.equal(s.plan.label,'Rebound');
-  print(s,0,101.64);
-  decide(s,{},end+45*minute);
-  assert.match(s.exit,/45-minute/);
-  print(s,45*minute+500,101.64);
-  assert.equal(holding(s),undefined);
-  assert.equal(s.notes[0].action,'Sell');
-  assert.equal(s.book.fills.at(-1).reason,'45-minute holding limit');
+  assert.equal(s.plan,null);
+  const down=botAccount();
+  decide(down,{[id]:series,'stock:LOW':fall},end,true);
+  assert.equal(down.plan,null);
+  assert.match(down.notes[0].text,/65%/);
 });
 test('the morning group can change only the next opportunity, never an existing cash position',()=>{
   const s=plan();print(s);
@@ -98,4 +95,49 @@ test('the morning group can change only the next opportunity, never an existing 
   botPrint(s,{id:'stock:NEW',price:102.25,at:end+minute},end+minute);
   assert.equal(holding(s),id);
   assert.equal(s.book.fills.length,1);
+});
+test('opening strength needs three covered stocks at 10 ET, a rising group and a leader above 1%',()=>{
+  const rising=Array.from({length:30},(_,i)=>{
+    const t=start+minute*i,c=100+i*.05;
+    return [t,c,c-.03,c+.04,c-.06,t,12000];
+  });
+  const stronger=rising.map(([t,c,o,h,l,,v],i)=>[t,c+i*.03,o+i*.03,h+i*.03,l+i*.03,t,v]);
+  const rows={'stock:A':rising,'stock:B':stronger,'stock:C':rising};
+  const at=start+30*minute;
+  for(const [basket,time] of [[rows,at+minute],[{'stock:A':rising,'stock:B':stronger},at],
+      [Object.fromEntries(Object.entries(rows).map(([k,v])=>[k,v.slice(1)])),at]]){
+    const s=botAccount();decide(s,basket,time);assert.equal(s.plan,null);
+  }
+  const s=botAccount();
+  decide(s,rows,at);assert.equal(s.plan.id,'stock:B');
+  assert.equal(s.plan.label,'Opening strength');
+});
+test('a raised stop only uses a completed close, never loosens and blocks a second trade until tomorrow',()=>{
+  const s=plan();print(s);
+  const pos=s.book.positions[id],initial=pos.guard.stop,high=pos.entryPrice+1.1*s.entry.distance;
+  const bar=(i,close)=>[end+i*minute,close,close,high,close,end+i*minute,10000];
+  decide(s,{[id]:[bar(0,102.3)]},end+minute,true);
+  assert.equal(pos.guard.stop,initial);
+  print(s,minute+1,high);
+  decide(s,{[id]:[bar(1,high)]},end+2*minute,true);
+  const raised=pos.guard.stop;
+  assert.ok(raised>pos.avg);
+  decide(s,{[id]:[bar(2,high-.1)]},end+3*minute,true);
+  assert.equal(pos.guard.stop,raised);
+  print(s,3*minute+1,raised);
+  assert.ok(s.book.realized>0&&!holding(s));
+  assert.equal(s.book.fills.at(-1).botSetup,'Breakout');
+  const shift=ms=>series.map(([t,c,o,h,l,,v])=>[t+ms,c,o,h,l,t+ms,v]);
+  decide(s,{[id]:shift(60*minute)},end+60*minute,true);assert.equal(s.plan,null);
+  decide(s,{[id]:shift(86400000)},end+86400000,true);assert.equal(s.plan.id,id);
+});
+test('a stale close cannot move the stop and a fresh price still closes before the bell',()=>{
+  const s=plan();print(s);
+  const p=s.book.positions[id],stop=p.guard.stop;
+  decide(s,{[id]:[[end,110]]},end+2*minute,true);
+  assert.equal(p.guard.stop,stop);
+  const bell=Date.parse('2026-11-09T20:58:00Z');
+  decide(s,{},bell,true);print(s,bell-end+5);
+  assert.equal(holding(s),undefined);
+  assert.equal(s.book.fills.at(-1).reason,'Closing before the bell');
 });

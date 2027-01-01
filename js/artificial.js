@@ -67,8 +67,8 @@ export function candidate(id,bars,end){
   }
   if(!(first[2]>0)) return;
   const move=c/first[2]-1,mean=c/(cash/volume)-1;
-  const short=c/bars[n-6][1]-1,recent=c/bars[n-15][2]-1;
-  return {id,c,vol,move,mean,short,recent,tr,elapsed,breakout:c>high,
+  const recent=c/bars[n-15][2]-1;
+  return {id,c,vol,move,mean,recent,tr,elapsed,breakout:c>high,
     liquid:c>=2&&vol*c>=4000000&&tr>0&&tr/c<=.02};
 }
 
@@ -84,20 +84,13 @@ function setup(rows,end,report){
       if(r) return trend(r,'Cleared the prior 14-minute high'+(rows.length>1?
         ' with '+rising+' of '+rows.length+' eligible stocks up':' as the only eligible stock'),'Breakout');
     }
-    const r=top(rows.filter(x=>x.elapsed>=30&&x.move>.02&&x.recent<-.01&&x.mean<0),x=>-x.recent);
-    if(r) return trend(r,'Still up '+pct(r.move)+' after a '+pct(-r.recent)+' pullback in 15 minutes','Pullback');
-  }else{
-    if(clock===600){
-      const opening=rows.filter(x=>x.elapsed===30);
-      const mean=opening.reduce((sum,x)=>sum+x.move,0)/Math.max(1,opening.length);
-      if(opening.length>=3&&mean>.005){
-        const r=top(opening,x=>x.move);
-        return trend(r,'Led the first half hour at +'+pct(r.move)+' with the basket up '+pct(mean),'Opening strength');
-      }
+  }else if(clock===600){
+    const opening=rows.filter(x=>x.elapsed===30);
+    const rising=opening.filter(x=>x.move>0).length;
+    if(opening.length>=3&&rising>=opening.length*.65){
+      const r=top(opening,x=>x.move);
+      if(r.move>.01) return trend(r,'Led the first half hour at +'+pct(r.move)+' with '+rising+' of '+opening.length+' stocks up','Opening strength');
     }
-    const r=top(rows.filter(x=>x.move<-.025&&x.mean<-.012&&x.short<-.005),x=>-x.recent);
-    if(r) return {...r,reason:'Testing a rebound after a '+pct(-r.move)+' fall, '+pct(-r.mean)+' below the volume-weighted mean',
-      label:'Rebound',stop:Math.max(r.c*.007,2.5*r.tr),target:1.5,minutes:45};
   }
 }
 
@@ -114,9 +107,14 @@ export function decide(s,series,end,report=false){
   if(held){
     const p=b.positions[held];
     if(left<=2*minute) s.exit='Closing before the bell';
-    if(!s.exit&&s.entry?.minutes&&end-p.at>=s.entry.minutes*minute) s.exit=s.entry.minutes+'-minute holding limit';
+    // Raise protection from the last completed close, never the high
+    // of the bar in which the old stop was already active.
+    const bar=series[held]?.at(-1),risk=s.entry?.distance;
+    if(!s.exit&&risk&&bar?.[0]===end-minute&&bar[1]>=p.entryPrice+risk){
+      p.guard.stop=Math.max(p.guard.stop,p.avg*1.001,bar[1]-risk);
+    }
     if(end-p.at<=minute&&!s.exit) return;
-    const reason=s.entry?.minutes?'Giving the rebound up to 45 minutes. ':'Giving the trend room until the close. ';
+    const reason=p.guard.stop>p.avg?'Raised the stop after the gain matched the initial risk. ':'Holding while price stays inside the exit levels. ';
     explain(s,end,'Hold',s.exit?'Exit queued · '+s.exit:reason+'Stop '+price(p.guard.stop)+' · target '+price(p.guard.take)+'.',held);
     return;
   }
@@ -125,6 +123,9 @@ export function decide(s,series,end,report=false){
     return;
   }
   if(left<=15*minute){explain(s,end,'Wait','No new entries in the final 15 minutes.');return;}
+  if(!report&&newYork(end).minutes>600){
+    explain(s,end,'Wait','The 10 AM entry window closed. Staying in cash until the next session.');return;
+  }
   const ranked=Object.entries(series).map(([id,bars])=>candidate(id,bars,end)).filter(Boolean);
   const rows=ranked.filter(r=>r.liquid);
   const best=setup(rows,end,report);
@@ -142,8 +143,10 @@ export function decide(s,series,end,report=false){
     }
   }
   if(!best){
-    if(s.focus===prev||!prev) explain(s,end,'Wait',report?'No qualifying breakout or pullback in today’s morning list.':
-      clockHint(end));
+    const up=rows.filter(r=>r.move>0).length;
+    if(s.focus===prev||!prev) explain(s,end,'Wait',report?
+      up<rows.length*.65?up+' of '+rows.length+' eligible stocks are up. Waiting for at least 65%.':
+        'Enough stocks are rising. Still waiting for a 14-minute breakout with momentum.':clockHint(end));
     return;
   }
   s.plan={...best,at:end};
@@ -151,7 +154,7 @@ export function decide(s,series,end,report=false){
 }
 
 function clockHint(end){
-  return newYork(end).minutes<600?'Watching for a deep decline or a strong first half hour.':'No deep selloff with enough room for a rebound. Staying in cash.';
+  return newYork(end).minutes<600?'Waiting for 10 AM to compare the first 30 minutes.':'The leader or the group fell short at 10 AM. Staying in cash.';
 }
 
 export function botPrint(s,q,now){
@@ -187,18 +190,18 @@ export function botPrint(s,q,now){
   b.maxTradeLoss=budget;
   let f;
   try{
-    f=order(b,{id,side:'buy',kind:'Market',qty,tag:plan.label==='Rebound'?'Reversal':'Momentum',bracket:{stop,take:entry+plan.target*plan.stop}},q,now);
+    f=order(b,{id,side:'buy',kind:'Market',qty,tag:plan.label==='Breakout'?'Breakout':'Momentum',bracket:{stop,take:entry+plan.target*plan.stop}},q,now);
   }catch(e){
     explain(s,now,'Wait','Skipped the entry. '+e.message,id);return;
   }
   f.botSetup=plan.label;
-  s.entry={minutes:plan.minutes,label:plan.label};
+  s.entry={distance:plan.stop,label:plan.label};
   explain(s,now,'Buy',plan.reason+'. '+qty+' shares at '+price(f.price)+' · planned risk '+price(unit*qty)+'.',id);
 }
 
 // All tapes share the same clock. Advance only the position through the
 // minute's OHLC, using Replay’s more adverse path for ambiguous exits.
-export function historicalStep(s,tapes,index){
+export function historicalStep(s,tapes,index,report=false){
   const i=index+1,t=tapes[0].bars[i][0],end=t+minute;
   const id=holding(s)||s.plan?.id,tape=tapes.find(x=>x.id===id);
   if(tape){
@@ -210,7 +213,9 @@ export function historicalStep(s,tapes,index){
   }
   if(i===tapes[0].bars.length-1){
     s.plan=null;
-    explain(s,end,'Wait','Closing bell. Session complete, all positions closed.');
-  }else decide(s,Object.fromEntries(tapes.map(x=>[x.id,x.bars.slice(0,i+1)])),end);
+    const last=s.book.fills.at(-1);
+    explain(s,end,'Wait',last?'Closing bell. Finished in cash with '+signed(s.book.realized)+' net.':
+      'Closing bell. No trade passed all the entry checks. Cash unchanged.');
+  }else decide(s,Object.fromEntries(tapes.map(x=>[x.id,x.bars.slice(0,i+1)])),end,report);
   return i;
 }
