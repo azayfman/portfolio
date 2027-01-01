@@ -198,6 +198,9 @@
   .bot-plot canvas { height:clamp(125px,20svh,205px) }
 }
 .bot-view details .pt-row { flex-wrap:wrap; margin-bottom:10px }
+.bot-view .bot-execution { margin-bottom:12px }
+.bot-execution summary { overflow-wrap:anywhere; font-size:.88rem }
+.bot-view .bot-execution summary { padding-block:10px }
 .bot-view details input[type=date] { width:auto; min-width:0; max-width:100%; margin:0 }
 .bot-view details .pt-chip { background:var(--mint); color:var(--up); min-height:44px }
 .bot-track { padding:13px; border-radius:14px; background:var(--sunk); margin-bottom:14px }

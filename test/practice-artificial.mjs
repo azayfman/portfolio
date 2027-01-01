@@ -68,7 +68,26 @@ try{
           assert.equal(await reference.isVisible(),false);
           await fits(bot);
           if(process.env.SHOTS) await bot.locator('.bot-comparison').screenshot({path:process.env.SHOTS+'/market-filter.png'});
+          const timing=bot.getByLabel('Agreement entry timing');
+          await timing.selectOption('retest');
+          await bot.getByText(/Retest uses Rising only/).waitFor();
+          assert.equal(await bot.locator('.bot-table').count(),0);
+          await bot.getByText('Execution · Base costs',{exact:true}).click();
+          const lag=bot.getByLabel('Entry delay',{exact:true});
+          const extra=bot.getByLabel('Extra slippage per market fill');
+          await lag.selectOption('1');await extra.selectOption('5');
+          await click('Compare four days',bot);
+          await bot.locator('.bot-table').waitFor({timeout:20000});
+          const comparison=await bot.locator('.bot-table').innerText();
+          assert.ok(comparison.includes('Standard')&&comparison.includes('Retest')&&comparison.includes('+$42.95'));
+          await bot.getByText(/Both columns · 1 minute delay · .0.05% slippage/).waitFor();
+          await fits(bot);
+          if(process.env.SHOTS) await bot.locator('.bot-comparison').screenshot({path:process.env.SHOTS+'/retest-'+width+'.png'});
+          await lag.selectOption('2');
+          assert.equal(await bot.locator('.bot-table').count(),0);
+          await lag.selectOption('0');await extra.selectOption('0');
           await exits.selectOption('agreement');
+          assert.equal(await timing.isVisible(),false);
           assert.equal(await market.inputValue(),'off');
           assert.equal(await bot.locator('.bot-table').count(),0);
         }
