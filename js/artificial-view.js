@@ -66,13 +66,17 @@ export function artificialView(ctx,morning){
   const log=el('div',{class:'bot-log'}),count=el('summary',{},'Decision log');
   const journal=el('details',{},count,log);
   const settings=button('Set up stock prices →',()=>app.go('settings','prices'),'pt-link');
-  const rule=menu('Replay entry rule',Object.entries(ruleNames).filter(([key])=>key!=='staged'&&key!=='timed'));
+  const rule=menu('Replay entry rule',Object.entries(ruleNames).filter(([key])=>!['staged','timed','filtered'].includes(key)));
   const chooseRule=row(el('label',{for:'bot-rule'},'Replay rule'),rule);
   rule.id='bot-rule';rule.value='breakout';
   const exitPlan=menu('Agreement exit plan',[['agreement','Original'],['staged','Staged'],['timed','Timed']]);
   exitPlan.id='bot-exit-plan';
   const chooseExit=row(el('label',{for:exitPlan.id},'Exit plan'),exitPlan);
-  const selectedRule=()=>rule.value==='agreement'?exitPlan.value:rule.value;
+  const market=menu('Agreement market filter',[['off','Off'],['rising','Rising only']]);
+  market.id='bot-market-filter';
+  const chooseMarket=row(el('label',{for:market.id},'Market filter'),market);
+  const filtered=()=>rule.value==='agreement'&&market.value==='rising';
+  const selectedRule=()=>filtered()?'filtered':rule.value==='agreement'?exitPlan.value:rule.value;
   const ruleHint=hint('');
   // A fixed historical reference, separate from the four bundled days and
   // from the user's account. See Offline comparisons in the README.
@@ -90,9 +94,11 @@ export function artificialView(ctx,morning){
   const comparisonPlan=()=>exitPlan.value==='timed'?'timed':'staged';
   function showRule(){
     const agreement=rule.value==='agreement';
-    chooseExit.hidden=reference.hidden=!agreement;
+    chooseMarket.hidden=chooseExit.hidden=reference.hidden=!agreement;
     if(!agreement) reference.open=false;
-    text(ruleHint,agreement?
+    text(ruleHint,filtered()?
+      'Rising only uses Staged exits. The median stock must be up at least 0.5% since the open and the 3-minute average must match or exceed the 15-minute average. A failed check keeps the bot in cash for the day.':
+      agreement?
       (exitPlan.value==='timed'?'Timed gives a losing trade up to two hours before tightening the initial stop. Its profit target is 5% farther from entry than Original’s.':
         exitPlan.value==='staged'?'Staged tightens the stop after an early gain. It aims for 10% more profit per share before costs.':'Original uses a target one stop distance above entry.')+
       ' Compare Original with '+(comparisonPlan()==='timed'?'Timed':'Staged')+' on identical entries. Changing plans restarts the day.':
@@ -101,7 +107,7 @@ export function artificialView(ctx,morning){
   showRule();
   const compareButton=button('Compare four days',compare,'pt-chip');
   const scorecard=el('div',{class:'bot-comparison','aria-live':'polite'});
-  const comparison=el('div',{},chooseRule,chooseExit,ruleHint,compareButton,scorecard,reference);
+  const comparison=el('div',{},chooseRule,chooseExit,chooseMarket,ruleHint,compareButton,scorecard,reference);
   const track=el('div',{class:'bot-track'});
   const results=el('details',{},el('summary',{},'Performance'),track,comparison);
   const detail=el('details',{},el('summary',{},'Strategy & risk'),
@@ -113,6 +119,7 @@ export function artificialView(ctx,morning){
     hint('One cash position at a time. Whole shares only, no shorting. Target risk is 0.5% of equity, including modeled costs. Exposure is capped at 50% of cash and 2% of recent average minute volume. Gaps and halts can exceed the planned loss.'),
     hint('The stop distance is the larger of 2.3% or six times the average minute range. Breakout and Opening strength target twice that distance and start trailing after a gain of one stop distance. Volume and original Agreement target one stop distance and start trailing halfway there.'),
     hint('Staged · With a $1 initial stop distance, a $0.30 gain tightens the stop to $0.10 below entry. At a $0.70 gain the stop trails $0.65 behind the close. The target is $1.10 above entry. From 150 minutes onward, a loss of $0.65 or more queues a sale. All levels scale with the initial stop distance. Only completed minutes move the stop.'),
+    hint('Rising only · Agreement replay checks the eight replay stocks before its first eligible entry. At least five need opening prices, 90% coverage and 15 consecutive minutes. The filter compares the median move from the open over the last 3 and 15 completed minutes. This basket can differ from the broader market.'),
     hint('Timed · With a $1 initial stop distance, take profit $1.05 above entry. A $0.55 gain starts a $0.55 trailing stop. After two hours tighten the stop to $0.80 below entry if it is still farther away. If the completed minute already closed below that level, sell at the next price.'),
     hint('At most one completed trade per day. No entries in the last 15 minutes or after a 2% daily loss. The bot seeks to close two minutes before the bell.'),
     hint('Separate $10,000 ledger. Market fills include a 0.05% fee on each side, 4 bps spread and 1 bp slippage per side. Profit targets use a 0.02% fee. No broker orders.'),
@@ -182,10 +189,11 @@ export function artificialView(ctx,morning){
     const task=++comparisonRun;
     compareButton.disabled=true;
     const agreement=rule.value==='agreement';
-    const alternative=rule.value==='breakout'?'opening':rule.value;
-    const second=agreement?comparisonPlan():'breakout';
+    const screening=filtered();
+    const alternative=screening?'staged':rule.value==='breakout'?'opening':rule.value;
+    const second=screening?'filtered':agreement?comparisonPlan():'breakout';
     const table=el('div',{class:'bot-table'},el('b',{},'Day'),
-      el('b',{},agreement?'Original':alternative==='opening'?'Opening':ruleNames[alternative]),el('b',{},agreement?(second==='timed'?'Timed':'Staged'):'Breakout'));
+      el('b',{},screening?'Staged':agreement?'Original':alternative==='opening'?'Opening':ruleNames[alternative]),el('b',{},screening?'Filtered':agreement?(second==='timed'?'Timed':'Staged'):'Breakout'));
     const sums=[0,0],wins=[0,0],counts=[0,0],fees=[0,0],trades=[[],[]];
     const days=[...new Set(library.map(k=>k.split(' ')[1]))].sort();
     for(const [j,value] of days.entries()){
@@ -217,7 +225,7 @@ export function artificialView(ctx,morning){
         ...stats.map(s=>s[side].count?net(s[side].mean):el('span',{},'—')),
         el('span',{},label+' hold'),...stats.map(s=>el('span',{},s[side].minutes==null?'—':Math.round(s[side].minutes)+' min')));
     }
-    scorecard.replaceChildren(table,hint('These four examples were used in development. Net includes fees and modeled execution costs. Each day starts with $10,000. Cash days are outside the win count.'));
+    scorecard.replaceChildren(table,screening&&hint('Staged and Filtered use the same exits. The filter only skips entries, so some dates can match.'),hint('These four examples were used in development. Net includes fees and modeled execution costs. Each day starts with $10,000. Cash days are outside the win count.'));
     compareButton.disabled=false;
   }
   function cancelSession(){
@@ -309,7 +317,9 @@ export function artificialView(ctx,morning){
     else if(!sim&&library){resetHistory();play();}
     paint();
   }
-  rule.onchange=exitPlan.onchange=dates.onchange=()=>{
+  rule.onchange=exitPlan.onchange=market.onchange=dates.onchange=event=>{
+    if(event.target===market&&filtered()) exitPlan.value='staged';
+    if(exitPlan.value!=='staged') market.value='off';
     showRule();
     if(!library) return;
     stopComparison();scorecard.replaceChildren();cancelSession();resetHistory();play();paint();

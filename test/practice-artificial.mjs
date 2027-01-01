@@ -32,6 +32,8 @@ try{
         assert.ok(result.includes(label)&&result.includes(net)&&result.includes(key==='agreement'?'+$76.59':'+$101.74'));
         assert.match(result,/Win hold/);assert.match(result,/Avg loss/);
         const exits=bot.getByLabel('Agreement exit plan');
+        const market=bot.getByLabel('Agreement market filter');
+        assert.equal(await market.isVisible(),key==='agreement');
         assert.equal(await exits.isVisible(),key==='agreement');
         const reference=bot.getByText('Without the four biggest wins',{exact:true});
         assert.equal(await reference.isVisible(),key==='agreement');
@@ -53,7 +55,18 @@ try{
           const timed=await bot.locator('.bot-table').innerText();
           assert.ok(timed.includes('Timed')&&timed.includes('+$74.50')&&timed.includes('+$72.41'));
           await fits(bot);
+          await market.selectOption('rising');
+          assert.equal(await exits.inputValue(),'staged');
+          assert.equal(await bot.locator('.bot-table').count(),0);
+          await bot.getByText(/Rising only uses Staged/).waitFor();
+          await click('Compare four days',bot);
+          await bot.locator('.bot-table').waitFor({timeout:20000});
+          const filtered=await bot.locator('.bot-table').innerText();
+          assert.ok(filtered.includes('Staged')&&filtered.includes('Filtered'));
+          await fits(bot);
+          if(process.env.SHOTS) await bot.locator('.bot-comparison').screenshot({path:process.env.SHOTS+'/market-filter.png'});
           await exits.selectOption('agreement');
+          assert.equal(await market.inputValue(),'off');
           assert.equal(await bot.locator('.bot-table').count(),0);
         }
         await fits(bot);
