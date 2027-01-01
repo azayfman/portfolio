@@ -11,15 +11,24 @@ const make=(iso,picks)=>({version:1,at:Date.parse(iso),active:2105,days:9,compar
 const old=make('2026-03-06T13:56:24Z',[stock('OLD')]);
 const symbols=['AMD','SOFI','MSFT','NVDA','TSLA','META','NFLX','COIN','AAPL','PLTR','TSM','INTC','AVGO','GOOG','DIS','JPM','UBER'];
 const fresh=make('2026-03-09T12:56:01Z',symbols.map(stock));
+Object.assign(fresh,{version:2,days:20,nativeDays:9,backfilled:15});
+Object.assign(fresh.picks[0],{rvolSource:'Robinhood',rvolVolume:1800000,samples:20,total:6000000});
 const none=make('2026-03-10T12:56:02Z',[]);
 try{
   for(const [width,theme] of [[320,'light'],[390,'dark']]){
     const {page,view,sheet,errors,click,fits}=await mobileFixture(browser,width,theme,'2026-03-09T12:59:30Z');
-    let data={report:fresh,previous:old};
+    let data={report:null,previous:null,baseline:{days:20,from:Date.UTC(2026,1,6),through:Date.UTC(2026,2,6),
+      symbols:4750,ready:3510,full:579}};
     await page.route('**/premarket/latest.json?minute=*',r=>data?r.fulfill({json:data}):r.abort());
     await page.addInitScript(()=>{window.WebSocket=class{close(){} send(){}};});
     await page.goto('http://localhost/portfolio/?test=morning#premarket');
     const panel=view.locator('.am-report');
+    await panel.getByText('20 sessions loaded').waitFor();
+    assert.match(await panel.innerText(),/3,510 stocks with RVOL history/);
+    assert.match(await panel.innerText(),/Feb 6 – Mar 6 · 579 with all 20/);
+    await fits(panel);
+    data={report:fresh,previous:old};
+    await click('Refresh',panel);
     await panel.getByText(/Mar 6 · 1 match/).waitFor();
     assert.equal(await panel.getAttribute('open')!==null,true);
     assert.match(await panel.innerText(),/OLD/);
@@ -35,7 +44,11 @@ try{
     await fits(sheet);
     await click('Close');
     await panel.getByText(/Mar 9 · 17 matches/).waitFor();
-    assert.match(await panel.innerText(),/5.00×/);
+    const first=panel.getByRole('button',{name:/^AMD · /});
+    assert.match(await first.innerText(),/6.00×/);
+    assert.match(await first.innerText(),/20 prior/);
+    assert.match(await first.innerText(),/8:30 ET/);
+    assert.match(await panel.getByRole('button',{name:/^SOFI · /}).innerText(),/8:56 ET/);
     await fits(panel);
     await fits(view);
     if(process.env.SHOTS){
