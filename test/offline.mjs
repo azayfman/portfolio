@@ -604,6 +604,21 @@ await see('$28,500.00');
 await see(/^Offline\. (Prices|Stocks) from/);
 await page.locator('#view .plot svg').waitFor();
 await shot('6-reopened-offline');
+// Even after a cold start offline, the complete report should download locally
+// without exporting credentials, personal notes or marking a new backup.
+await page.locator('#tabs [data-tab=settings]').click();
+await page.locator('#set-report > summary').click();
+const priorBackup = await page.evaluate(()=>JSON.parse(localStorage['pf:state']).backedUp);
+await page.evaluate(()=>Object.defineProperty(navigator,'canShare',{value:()=>false}));
+const [statement] = await Promise.all([page.waitForEvent('download'),page.getByRole('button',{name:'Export PDF'}).click()]);
+assert.match(statement.suggestedFilename(),/^portfolio-report-\d{4}-\d{2}-\d{2}\.pdf$/);
+const documentText = await readFile(await statement.path(),'utf8');
+assert.ok(documentText.startsWith('%PDF-1.4'));
+assert.match(documentText,/\(\$28,500\.00\) Tj/);
+assert.match(documentText,/Transaction history/);
+assert.match(documentText,/VOO/);
+assert.doesNotMatch(documentText,/Bought for the long run/);
+assert.deepEqual(await page.evaluate(()=>JSON.parse(localStorage['pf:state']).backedUp),priorBackup);
 // This is the first time the simulator module is requested by this page.
 // Neither a server nor a previously loaded practice session is available.
 await page.locator('#tabs [data-tab=trade]').click();

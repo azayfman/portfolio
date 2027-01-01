@@ -1,4 +1,5 @@
 import {mobileFixture} from './mobile-fixture.mjs';
+import {checkPortfolioPDF} from './portfolio-pdf.mjs';
 // Narrow touch layout and private-account regressions. No external network.
 import assert from 'node:assert/strict';
 import {createRequire} from 'node:module';
@@ -379,6 +380,7 @@ try {
     await cover.waitFor({state:'hidden'});
   }
   assert.deepEqual(errors,[]);
+  await checkPortfolioPDF(browser);
   console.log(engine+' mobile checks passed');
 } finally { await browser.close(); }
 

@@ -104,3 +104,49 @@ test('PDF bytes have valid offsets and escape delimiters and controls inside tex
   assert.equal(checkPDF(text),2);
   assert.ok(text.includes(String.raw`(ABC \(crypto\)\\?) Tj`));
 });
+
+import {portfolioPDF} from '../js/portfolio-pdf.js';
+
+test('PDF keeps every chronological fill across repeated headers and omits private information',async()=>{
+  const trades=Array.from({length:400},(_,i)=>buy(i-399,.00000001,12.5));
+  const store=portfolio([{...stock('ABC',...trades),note:'secret-note'},stock('WATCH')],
+    {key:'private-key',chartKey:'private-chart-key',hidden:'all'},{'stock:ABC':price});
+  const s=await portfolioPDF(portfolioReport(store),day(9)).text();
+  const pages=checkPDF(s);
+  assert.ok(pages>10);
+  assert.equal(s.match(/\(Buy\) Tj/g).length,trades.length);
+  assert.equal(s.match(/\(0\.00000001\) Tj/g).length,trades.length);
+  assert.equal(s.match(/Transaction history/g).length,s.match(/\(Unit price\) Tj/g).length);
+  assert.doesNotMatch(s,/WATCH|private-key|private-chart-key|secret-note|NaN|undefined|Infinity/);
+  let at=0;
+  for (const {d} of trades) {
+    at=s.indexOf('('+new Date(d).toISOString().slice(0,10)+') Tj',at+1);
+    assert.ok(at>0);
+  }
+  for (let page=1;page<=pages;page++) assert.ok(s.includes('(Page '+page+' of '+pages+') Tj'));
+});
+
+test('PDF discloses missing prices and undated holdings without claiming a gain or a trade date',async()=>{
+  const store=portfolio([stock('ABC',buy(2,3,null,{open:true}))]);
+  const s=await portfolioPDF(portfolioReport(store),day(9)).text();
+  assert.match(s,/PARTIAL VALUE/);
+  assert.match(s,/\(N\/A\)/);
+  assert.match(s,/\(Undated\)/);
+  assert.doesNotMatch(s,/2025-01-02|Cumulative gain|NaN|undefined|Infinity/);
+});
+
+test('cash, conversions, estimates, reinvestments and original currencies survive PDF export',async()=>{
+  const item={...stock('NEW',buy(1,2,15,{fx:{code:'CAD',value:20,fee:0,rate:.75}}),
+    {k:'dividend',d:day(5),n:3,matchDate:true},buy(6,.15,20,{drip:true})),
+    conversions:[{from:'OLD',d:day(2),ratio:2,priorSplits:[]}]};
+  const store=portfolio([item],{cashLedger:{start:day(1),opening:100},cash:78,
+    flows:[{d:day(1),amount:8,fx:{code:'EUR',value:5,rate:1.6,fee:0}}]},
+    {'stock:NEW':price},{'stock:NEW':{dividends:[[day(3),1],[day(5),1]]}});
+  const r=portfolioReport(store);
+  assert.equal(r.estimates,4);
+  assert.equal(r.reinvested,3);
+  assert.equal(r.t.value,161);
+  const s=await portfolioPDF(r,day(9)).text();
+  for (const field of ['OLD to NEW','CAD 20 per unit','0.75 USD per CAD','EUR 5','Reinvested','Est. dividend',
+    'Automatic cash starts at $100.00','(Deposit)','($161.00)']) assert.ok(s.includes(field),field);
+});
