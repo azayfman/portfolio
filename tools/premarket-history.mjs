@@ -61,21 +61,22 @@ export function summary(history){
     full:samples.filter(n=>n===maxSamples).length};
 }
 
-export async function loadHistory(symbols,archive,{deadline=Infinity,request=fetch,checkpoint,pace=650}={}){
+export async function loadHistory(symbols,archive,{deadline=Infinity,request=fetch,pace=650,span='month',checkToday=false}={}){
   const byDate=new Map(archive.map(h=>[h.day,h.volumes]));
   const needed=[...new Set(symbols.filter(validTicker))];
-  let read=0,failures=0;
+  const missing=[],today=archive[0]?.day;
+  let read=0,failures=0,stopped=false;
   for(let i=0;i<needed.length;i+=40){
     if(i&&pace) await wait(pace);
     const timeout=Math.min(15000,deadline-Date.now());
     if(timeout<1000) break;
     const batch=needed.slice(i,i+40);
     const url='https://api.robinhood.com/marketdata/historicals/?symbols='+batch.join(',')+
-      '&span=month&interval=30minute&bounds=extended';
+      '&span='+span+'&interval=30minute&bounds=extended';
     try{
       const res=await request(url,{signal:AbortSignal.timeout(timeout),credentials:'omit'});
       if(!res.ok){
-        if([401,403,429].includes(res.status)){console.warn('History unavailable, HTTP',res.status);break;}
+        if([401,403,429].includes(res.status)){console.warn('History unavailable, HTTP',res.status);stopped=true;break;}
         throw Error('HTTP '+res.status);
       }
       const {results}=await res.json();
@@ -85,15 +86,22 @@ export async function loadHistory(symbols,archive,{deadline=Infinity,request=fet
         const symbol=series?.symbol;
         if(!batch.includes(symbol)||seen.has(symbol)) continue;
         seen.add(symbol);
-        for(const [day,volume] of morningVolumes(series,byDate)) byDate.get(day)[symbol]=volume;
+        const totals=morningVolumes(series,byDate);
+        for(const [day,volume] of totals) byDate.get(day)[symbol]=volume;
+        // Some chart views can lag today's session. Check the day view at
+        // exactly the same granularity before discarding a usable history.
+        if(checkToday&&totals.size>=minSamples&&!totals.has(today)) missing.push(symbol);
       }
       read+=batch.length;failures=0;
-      checkpoint?.(read);
     }catch(e){
       console.warn('Skipped history batch:',e.message);
-      if(++failures>=3) break;
+      if(++failures>=3){stopped=true;break;}
     }
   }
   console.log('Robinhood chart coverage requested for',needed.length,'stocks, received',read,'responses');
+  if(!stopped&&missing.length&&Date.now()+pace+1000<deadline){
+    if(pace) await wait(pace);
+    await loadHistory(missing,[archive[0]],{deadline,request,pace,span:'day'});
+  }
   return archive;
 }

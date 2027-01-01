@@ -74,11 +74,13 @@ Open [Trade → 9 AM report](https://azayfman.github.io/portfolio/#premarket) in
 
 The screener ranks US common stocks and ADRs by relative volume. Every match must meet all three conditions.
 
-- **RVOL above 2×** compares reported cumulative premarket shares at 8:56 AM Eastern with the mean at the same minute over up to 20 earlier snapshots from the last 45 days. Only actual positive readings count. Each ticker needs at least three earlier observations.
+- **RVOL above 2×** compares premarket shares with the mean at the same time on the previous 20 US trading days. The row shows its cutoff and sample count. Each ticker needs at least three valid positive mornings and a current reading.
 - **Liquidity** requires 500,000 premarket shares or a 10-day daily average of at least 5 million shares.
 - **Range** requires daily ATR (14) of at least 2% of the last regular close. There is no upper limit.
 
-The first three successful mornings establish a baseline. During warm-up, the report shows up to ten stocks meeting liquidity and range separately from the confirmed group. New or thinly traded stocks can need longer. These readings cannot establish institutional activity, predict price direction or ensure clean fills.
+At launch the publisher imports Robinhood extended-hours history. It sums the nine completed half-hour bars from 4:00 to 8:30 AM Eastern. The next bar ends at 9:00 and is still forming when the report is prepared. Incomplete and all-zero sessions are excluded. The publisher also saves TradingView snapshots at 8:56. Each morning it picks the source with more valid days for each stock before computing the ratio. Ties favor 8:56. Both sides of RVOL always come from the same source and time. Liquidity and ATR always use the TradingView screen at 8:56.
+
+The report lists up to ten stocks awaiting history separately from confirmed matches. New or thinly traded stocks can need longer. These readings cannot establish institutional activity, predict price direction or ensure clean fills.
 
 GitHub Actions captures a TradingView US stock screen on trading days. The public `premarket-data` branch retains the latest two reports and rolling volume counts. Trade checks automatically when open, including at 9 AM New York time, and when reopened. Scheduled jobs can run late and the source can be delayed. A missed sampling minute, stale feed, failed fetch or holiday leaves the prior dated group in place. The **Refresh** button checks for publication. It cannot substitute a later quote for a missed morning.
 
@@ -251,7 +253,7 @@ The browser controls timing, can skip checks, and may delay delivery for days. T
 |---|---|
 | Closing prices, corporate actions, statements and filing metadata | [DefeatBeta Yahoo Finance data](https://huggingface.co/datasets/defeatbeta/yahoo-finance-data) under [ODC-By 1.0](https://opendatacommons.org/licenses/by/1-0/). The publisher transforms and compresses these records. Retain database attribution when reusing published files. |
 | Insider and shareholder research | Links to [SEC EDGAR](https://www.sec.gov/edgar/search/) use a matched issuer identifier. Form 4 can represent awards, tax withholding or sales. Schedules 13D and 13G cover large beneficial owners. These filings provide partial coverage. |
-| 9 AM report | [TradingView US stocks](https://www.tradingview.com/markets/stocks-usa/market-movers-pre-market-active/) on Nasdaq, NYSE and NYSE American. Public screener fields depend on coverage and availability. |
+| 9 AM report | [TradingView US stocks](https://www.tradingview.com/markets/stocks-usa/market-movers-pre-market-active/) on Nasdaq, NYSE and NYSE American. The historical baseline uses [Robinhood extended-hours charts](https://robinhood.com/us/en/support/articles/using-charts/). Coverage varies by stock and source. |
 | Stocks and ETFs | [Finnhub](https://finnhub.io/) for quotes, company news and on-demand analyst opinion. [Twelve Data](https://twelvedata.com/) for alternate quotes, intraday and extended sessions. Entitlements, listing coverage, delays and request limits vary by plan. |
 | Options, institutional positions and short interest | Links open Nasdaq pages. Verify the listing and date. The app does not copy option chains or ownership tables. |
 | Crypto | [Coinbase Exchange](https://docs.cdp.coinbase.com/exchange/) public USD market data. |
@@ -269,7 +271,7 @@ There is no build step or dependency. Serve the folder with any web server.
 | `js/app.js` | Start-up and moving between screens |
 | `js/portfolio.js`, `js/watchlist.js`, `js/forecast.js`, `js/stories.js`, `js/settings.js` | The main screens |
 | `js/screener.js`, `js/signals.js` | Daily scan, filters and ranking from `market-data/s/_screen.json` |
-| `js/practice-morning.js`, `js/premarket.js`, `tools/premarket.mjs`, `tools/publish_premarket.mjs` | Trade report, sample validation and daily publication to `premarket-data` |
+| `js/practice-morning.js`, `js/premarket.js`, `tools/premarket.mjs`, `tools/premarket-history.mjs`, `tools/publish_premarket.mjs` | Trade report, sample validation and daily publication to `premarket-data` |
 | `js/stock.js`, `js/sheet.js` | The page for one stock, the Add page, and the panel they slide up in |
 | `js/core.js` | What the screens share |
 | `js/trades.js`, `js/activity.js` | Trade accounting, activity filters and CSV export |

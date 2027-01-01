@@ -153,3 +153,19 @@ test('select the larger history even when that loses a match and prefer 08:56 on
   assert.equal(relative(r.picks[0]),5);
   assert.equal(r.picks[0].rvolVolume,undefined);
 });
+
+test("a delayed monthly chart can pick up today's complete morning from the same provider",async()=>{
+  const days=sessionsThrough(tradingDate);
+  const archive=rollingArchive(days),spans=[];
+  const request=async url=>{
+    const span=new URL(url).searchParams.get('span');
+    spans.push(span);
+    assert.equal(new URL(url).searchParams.get('interval'),'30minute');
+    const result=series();
+    if(span==='month') result.historicals=['04','05','06'].flatMap(d=>series('2026-03-'+d+'T09:00Z').historicals);
+    return {ok:true,json:()=>({results:[result]})};
+  };
+  await loadHistory(['AMD'],archive,{request,pace:0,checkToday:true});
+  assert.deepEqual(spans,['month','day']);
+  assert.deepEqual(archive.slice(0,4).map(h=>h.volumes.AMD),[900,900,900,900]);
+});

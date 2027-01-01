@@ -87,7 +87,7 @@ async function main(){
   const native=history.filter(h=>prior.has(marketDay(h.at)));
   const needed=rows.filter(r=>liquidRange(r)&&
     (native.length<maxSamples||native.some(h=>!h.volumes[r.symbol]))).map(r=>r.symbol);
-  await loadHistory(needed,baseline,{deadline:at+115000});
+  await loadHistory(needed,baseline,{deadline:at+115000,checkToday:true});
   const out=publish(rows,at,history,prev,baseline);
   const {active,compared,backfilled,missing,picks}=out.bundle.report;
   console.log({active,compared,backfilled,missing,matches:picks.length});
