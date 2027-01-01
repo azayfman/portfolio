@@ -41,6 +41,9 @@ try{
     const select=async name=>{await root.getByRole('button',{name}).click();await frame();};
     const key=async name=>{await plot.press(name);await frame();};
     const index=()=>plot.getAttribute('aria-valuenow');
+    for(const selector of ['.pc-stage','.pc-candle','.pc-details','.pc-tools']){
+      assert.equal(await root.locator(selector).first().evaluate(el=>getComputedStyle(el).userSelect||getComputedStyle(el).webkitUserSelect),'none',selector);
+    }
     await frame();
     assert.equal(await index(),'79');
     assert.doesNotMatch(await root.innerHTML(),/AAPL|2025/);
@@ -190,6 +193,12 @@ try{
     await select('Adjust linked exits on chart');
     await fits(root);
     const stop=root.locator('.pc-stop');
+    const editor=await root.getByLabel('Stop-loss ($)').evaluate(el=>{
+      const style=getComputedStyle(el);
+      return {size:parseFloat(style.fontSize),select:style.userSelect||style.webkitUserSelect};
+    });
+    assert.ok(editor.size>=16);
+    assert.equal(editor.select,'text');
     if(engine==='chromium'){
       const {x,y,width,height}=await stop.boundingBox();
       const client=await page.context().newCDPSession(page);

@@ -50,6 +50,15 @@ export async function mobileFixture(browser,width=320,colorScheme='light',fixedT
   await page.goto('http://localhost/portfolio/');
   const sheet = page.locator('#sheet'), view = page.locator('#view');
   const click = (name,root=sheet)=>root.getByRole('button',{name,exact:true}).click();
-  const fits = async root=>assert.ok(await root.evaluate(el=>el.scrollWidth<=el.clientWidth+1),'horizontal overflow');
+  const fits = async root=>{
+    const {overflow,tiny}=await root.evaluate(el=>({
+      overflow:el.scrollWidth>el.clientWidth+1,
+      tiny:[...el.querySelectorAll('input:not([type=checkbox],[type=radio],[type=range],[type=file]),select,textarea')]
+        .filter(field=>field.getClientRects().length&&parseFloat(getComputedStyle(field).fontSize)<16)
+        .map(field=>field.id||field.name||field.getAttribute('aria-label')||field.tagName)
+    }));
+    assert.ok(!overflow,'horizontal overflow');
+    assert.deepEqual(tiny,[],'small controls can trigger Safari focus zoom');
+  };
   return {page,sheet,view,click,fits,errors,root};
 }

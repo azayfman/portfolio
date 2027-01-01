@@ -1,7 +1,7 @@
 // Keeps the app itself on the device so it opens with no connection. Prices are not handled here: see js/store.js.
 // VERSION is a fingerprint of the files below. Run "node tools/stamp.mjs" after changing any of them,
 // or installed copies will stay on the old version.
-const VERSION = '0dc2e2028ed6';
+const VERSION = 'd7d4bb043081';
 const FILES = [
   'index.html', 'manifest.webmanifest', 'css/app.css', 'fonts/dm-sans.woff2', 'fonts/manrope.woff2', 'js/pulse.js',
   'js/import.js', 'js/statement.js', 'js/accounts.js', 'js/reports.js', 'js/cash.js', 'js/insights.js', 'js/vault.js', 'js/snapshots.js', 'js/encrypted.js', 'js/lock.js', 'js/background.js', 'js/logos.js', 'js/app.js', 'js/theme.js', 'js/store.js', 'js/providers.js', 'js/sync.js', 'js/math.js',
@@ -18,7 +18,7 @@ const PREFIX = 'pf-app-', CACHE = PREFIX + VERSION;
 const DIGESTS = {
   "index.html": "wSIKtgQmzG4y0/W8okU6KOA+55S8E/QLUqA26T8JD44=",
   "manifest.webmanifest": "LCR7nZxoRM3VxCUl8rMGURtueoYbGYa42TRiP0Hgy/c=",
-  "css/app.css": "HpvxiDKX8v7gIjN/PhFPFdt6K1Ke1CS8pO1FumAWsIg=",
+  "css/app.css": "xq5zYdkuK87gL3u6w76bix1gjXaccN/9yApndIC6kYE=",
   "fonts/dm-sans.woff2": "G7a2O27QwZxkCVV9bJJrbzkfixeg0fzyboY11pQz+HY=",
   "fonts/manrope.woff2": "jw1Id76sgsb/nrw+pxkuXnEa7H3W3ONvuC8UYVRMSkY=",
   "js/pulse.js": "ZlVzz5KbZ2f+zijgu4drE9+1Q6vuPDENzirjRGl2OdY=",

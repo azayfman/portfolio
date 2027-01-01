@@ -156,6 +156,10 @@ try {
   for (const [i,symbol] of ['SPY','MSFT','QQQ'].entries()) await sheet.locator('#versus'+(i?'-'+i:'')).selectOption('stock:'+symbol);
   assert.equal(await sheet.locator('.beside').count(),3);
   await click('Custom chart dates');
+  const dateField=sheet.locator('.chart-dates input').first();
+  assert.ok(await dateField.evaluate(e=>parseFloat(getComputedStyle(e).fontSize)>=16));
+  assert.equal(await sheet.locator('.viewer').first().evaluate(e=>getComputedStyle(e).userSelect||getComputedStyle(e).webkitUserSelect),'none');
+  assert.doesNotMatch(await page.locator('meta[name=viewport]').getAttribute('content'),/maximum-scale|user-scalable/i);
   await click('Measure between chart dates');
   assert.equal(await sheet.locator('.measurement').count(),1);
   await click('Clear measurement');
