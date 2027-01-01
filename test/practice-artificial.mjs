@@ -58,6 +58,29 @@ try{
     await fits(header);await fits(view);
     assert.equal(await page.evaluate(()=>location.hash),'');
     assert.deepEqual(errors,[]);
+    // An isolated account keeps old and current rule statistics separate.
+    await page.evaluate(async()=>{
+      const {artificialView}=await import('./js/artificial-view.js');
+      const {botAccount}=await import('./js/artificial.js');
+      const s=botAccount();
+      s.book.fills=[100,30,12,-10,60,-40,32].map((profit,i)=>({
+        at:Date.now()-(10-i)*86400000,closed:true,profit,botSetup:i?'Breakout':undefined
+      }));
+      const demo=artificialView({state:()=>({artificial:s}),series:()=>[],botQuote:()=>null,error:()=>null},{today:()=>[]});
+      demo.node.id='history-test';
+      document.body.append(demo.node);
+      window.endDemo=()=>{demo.destroy();demo.node.remove();};
+    });
+    const history=page.locator('#history-test');
+    await history.getByText('Performance',{exact:true}).click();
+    await history.getByText('Without four best wins').waitFor();
+    const performance=await history.locator('.bot-track').innerText();
+    assert.match(performance,/Previous rules · 1\/1 wins/);
+    assert.match(performance,/Top four added \$134.00/);
+    assert.match(performance,/−\$50.00/);
+    await fits(history);
+    await page.evaluate(()=>endDemo());
+    assert.deepEqual(errors,[]);
     await page.close();
   }
   console.log(engine+' Artificial replay checks passed');
@@ -109,6 +132,7 @@ try{
   const track=bot.locator('.bot-track');
   await track.getByText(/0 of 1 profitable/).waitFor();
   assert.match(await track.innerText(),/Breakout · 0\/1 wins/);
+  assert.match(await track.innerText(),/at least five closed trades/);
   assert.equal(await bot.getByLabel('Replay entry rule').isVisible(),false);
   assert.deepEqual(book.positions,{});
   await click('Stop & exit',bot);

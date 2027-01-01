@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {botAccount,candidate,decide,botPrint,holding,historicalStep,pauseEntries} from '../js/artificial.js';
+import {tradeConsistency,botAccount,candidate,decide,botPrint,holding,historicalStep,pauseEntries} from '../js/artificial.js';
 import {riskLock} from '../js/practice-engine.js';
 import {library,bundled} from '../js/practice-library.js';
 const minute=60000,start=Date.parse('2026-11-09T14:30:00Z'),end=start+15*minute;
@@ -140,4 +140,17 @@ test('a stale close cannot move the stop and a fresh price still closes before t
   decide(s,{},bell,true);print(s,bell-end+5);
   assert.equal(holding(s),undefined);
   assert.equal(s.book.fills.at(-1).reason,'Closing before the bell');
+});
+
+test('concentration excludes exactly four profitable exits and preserves cost-adjusted losses and ties',()=>{
+  const trades=[-10,12,12,-3,-20,9,8,8,0].map((profit,i)=>({profit,at:Date.parse('2025-05-01T19:00:00Z')+i*86400000}));
+  trades[8].at=Date.parse('2025-06-01T01:00:00Z');
+  const copy=structuredClone(trades);
+  assert.deepEqual(tradeConsistency(trades),{largest:41,withoutFour:-25,drawdown:-23,streak:2,positive:1,months:1});
+  assert.deepEqual(trades,copy);
+  assert.equal(tradeConsistency(trades.slice(0,6)).withoutFour,null);
+  assert.equal(tradeConsistency(trades.filter(x=>x.profit>0).slice(0,4)).withoutFour,null);
+  assert.equal(tradeConsistency([]).withoutFour,null);
+  trades.push({profit:-3,at:Date.parse('2025-06-03T17:00:00Z')});
+  assert.equal(tradeConsistency(trades).months,2);
 });

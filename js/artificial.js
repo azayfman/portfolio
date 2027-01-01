@@ -12,6 +12,29 @@ const stock=id=>/^stock:[A-Z][A-Z0-9.-]{0,14}$/.test(id);
 export const holding=s=>Object.keys(s.book.positions)[0];
 const price=n=>'$'+n.toFixed(n<5?4:2);
 const signed=n=>(n<0?'−':'+')+price(Math.abs(n));
+// Stress closed trades in fill order. Removing a win leaves every other
+// trade's size and costs unchanged. It is not a new account simulation.
+export function tradeConsistency(exits){
+  const best=[],months=new Map();
+  let total=0,high=0,drawdown=0,losses=0,streak=0;
+  for(const {profit,at} of exits){
+    const month=new Date(marketDay(at)).toISOString().slice(0,7);
+    months.set(month,(months.get(month)||0)+profit);
+    total+=profit;
+    high=Math.max(high,total);
+    drawdown=Math.min(drawdown,total-high);
+    losses=profit<0?losses+1:0;
+    streak=Math.max(streak,losses);
+    if(profit>0){
+      best.push(profit);best.sort((a,b)=>b-a);
+      if(best.length>4) best.pop();
+    }
+  }
+  const largest=best.reduce((a,b)=>a+b,0);
+  return {largest,withoutFour:best.length===4&&exits.length>4?total-largest:null,drawdown,streak,
+    positive:[...months.values()].filter(x=>x>0).length,months:months.size};
+}
+
 export function botAccount(initial=10000){
   const book=Object.assign(newBook(initial),{cashOnly:true,noShort:true,wholeShares:true,challenge:'Day trading',
     maxDayLoss:initial*.02,maxTradeLoss:initial*.005});

@@ -3,7 +3,7 @@ import {money,price,percent,change,tone} from './math.js';
 import {minuteBars} from './practice-feed.js';
 import {lastClosed,marketDay,stockSession} from './market.js';
 import {totals} from './practice-engine.js';
-import {replayStocks as liquid,botAccount,historicalStep,holding,stockName} from './artificial.js';
+import {replayStocks as liquid,tradeConsistency,botAccount,historicalStep,holding,stockName} from './artificial.js';
 
 const clock=new Intl.DateTimeFormat('en-US',{hour:'numeric',minute:'2-digit',timeZone:'America/New_York'});
 const day=new Intl.DateTimeFormat('en-US',{month:'short',day:'numeric',year:'numeric',timeZone:'UTC'});
@@ -113,8 +113,8 @@ export function artificialView(ctx,morning){
     const groups=new Map();
     for(const f of exits){
       const label=f.botSetup||'Previous rules';
-      const g=groups.get(label)||{n:0,profit:0,wins:0};
-      g.n++;g.profit+=f.profit;if(f.profit>0) g.wins++;
+      const g=groups.get(label)||{n:0,profit:0,wins:0,exits:[]};
+      g.exits.push(f);g.n++;g.profit+=f.profit;if(f.profit>0) g.wins++;
       groups.set(label,g);
     }
     track.replaceChildren(
@@ -123,6 +123,14 @@ export function artificialView(ctx,morning){
         hint('No closed trades yet. Open gains and losses appear in equity.'));
     if(live) for(const [label,g] of groups){
       track.append(row(label+' · '+g.wins+'/'+g.n+' wins',net(g.profit)));
+      const r=tradeConsistency(g.exits);
+      if(r.withoutFour===null){
+        track.append(hint('The four-win check needs at least five closed trades and four wins with this rule.'));
+      }else{
+        track.append(row('Without four best wins',net(r.withoutFour)),
+          hint('Top four added '+money(r.largest)+'. Other trades keep their original sizes and fees.'));
+      }
+      if(g.n>=2) track.append(hint(r.positive+' of '+r.months+' traded months positive · '+money(-r.drawdown)+' largest drawdown at trade close · '+r.streak+' losses in the longest streak.'));
     }
   }
   results.ontoggle=performanceRows;
