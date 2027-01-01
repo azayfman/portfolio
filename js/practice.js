@@ -1,5 +1,7 @@
 // Keep the trade clock and feed independent of the portfolio refresh loop.
 // Every trade goes through the matcher. Only paints and mark-only saves coalesce.
+import {botAccount,decide,holding,botPrint,botExit,pauseEntries} from './artificial.js';
+import {stockSession} from './market.js';
 import {disk} from './accounts.js';
 import {el,store,toast} from './core.js';
 import {price} from './math.js';
@@ -36,7 +38,10 @@ function start(){
   let seconds={},feedKey,feedExtended,sound;
   let benchmarkBars,paintTimer,queued=false,lastSave=0,lastPaint=0;
   const quote=id=>replay()?replayQuote(run().tape,run().index):quotes[id];
-  const liveBooks=()=>accountsOf(state()).map(a=>a.live.book);
+  // null = manual desk, [] = watching history or stopped, ids = live bot.
+  let botIds=null,botHistory;
+  if(state().artificial) pauseEntries(state().artificial);
+  const liveBooks=()=>accountsOf(state()).map(a=>a.live.book).concat(state().artificial?.book||[]);
   const monitored=b=>[...activeIds(b),...(b.alerts||[]).map(a=>a.id)];
   const exposed=()=>liveBooks().some(b=>monitored(b).length);
   const lock=screenLock(navigator.wakeLock);
@@ -165,7 +170,7 @@ function start(){
     if(failure||recovery||document.hidden||!navigator.onLine) return;
     const now=Date.now(),id=q.id,prior=quotes[id];
     if((!prior?.indicative&&q.at<prior?.at)||!fresh(q,now)||!tradable(id,q.at,feedExtended)||!tradable(id,now,feedExtended)) return;
-    const desk=view&&!replay()?run():null;
+    const desk=view&&!botIds&&!replay()?run():null;
     let refresh=desk?.id===id;
     if(q.indicative){
       quotes[id]=q;
@@ -180,6 +185,13 @@ function start(){
     quotes[id]=q;
     liveBar(history[id]??=[],q);
     liveBar(seconds[id]??=[],q,5000);
+    const bot=state().artificial;
+    if(bot&&(bot.book.positions[id]||bot.plan?.id===id)){
+      const n=bot.book.fills.length;
+      botPrint(bot,q,now);
+      dirty=true;
+      if(n!==bot.book.fills.length){persist();wake();paintSoon();}
+    }
     for(const owner of accountsOf(state())){
       const b=owner.live.book;
       if(b.challenge==='Beat SPY'&&id===spy&&eligible(b,q,now)&&!isExtended(id,now)){
@@ -211,8 +223,8 @@ function start(){
   }
   function subscribe(){
     if(failure||recovery||document.hidden||!navigator.onLine) return;
-    const books=liveBooks(),live=view&&!replay();
-    const ids=[...new Set([...books.flatMap(monitored),...(live?[run().id,...scanIds]:[]),
+    const books=liveBooks(),live=view&&!botIds&&!replay();
+    const ids=[...new Set([...books.flatMap(monitored),...(botIds||[]),...(live?[run().id,...scanIds]:[]),
       ...(books.some(b=>b.challenge==='Beat SPY'&&(monitored(b).length||live&&b===run().book))?[spy]:[])])].sort();
     const key=store.state.key,extended=books.some(extendedHours);
     if(key!==feedKey||extended!==feedExtended){
@@ -225,11 +237,60 @@ function start(){
     if(feed) feed.update(ids);
     else feed=connectPractice({ids,key,extended,onQuote,onDepth,onStatus:(id,text)=>{status[id]=text;paintSoon();}});
   }
+  function spectate(ids){
+    if(ids!==null){
+      pause();cancelArchive();controller?.abort();
+    }
+    if(ids?.length&&(recovery||failure||!store.state.key)) throw Error(failure||'Waiting for stock access.');
+    const prior=state().artificial;
+    if(botIds?.length&&!ids?.length&&prior){
+      pauseEntries(prior);
+      const q=quotes[holding(prior)];
+      if(q) botPrint(prior,q,Date.now());
+      dirty=true;persist();
+    }
+    botHistory?.abort();botHistory=null;
+    if(ids?.length&&!prior) account.edit(data=>{data.artificial=botAccount();});
+    botIds=ids;
+    subscribe();
+    if(ids?.length&&store.state.chartKey&&stockSession(Date.now())==='Regular'){
+      const signal=(botHistory=new AbortController()).signal;
+      // Warm the first few stocks within the existing provider quota.
+      // Historical candles never become executable live quotes.
+      (async()=>{
+        for(const id of ids.slice(0,5)){
+          if(signal.aborted) break;
+          try{
+            const bars=await minuteBars(id,{signal,chartKey:store.state.chartKey});
+            if(signal.aborted) break;
+            history[id]=[...new Map([...bars,...(history[id]||[])].map(r=>[r[0],r])).values()]
+              .sort((a,b)=>a[0]-b[0]).slice(-1440);
+          }catch{break;}
+        }
+      })();
+    }
+  }
+  function checkBot(now){
+    const s=state().artificial,end=Math.floor(now/60000)*60000;
+    if(!s||!botIds?.length||!navigator.onLine||stockSession(now)!=='Regular'||s.decision>=end) return;
+    const series={};
+    for(const id of botIds){
+      if(!eligible(s.book,quotes[id],now)) continue;
+      series[id]=(history[id]||[]).slice(-16).filter(row=>row[0]<end);
+    }
+    // Allow the first print of the minute to arrive without trading on old data.
+    if(!Object.keys(series).length&&now-end<10000) return;
+    decide(s,series,end);
+    if(now-end>15000) s.plan=null;
+    dirty=true;
+  }
   function clock(force=false){
     if(failure||recovery||document.hidden||state().lastActiveTime||(!view&&!feed&&!exposed())) return;
     wake();
     if(account.conflict()) return halt(Error('Trading account changed in another tab. Reload to continue.'));
+    checkBot(Date.now());
     for(const b of liveBooks()){
+      if(b===state().artificial?.book) continue;
       if(!monitored(b).length&&!(view&&!replay()&&b===run().book)) continue;
       const n=b.orders.length,day=b.day,missed=b.missed;
       rollover(b,Date.now());
@@ -237,7 +298,7 @@ function start(){
     }
     if(Date.now()-lastSave>=3000) persist();
     subscribe();
-    if(force) paint();else if(!replay()) paintSoon();
+    if(force) paint();else if(botIds||!replay()) paintSoon();
   }
   // Store only market bars in memory. A switch can never replace another
   // symbol's readings. A replay always uses just the revealed tape.
@@ -299,6 +360,7 @@ function start(){
   function restart(){
     cancelArchive();pause();controller?.abort();ohlcError='';benchmarkBars=null;prints=[];scanIds=[];
     if(failure||recovery||state().lastActiveTime){paint();return;}
+    if(view&&botIds){clock(true);return;}
     if(view&&replay()){
       const {date,source}=run().tape;
       if(source==='Marilux') import('./practice-library.js').then(({bundled})=>{
@@ -309,13 +371,14 @@ function start(){
     }else if(view) historyFor(run().id);
     view?.reset();clock(true);
   }
-  const ctx={state,replay,run,guideHistory,cancelArchive,done,blind,label,quote,bars,benchmark,block,notify,edit,transact,restart,step,play,pause,
+  const ctx={state,replay,run,spectate,botQuote:id=>quotes[id],guideHistory,cancelArchive,done,blind,label,quote,bars,benchmark,block,notify,edit,transact,restart,step,play,pause,
     enableSounds,ping,gap:()=>gap,ack:()=>{gap='';paint();},seconds:()=>replay()?[]:seconds[run().id]||[],
     scan:ids=>{scanIds=ids;subscribe();},series:id=>history[id]||[],status:id=>status[id],
     prints:()=>prints,playing:()=>!!player,watch:fn=>{watcher=fn;},error:()=>failure,historyError:()=>ohlcError};
   function suspend(event){
     recovery?.abort();recovery=null;
-    stop();
+    stop();botHistory?.abort();
+    if(state().artificial) state().artificial.plan=null;
     if(document.hidden||event?.type==='pagehide') lock(false);
     if(!failure&&state().lastActiveTime==null){
       // Same atomic profile record as all live accounts. Never write an
@@ -344,6 +407,11 @@ function start(){
           const fills=recover(book,rows,from,until);
           count+=fills.filter(f=>f.price).length;
         }
+        if(d.artificial){
+          const bot=d.artificial;
+          for(const f of recover(bot.book,rows,from,until)) botExit(bot,f);
+          if(holding(bot)&&missing.includes(holding(bot))) bot.exit='Unobserved prices · reducing exposure';
+        }
         delete d.lastActiveTime;
       });
       dirty=false;
@@ -370,6 +438,7 @@ function start(){
   document.addEventListener('pointerdown',()=>{if(liveBooks().some(b=>b.sounds)||run().book.sounds) enableSounds();});
   setInterval(clock,1000);
   function detach(){
+    if(botIds) spectate(null);
     cancelArchive();pause();controller?.abort();persist();watcher=null;scanIds=[];
     view?.destroy();view=null;subscribe();
   }

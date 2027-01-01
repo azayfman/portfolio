@@ -13,6 +13,9 @@ export async function missedBars(state,until,signal,chartKey){
   for(const {live:{book:b}} of accountsOf(state)){
     for(const id of Object.keys(b.positions)) markets.set(id,extendedHours(b)||markets.get(id)||false);
   }
+  for(const id of Object.keys(state.artificial?.book.positions??{})){
+    if(!markets.has(id)) markets.set(id,false);
+  }
   const queue=[...markets];
   async function fetchNext(){
     while(queue.length&&!signal.aborted){

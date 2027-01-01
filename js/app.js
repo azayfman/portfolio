@@ -282,6 +282,7 @@ function hasLiveOrders(){
     const saved=disk.getItem('pf:practice');
     if(!saved) return false;
     const root=JSON.parse(saved);
+    if(Object.keys(root.artificial?.book.positions??{}).length) return true;
     return [root,...(root.others??[])].some(({live:{book}})=>
       book.orders.length||book.alerts?.length||Object.keys(book.positions).length);
   }catch{

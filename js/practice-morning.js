@@ -157,5 +157,5 @@ export function morningReport(focus){
     task?.abort();task=null;node.hidden=true;node.open=false;tick=null;group=select=null;
     badge.textContent=state.textContent='';body.replaceChildren();
   }
-  return {node,update,reset,picker,ids:()=>current?.picks.map(ticker)||[],label:()=>current?date.format(current.at):''};
+  return {node,update,reset,picker,today:()=>current&&marketDay(current.at)===marketDay(Date.now())?current.picks.map(ticker):[],ids:()=>current?.picks.map(ticker)||[],label:()=>current?date.format(current.at):''};
 }
