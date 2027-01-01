@@ -1,9 +1,9 @@
 // Keeps the app itself on the device so it opens with no connection. Prices are not handled here: see js/store.js.
 // VERSION is a fingerprint of the files below. Run "node tools/stamp.mjs" after changing any of them,
 // or installed copies will stay on the old version.
-const VERSION = '83ff4b97f5e4';
+const VERSION = '46a683739248';
 const FILES = [
-  'js/offer-file.js', 'js/report-layout.js', 'js/portfolio-report.js', 'js/pdf.js', 'js/portfolio-pdf.js',
+  'js/offer-file.js', 'js/report-layout.js', 'js/trading-report.js', 'js/portfolio-report.js', 'js/pdf.js', 'js/portfolio-pdf.js',
   'index.html', 'manifest.webmanifest', 'css/app.css', 'fonts/dm-sans.woff2', 'fonts/manrope.woff2', 'js/pulse.js',
   'js/import.js', 'js/statement.js', 'js/accounts.js', 'js/reports.js', 'js/cash.js', 'js/insights.js', 'js/vault.js', 'js/snapshots.js', 'js/encrypted.js', 'js/lock.js', 'js/background.js', 'js/logos.js', 'js/app.js', 'js/theme.js', 'js/store.js', 'js/providers.js', 'js/sync.js', 'js/math.js',
   'js/chart-tools.js', 'js/chart.js', 'js/bars.js', 'js/history.js', 'js/backfill.js', 'js/outlook.js', 'js/outlook-model.js', 'js/holdout.js', 'js/news.js', 'js/attention.js', 'js/archive.js', 'js/events.js', 'js/journal.js', 'js/outcomes.js', 'js/rumor-replay.js', 'js/motion.js', 'js/updates.js', 'js/market.js', 'js/daily.js', 'js/core.js', 'js/dom.js', 'js/sheet.js', 'js/stock.js', 'js/research.js', 'js/research-panel.js', 'js/trades.js', 'js/lots.js', 'js/corporate.js', 'js/action-form.js', 'js/currency.js', 'js/lot-picker.js',
@@ -19,6 +19,7 @@ const PREFIX = 'pf-app-', CACHE = PREFIX + VERSION;
 const DIGESTS = {
   "js/offer-file.js": "rT5UxgliHoe3nI5wTLus0y84p40OZwOdHET1FbMuyLo=",
   "js/report-layout.js": "HxPXCDij+miGgLkrLGpH/PoRdypL4JgBHp7vYcBBbZI=",
+  "js/trading-report.js": "HO0NXcKyvvmSM78jtKWoRVmkLSZChqRNSuKd0C872kg=",
   "js/portfolio-report.js": "Yv8SLrlc658lKYpCoQRakgbdXLQBX5gu2S09q+5/uBk=",
   "js/pdf.js": "iMqATYUsB+iwkh8ECzD8fPX97RSwOiGA3wsrfMXDXS4=",
   "js/portfolio-pdf.js": "/K5fg0l+VFd15fW5KeKrFuxDbaSd2F3uboDN2eEA7Kc=",

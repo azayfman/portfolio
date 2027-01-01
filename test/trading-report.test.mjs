@@ -53,3 +53,48 @@ test('watched runs survive reload, replace earlier checkpoints and leave both li
   assert.throws(()=>stale.saveBotRun(botHistory[0]),/another tab/);
   assert.equal(openPractice(disk).state.botHistory.length,3);
 });
+
+import {tradingReport} from '../js/trading-report.js';
+
+test('personal and bot reports isolate owners and distinguish overlapping sessions, partial exits and legacy summaries',()=>{
+  const a=openPractice(storage());
+  a.edit(d=>{
+    const b=d.live.book;
+    execution(b,'stock:TRADER','buy',4,40);
+    execution(b,'stock:TRADER','sell',1,50,10);
+    d.history.push({mode:'live',at,initial:70,value:67,positions:0,fills:4});
+    d.artificial=botAccount();
+    execution(d.artificial.book,'stock:BOT','buy',10,20);
+    const h={...sessionRecord(d.artificial.book,'historical'),runId:'id',rule:'staged'};
+    d.botHistory=[h];
+    switchAccount(d,-1,'Second',1200);
+    execution(d.live.book,'crypto:COIN','short',3,30);
+    execution(d.live.book,'crypto:COIN','cover',3,25,20);
+  });
+  const d=a.state,before=JSON.stringify(d);
+  const manual=tradingReport(d,'manual'),live=manual.groups[0];
+  assert.equal(live.closed,1);
+  assert.equal(live.wins,1);
+  assert.equal(live.fills,4);
+  assert.deepEqual(live.records.map(s=>s.owner),['Second','Main']);
+  assert.ok(Math.abs(live.net-live.realized-live.open+live.financing)<1e-6);
+  assert.equal(manual.legacy.length,1);
+  assert.doesNotMatch(JSON.stringify(manual),/stock:BOT/);
+  const bot=tradingReport(d,'bot',d.botHistory[0]);
+  assert.deepEqual(bot.groups.map(g=>[g.mode,g.fills]),[['live',1],['historical',1]]);
+  assert.doesNotMatch(JSON.stringify(bot),/TRADER|COIN|Second|Main/);
+  assert.equal(JSON.stringify(d),before);
+});
+
+test('unfinished blind sessions cannot be revealed by exporting from a different account',()=>{
+  const a=openPractice(storage()),d=a.state;
+  const b=newBook();
+  execution(b,'stock:HIDDEN','buy',10,15);
+  d.replay={blind:true,index:29,tape:{date:'2026-02-12',bars:Array(32)},book:b};
+  switchAccount(d,-1,'Second',500);
+  const report=tradingReport(d,'manual');
+  assert.equal(report.blind,1);
+  assert.doesNotMatch(JSON.stringify(report),/HIDDEN|2026/);
+  d.others[0].replay.index=31;
+  assert.equal(tradingReport(d,'manual').groups[0].fills,1);
+});
