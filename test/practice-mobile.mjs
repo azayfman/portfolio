@@ -535,6 +535,9 @@ try {
   await page.reload();await connections(1);await tab('trade');
   await view.getByRole('button',{name:'Sell 50%',disabled:true}).waitFor();
   await emit(10100);
+  // The feed repaints on a timer. A hold on the empty chart before
+  // the first rendered candle has no price and must be ignored.
+  await view.locator('canvas[role=slider][aria-valuetext*=", close "]').waitFor();
   await click('Expand chart',view);
   const level=await pressPlot(.35);
   await click('Sell limit');
