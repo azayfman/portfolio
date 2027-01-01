@@ -63,6 +63,9 @@ try{
           await bot.locator('.bot-table').waitFor({timeout:20000});
           const filtered=await bot.locator('.bot-table').innerText();
           assert.ok(filtered.includes('Staged')&&filtered.includes('Filtered'));
+          await bot.getByText('Rising only · 377-session test').click();
+          await bot.getByText(/four best trades left Staged/).waitFor();
+          assert.equal(await reference.isVisible(),false);
           await fits(bot);
           if(process.env.SHOTS) await bot.locator('.bot-comparison').screenshot({path:process.env.SHOTS+'/market-filter.png'});
           await exits.selectOption('agreement');

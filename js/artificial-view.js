@@ -91,10 +91,19 @@ export function artificialView(ctx,morning){
     ...[['Original',-163.24],['Staged',-157.84],['Timed',41.38]].map(([label,v])=>row(label,el('b',{class:tone(v)},change(v)))),
     hint('Timed was developed after this second period had been examined. Adding 0.05% slippage per market fill turned its $41.38 gain into a $76.82 loss.'),
     hint('Each day started with $10,000. Figures include modeled costs. Reconstructed morning lists, later stock listings and missing prices limit these tests.'));
+  const filterResults=el('details',{},el('summary',{},'Rising only · 377-session test'),
+    hint('Jan 2020 – Jun 2021 · Dates held back from the filter search. Each day started with $10,000. Both versions used the same Staged exits and modeled trading costs.'),
+    row('Staged · 214 trades',el('b',{class:'up'},change(217.48))),
+    row('Rising only · 69 trades',el('b',{class:'up'},change(303.05))),
+    hint('Removing each version’s four best trades left Staged up $3.38 and Rising only up $91.50. Rising only had 10 profitable months out of 18.'),
+    hint('On days the eight-stock basket fell at least 0.5%, trades dropped from 63 to 12. Those 12 still contributed $282.20 before removing wins.'),
+    hint('Without the four biggest wins, 0.05% extra slippage per market fill left $11.15. Delaying entries one minute produced a $103.61 loss. Results depend on timing, the stock list and available prices.'));
   const comparisonPlan=()=>exitPlan.value==='timed'?'timed':'staged';
   function showRule(){
     const agreement=rule.value==='agreement';
-    chooseMarket.hidden=chooseExit.hidden=reference.hidden=!agreement;
+    chooseMarket.hidden=chooseExit.hidden=!agreement;
+    reference.hidden=!agreement||filtered();
+    filterResults.hidden=!filtered();
     if(!agreement) reference.open=false;
     text(ruleHint,filtered()?
       'Rising only uses Staged exits. The median stock must be up at least 0.5% since the open and the 3-minute average must match or exceed the 15-minute average. A failed check keeps the bot in cash for the day.':
@@ -107,7 +116,7 @@ export function artificialView(ctx,morning){
   showRule();
   const compareButton=button('Compare four days',compare,'pt-chip');
   const scorecard=el('div',{class:'bot-comparison','aria-live':'polite'});
-  const comparison=el('div',{},chooseRule,chooseExit,chooseMarket,ruleHint,compareButton,scorecard,reference);
+  const comparison=el('div',{},chooseRule,chooseExit,chooseMarket,ruleHint,compareButton,scorecard,reference,filterResults);
   const track=el('div',{class:'bot-track'});
   const results=el('details',{},el('summary',{},'Performance'),track,comparison);
   const detail=el('details',{},el('summary',{},'Strategy & risk'),
@@ -225,7 +234,9 @@ export function artificialView(ctx,morning){
         ...stats.map(s=>s[side].count?net(s[side].mean):el('span',{},'—')),
         el('span',{},label+' hold'),...stats.map(s=>el('span',{},s[side].minutes==null?'—':Math.round(s[side].minutes)+' min')));
     }
-    scorecard.replaceChildren(table,screening&&hint('Staged and Filtered use the same exits. The filter only skips entries, so some dates can match.'),hint('These four examples were used in development. Net includes fees and modeled execution costs. Each day starts with $10,000. Cash days are outside the win count.'));
+    scorecard.replaceChildren(table);
+    if(screening) scorecard.append(hint('Staged and Filtered use the same exits. The filter only skips entries, so some dates can match.'));
+    scorecard.append(hint('These four examples were used in development. Net includes fees and modeled execution costs. Each day starts with $10,000. Cash days are outside the win count.'));
     compareButton.disabled=false;
   }
   function cancelSession(){
