@@ -145,7 +145,15 @@ try{
   await bot.getByText(/1 stock.*9 AM report/).waitFor();
   await page.waitForFunction(()=>window.tape?.readyState===1);
   const tick=async(i,prices,v=2500)=>{
-    await page.clock.setFixedTime(new Date(Date.parse('2026-11-09T14:30:00Z')+i*60000));
+    const stamp=Date.parse('2026-11-09T14:30:00Z')+i*60000;
+    // Advance with a heartbeat between minutes. Jumping 60 seconds with
+    // no packets can trigger the stream's real 45-second disconnect timer
+    // between setting the fixture time and sending the next trade.
+    if(i>0&&Number.isInteger(i)){
+      await page.clock.setFixedTime(new Date(stamp-30000));
+      await page.evaluate(()=>tape.onmessage({data:JSON.stringify({type:'ping'})}));
+    }
+    await page.clock.setFixedTime(new Date(stamp));
     await page.evaluate(([prices,v])=>printStock(prices,v),[prices,v]);
   };
   for(let i=0;i<15;i++){
