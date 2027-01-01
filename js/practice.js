@@ -1,7 +1,7 @@
 // Keep the trade clock and feed independent of the portfolio refresh loop.
 // Every trade goes through the matcher. Only paints and mark-only saves coalesce.
-import {botAccount,decide,holding,botPrint,botExit,pauseEntries} from './artificial.js';
-import {stockSession} from './market.js';
+import {botAccount,decide,explain,holding,botPrint,botExit,pauseEntries} from './artificial.js';
+import {stockSession,marketDay} from './market.js';
 import {disk} from './accounts.js';
 import {el,store,toast} from './core.js';
 import {price} from './math.js';
@@ -39,7 +39,7 @@ function start(){
   let benchmarkBars,paintTimer,queued=false,lastSave=0,lastPaint=0;
   const quote=id=>replay()?replayQuote(run().tape,run().index):quotes[id];
   // null = manual desk, [] = watching history or stopped, ids = live bot.
-  let botIds=null,botHistory;
+  let botIds=null,botHistory,botDay;
   if(state().artificial) pauseEntries(state().artificial);
   const liveBooks=()=>accountsOf(state()).map(a=>a.live.book).concat(state().artificial?.book||[]);
   const monitored=b=>[...activeIds(b),...(b.alerts||[]).map(a=>a.id)];
@@ -186,6 +186,7 @@ function start(){
     liveBar(history[id]??=[],q);
     liveBar(seconds[id]??=[],q,5000);
     const bot=state().artificial;
+    if(botIds?.length&&id===(bot?.focus||botIds[0])) refresh=true;
     if(bot&&(bot.book.positions[id]||bot.plan?.id===id)){
       const n=bot.book.fills.length;
       botPrint(bot,q,now);
@@ -251,7 +252,7 @@ function start(){
     }
     botHistory?.abort();botHistory=null;
     if(ids?.length&&!prior) account.edit(data=>{data.artificial=botAccount();});
-    botIds=ids;
+    botIds=ids;botDay=ids?.length?marketDay(Date.now()):null;
     subscribe();
     if(ids?.length&&store.state.chartKey&&stockSession(Date.now())==='Regular'){
       const signal=(botHistory=new AbortController()).signal;
@@ -272,7 +273,13 @@ function start(){
   }
   function checkBot(now){
     const s=state().artificial,end=Math.floor(now/60000)*60000;
-    if(!s||!botIds?.length||!navigator.onLine||stockSession(now)!=='Regular'||s.decision>=end) return;
+    if(!s||!botIds?.length||!navigator.onLine) return;
+    if(botDay!==marketDay(now)||stockSession(now)!=='Regular'){spectate([]);return;}
+    if(s.plan&&now-s.plan.at>15000){
+      explain(s,now,'Wait','No fresh trade in the 15-second entry window. Skipping the setup.',s.plan.id);
+      s.plan=null;dirty=true;
+    }
+    if(s.decision>=end) return;
     const series={};
     for(const id of botIds){
       if(!eligible(s.book,quotes[id],now)) continue;
@@ -281,7 +288,10 @@ function start(){
     // Allow the first print of the minute to arrive without trading on old data.
     if(!Object.keys(series).length&&now-end<10000) return;
     decide(s,series,end);
-    if(now-end>15000) s.plan=null;
+    if(now-end>15000&&s.plan){
+      explain(s,now,'Wait','Entry window closed. Waiting for the next completed minute.',s.plan.id);
+      s.plan=null;
+    }
     dirty=true;
   }
   function clock(force=false){
@@ -371,7 +381,7 @@ function start(){
     }else if(view) historyFor(run().id);
     view?.reset();clock(true);
   }
-  const ctx={state,replay,run,spectate,botQuote:id=>quotes[id],guideHistory,cancelArchive,done,blind,label,quote,bars,benchmark,block,notify,edit,transact,restart,step,play,pause,
+  const ctx={state,replay,run,spectate,botRunning:()=>!!botIds?.length,botQuote:id=>quotes[id],guideHistory,cancelArchive,done,blind,label,quote,bars,benchmark,block,notify,edit,transact,restart,step,play,pause,
     enableSounds,ping,gap:()=>gap,ack:()=>{gap='';paint();},seconds:()=>replay()?[]:seconds[run().id]||[],
     scan:ids=>{scanIds=ids;subscribe();},series:id=>history[id]||[],status:id=>status[id],
     prints:()=>prints,playing:()=>!!player,watch:fn=>{watcher=fn;},error:()=>failure,historyError:()=>ohlcError};

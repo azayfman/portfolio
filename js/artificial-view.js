@@ -87,7 +87,7 @@ export function artificialView(ctx,morning){
     controls,settings,note,journal,detail,other);
   let live=false,running=false,dead=false,tapes,sim,index,library,bundled,ids=[],timer,renderKey='',logKey,waitingUntil=0,error='';
   const empty=botAccount();
-  let request,download,armedDay,shownLog,partial=[];
+  let request,download,shownLog,partial=[];
   function cancelSession(){
     request?.abort();request=null;
     fetchSession.disabled=sessionDate.disabled=false;text(progress,'');
@@ -154,7 +154,6 @@ export function artificialView(ctx,morning){
         ids=universe();
         ctx.spectate(running?[]:ids);
         running=!running;
-        armedDay=running?marketDay(Date.now()):null;
       }catch(e){error=e.message;}
     }else if(finished()){resetHistory();play();}
     else if(running) pause();else play();
@@ -189,9 +188,7 @@ export function artificialView(ctx,morning){
   journal.ontoggle=renderLog;
   function paint(){
     if(dead) return;
-    if(live&&running&&(marketDay(Date.now())!==armedDay||stockSession(Date.now())!=='Regular')){
-      ctx.spectate([]);pause();
-    }
+    if(live&&running&&!ctx.botRunning()) pause();
     const s=current();
     if(live&&!holding(s)&&!s.plan){
       const fresh=universe();
@@ -199,9 +196,10 @@ export function artificialView(ctx,morning){
         try{if(running) ctx.spectate(fresh);ids=fresh;}catch(e){error=e.message;}
       }
     }
-    const b=s.book,v=totals(b),pnl=v.value-(b.dayBase??b.initial);
+    const b=s.book,v=totals(b);
     const now=live?Date.now():tapes?tapes[0].bars[index][0]+60000:0;
     const open=live&&stockSession(now)==='Regular';
+    const base=live&&b.day!==marketDay(now)?v.value:b.dayBase??b.initial,pnl=v.value-base;
     const held=holding(s),id=held||(live?(ids.includes(s.focus)?s.focus:ids[0]):s.focus||tapes?.[0]?.id);
     const bars=live?(ctx.series(id)||[]).filter(x=>marketDay(x[0])===marketDay(now)&&stockSession(x[0])==='Regular'):
       tapes?.find(t=>t.id===id)?.bars.slice(0,index+1)||[];
@@ -209,10 +207,10 @@ export function artificialView(ctx,morning){
     const stale=live&&(!q||now-q.at>5000);
     const saved=money(v.value);
     if(account.textContent!==saved) account.replaceChildren(saved.slice(0,-3),el('small',{},saved.slice(-3)));
-    text(profit,change(pnl)+' · '+percent(pnl,b.dayBase??b.initial));profit.className=tone(pnl);
+    text(profit,change(pnl)+' · '+percent(pnl,base));profit.className=tone(pnl);
     text(stamp,now?clock.format(now)+' ET':'');
     const closed=!live&&finished();
-    const exits=b.fills.filter(f=>f.closed&&marketDay(f.at)===b.day);
+    const exits=b.fills.filter(f=>f.closed&&marketDay(f.at)===marketDay(now));
     text(status,(live?!open?'Market closed':running?'Watching':'Stopped':closed?'Complete':running?'Playing':'Paused')+' · '+exits.length+' closed');
     text(name,stockName(id)||'Scanning');text(last,px?price(px)+(stale?' · '+clock.format(q?.at||bars.at(-1)[0])+' ET':''):'—');
     const pos=b.positions[held];
