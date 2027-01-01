@@ -1,3 +1,4 @@
+import {openTaxHub} from './tax-hub.js';
 import {onFirstOpen} from './dom.js';
 import {strategyButton} from './strategy-view.js';
 import {companyIndex,phase,labels,WEEK} from './events.js';
@@ -326,7 +327,7 @@ function tradeForm(item, trade, done) {
   words();
   return form;
 }
-function ownSection(item, total, hidden, reveal, redraw) {
+function ownSection(item, total, hidden, back, reveal, redraw) {
   const amount = text => own(text, hidden);
   const q = store.quotes[item.id], box = el('section', {class: 'part'}), held = isHeld(item), s = item.sum;
   if (!item.trades.length) {
@@ -355,6 +356,7 @@ function ownSection(item, total, hidden, reveal, redraw) {
   if (s.usesLots) box.append(el('p',{class:s.lotProblem?'notice':'fine'},s.lotProblem
     ? 'Lot records are incomplete. Check split coverage, dates and purchase prices. Cost and gains are unavailable.'
     : 'Recorded lots determine cost and realized gains. Other sales use oldest purchases first (FIFO).'));
+  if (item.type==='stock') box.append(button('Tax hub',()=>openTaxHub(item.id,()=>openItem(item.id,0,back),hidden),'secondary wide'));
   if (hidden) { box.append(button('Show amounts', reveal)); return box; }
   const history = el('details', {}, el('summary', {}, `Buys and sales (${item.trades.length})`)), rows = el('div', {class: 'inside plain'});
   // Trade forms are independent of the list. Restore just the previous
@@ -475,7 +477,7 @@ export function openItem(id, side = 0, back = null) {
     // Left alone while someone is typing in it.
     if (trades !== item.trades && !mine.querySelector('details[open] form')) {
       trades = item.trades;
-      mine.replaceChildren(ownSection(item, total, hidden, () => { hidden = false; trades = null; draw(); }, deleted => {
+      mine.replaceChildren(ownSection(item, total, hidden, back, () => { hidden = false; trades = null; draw(); }, deleted => {
         undoArea.replaceChildren();
         if (deleted) undoArea.append(el('div', {class: 'notice line'}, deleted.label + ' deleted',
           button('Undo', () => {

@@ -714,3 +714,23 @@ fieldset.stack select { min-width:0; max-width:100%; }
 @media (min-width:1000px) and (max-width:1110px) {
   #tabs button { padding-inline:7px }
 }
+
+/* Tax hub */
+.tax-hub { font-variant-numeric:tabular-nums; overflow-wrap:anywhere }
+.tax-line { display:flex; align-items:center; justify-content:space-between; gap:8px; flex-wrap:wrap }
+.tax-hub .quiet { margin:0; min-height:40px; padding:4px }
+.tax-fields { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,7rem),1fr)); gap:10px }
+.tax-hub label { display:grid; gap:5px; min-width:0; color:var(--soft); font-size:.83rem }
+.tax-hub :is(input,select) { width:100%; min-width:0; max-width:100%; margin:0; color:var(--ink) }
+.tax-hub input[type=date] { appearance:none; min-height:44px }
+.tax-hub [role=status]:empty { display:none }
+.tax-preview { border-block:1px solid var(--line) }
+.tax-preview .stack { padding-block:4px 14px }
+.tax-summary { padding:16px; border-radius:18px; background:var(--sunk) }
+.tax-amount { font:760 1.8rem/1.35 Manrope,system-ui,sans-serif; letter-spacing:-.04em; margin:3px 0 8px }
+.tax-hub .facts { margin:12px 0; gap:10px; grid-template-columns:repeat(auto-fit,minmax(min(100%,6.7rem),1fr)) }
+.tax-summary .facts { border-top:1px solid var(--line); padding-top:12px }
+.tax-lot { padding:14px; border:1px solid var(--line); border-radius:16px }
+.tax-lot .fine { margin-top:5px }
+.tax-term { padding:4px 9px; font-size:.73rem; font-weight:650; border-radius:20px; background:var(--sunk) }
+.tax-term.long { background:var(--mint); color:var(--up) }
