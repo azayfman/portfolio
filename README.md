@@ -267,7 +267,7 @@ The portfolio is stored on the device. Price, search and news requests send symb
 
 ### Choose how to protect a portfolio
 
-**Settings → Screen lock** adds a password prompt on launch and when returning from another app. This is a screen cover. Someone with access to browser storage can remove it or read ordinary portfolios.
+**Settings → Screen lock** adds a password prompt on launch and when returning from another app. Paste your password to unlock immediately, or type it and press Return. Encrypted portfolios use the same gesture. This is a screen cover. Someone with access to browser storage can remove it or read ordinary portfolios.
 
 **Settings → Portfolios → New encrypted portfolio** creates an empty account. The app uses Web Crypto and Web Locks, a random salt, PBKDF2-SHA256 with 600,000 iterations, and AES-256-GCM. It encrypts holdings, provider keys, saved quotes, company facts, recovery copies, custom logos and alert history together. The portfolio name and identifier remain visible. Full chart history and transient feeds reload on each launch. The portfolio password also protects the screen on return. Losing the password can permanently lock you out.
 

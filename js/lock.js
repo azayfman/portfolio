@@ -1,7 +1,7 @@
 // Device-wide screen lock. Only a verification phrase is encrypted.
 // Browser storage and other scripts on the origin remain outside this boundary.
 import {protect,unlock} from './vault.js';
-import {el} from './core.js';
+import {el,unlockForm} from './dom.js';
 
 const key='pf:screen-lock', phrase='Portfolio screen lock';
 function saved() {
@@ -46,21 +46,12 @@ export function lockSettings() {
 }
 
 export function screenLock(dialog,verify) {
-  const password=field(verify?'Portfolio password':'Screen password');
-  const status=el('p',{role:'status',class:'fine'});
-  const submit=el('button',{class:'primary'},'Unlock portfolio');
-  const form=el('form',{class:'stack pad',onsubmit:async e=>{
-    e.preventDefault();
-    const value=password.lastChild.value;
-    password.lastChild.value='';
-    submit.disabled=true;
-    const ok=verify?await verify(value):await correct(value,saved());
-    submit.disabled=false;
-    if (!form.isConnected || document.hidden) return;
-    if (ok) {dialog.close();dialog.remove();}
-    else {status.textContent='Incorrect password. Try again.';password.lastChild.focus();}
-  }},el('h2',{},'Portfolio locked'),password,submit,status);
-  dialog.replaceChildren(form);
+  dialog.replaceChildren(unlockForm({
+    title:'Portfolio locked',label:verify?'Portfolio password':'Screen password',
+    check:verify||((value)=>correct(value,saved())),
+    success(){dialog.close();dialog.remove();},
+    error:'Incorrect password. Try again.'
+  }));
 }
 
 export function watchLock(cover) {

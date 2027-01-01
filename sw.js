@@ -1,7 +1,7 @@
 // Keeps the app itself on the device so it opens with no connection. Prices are not handled here: see js/store.js.
 // VERSION is a fingerprint of the files below. Run "node tools/stamp.mjs" after changing any of them,
 // or installed copies will stay on the old version.
-const VERSION = 'e07909ae2422';
+const VERSION = 'dfb0347bbc9f';
 const FILES = [
   'js/offer-file.js', 'js/report-layout.js', 'js/trading-report.js', 'js/trading-pdf.js', 'js/trading-export.js', 'js/tax-lots.js', 'js/tax-hub.js', 'js/portfolio-report.js', 'js/pdf.js', 'js/portfolio-pdf.js',
   'index.html', 'manifest.webmanifest', 'css/app.css', 'fonts/dm-sans.woff2', 'fonts/manrope.woff2', 'js/pulse.js',
@@ -35,14 +35,14 @@ const DIGESTS = {
   "js/pulse.js": "ZlVzz5KbZ2f+zijgu4drE9+1Q6vuPDENzirjRGl2OdY=",
   "js/import.js": "sTxeHu5X8B5ajid0m0fiqHDlpNJY58iSTRzrv/Xmy5c=",
   "js/statement.js": "ORdc7sN6yhzlhEqXVxRPbUp483kpGVqulciNZ4xRXpg=",
-  "js/accounts.js": "I0cw247USKPYdVBOCVPZPMdmOqMYrjHdw3/9OkI4zG8=",
+  "js/accounts.js": "XAoyg29Rj7huzHafEQJY8iR2SLpRoHsDCxbY0gYJbkU=",
   "js/reports.js": "1R3GuIEtprfRJqFQ0ss0oV9uyRzWAUMuJEdMpepXpb8=",
   "js/cash.js": "7fRwprWN/+9aBWFAIdeOY3qz4J+mUZovOk2VZ94GI/s=",
   "js/insights.js": "y4NlmippD8d4Svi+L5l2jK4PNiuBa6h8uLMZlQXY77A=",
   "js/vault.js": "Ha/mioRtt+bgc/DDwZ7Y23PdM0L5MHEhBF3Anpfz5g4=",
   "js/snapshots.js": "JnrfWUcBsN//MOGwJJLsaT8paqx+wTzSyklNV4Ykf18=",
   "js/encrypted.js": "uvhRgORwGGnWKY8duCCJp+jOpLnk5ainRtkLeHsGOLw=",
-  "js/lock.js": "qeEvufoGFs1MvB+MQj9mBhvNp+Gwq6QQTjUu+Q1Tfj0=",
+  "js/lock.js": "+feYk3ZMBtq87zKgRprWa6XQIj74su2tNxcySoLnMY4=",
   "js/background.js": "MFd1R7DYzLv3sJlYXoFfb8uYUdyks9DxPrHfh6r0ec8=",
   "js/logos.js": "to0mlnHsxq8GzknJjsVXupOPLOBKxwr407XcPTyMY8w=",
   "js/app.js": "uOTlstfllDZh8M/zAjiEvqcpVb0NmTe7ha/VAlSBe0Q=",
@@ -71,7 +71,7 @@ const DIGESTS = {
   "js/market.js": "mK0TWVesh0vNfu5fG2233o/bOqtKkene/1BTi1aV4Vs=",
   "js/daily.js": "kZw+etGicPOBQkf+J45tTrBICqb7zJNTF5QQHMCntBM=",
   "js/core.js": "FmrrI41pBtxkZOOOAe2zHVwoCxNM8QycH97VGPodMyI=",
-  "js/dom.js": "H9kgoXCx9i5RA+akQjMilt0/2uhJIF4skqYfmJcQs94=",
+  "js/dom.js": "G06FnkfNP/NWm5xI1yIKvUVDPDyPh732T1SnnyTGYW4=",
   "js/sheet.js": "ELqa56F7MzSBI1jSgenwXJl07YVcYlWCjdfGTprKBOA=",
   "js/stock.js": "sSX2335gh/AbtFjS04LT9uYeWzSm5/q+7zU3WXyRA7Q=",
   "js/research.js": "yQ0MgcX6De7Y5816epJME6HvK8vFK3zlXaOnglN87ec=",

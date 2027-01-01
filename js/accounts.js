@@ -1,4 +1,4 @@
-import {el,button} from './dom.js';
+import {el,button,unlockForm} from './dom.js';
 import {newVault,openVault,vaultKey} from './encrypted.js';
 // The original portfolio keeps all its existing keys. Each additional
 // portfolio has a separate state, quotes, credentials and recovery history.
@@ -38,26 +38,16 @@ function vaultStatus(state) {
 
 async function login() {
   const dialog=el('dialog',{id:'privacy-cover','aria-label':'Encrypted portfolio',oncancel:e=>e.preventDefault()});
-  const status=el('p',{class:'fine',role:'status'});
-  const password=el('input',{type:'password',required:true,autocomplete:'current-password',autocapitalize:'off'});
-  const submit=el('button',{class:'primary'},'Open encrypted portfolio');
   const supported=!!navigator.locks && !!crypto.subtle;
-  if (!supported) {
-    submit.disabled=true;
-    status.textContent='This browser needs Web Locks and Web Crypto to open encrypted portfolios.';
-  }
   const home=new URL(location.href);
   home.searchParams.delete('portfolio');
   home.hash='';
   return new Promise(resolve=>{
-    const form=el('form',{class:'stack pad',onsubmit:async e=>{
-      e.preventDefault();
-      submit.disabled=true;
-      status.textContent='Opening portfolio…';
-      const secret=password.value;
-      password.value='';
-      try {
-        const vault=await openVault(account.id,secret,localStorage,navigator.locks,vaultStatus);
+    const form=unlockForm({
+      title:'Encrypted portfolio',label:'Portfolio password',
+      unsupported:!supported&&'This browser needs Web Locks and Web Crypto to open encrypted portfolios.',
+      check:secret=>openVault(account.id,secret,localStorage,navigator.locks,vaultStatus),
+      success(vault){
         dialog.close();
         dialog.remove();
         document.getElementById('bar').after(el('div',{id:'vault-status',role:'status',class:'notice',hidden:true}));
@@ -67,13 +57,10 @@ async function login() {
           event.returnValue=true;
         });
         resolve(vault);
-      } catch {
-        status.textContent='Incorrect password or unreadable encrypted data. Nothing was changed.';
-        submit.disabled=false;
-        password.focus();
-      }
-    }},el('h2',{},'Encrypted portfolio'),el('label',{},'Portfolio password',password),status,submit,
-      el('a',{href:home.href},'Return to Main'));
+      },
+      error:'Incorrect password or unreadable encrypted data. Nothing was changed.',
+      extra:el('a',{href:home.href},'Return to Main')
+    });
     dialog.append(form);
     document.body.append(dialog);
     dialog.showModal();

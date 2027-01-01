@@ -301,13 +301,23 @@ try {
   assert.equal(await page.evaluate(s=>JSON.stringify(localStorage).includes(s),secret),false);
   await page.reload();
   const cover=page.locator('#privacy-cover');
-  await cover.getByLabel('Screen password').fill('bad');
-  await click('Unlock portfolio',cover);
+  const paste=async(field,phrase,generic=false)=>{
+    await field.evaluate((input,[value,fallback])=>{
+      input.focus();
+      if(fallback) input.dispatchEvent(new Event('paste',{bubbles:true}));
+      input.value=value;
+      input.dispatchEvent(new InputEvent('input',{bubbles:true,inputType:fallback?'insertText':'insertFromPaste'}));
+    },[phrase,generic]);
+  };
+  const password=cover.getByLabel('Screen password');
+  await password.waitFor();
+  assert.equal(await cover.getByRole('button').count(),0);
+  await paste(password,'bad');
   await cover.getByText('Incorrect password. Try again.').waitFor();
   await page.keyboard.press('Escape');
   assert.equal(await cover.isVisible(),true);
-  await cover.getByLabel('Screen password').fill(secret);
-  await click('Unlock portfolio',cover);
+  assert.equal(await password.inputValue(),'');
+  await paste(password,secret,true);
   await cover.waitFor({state:'hidden'});
   await click('Settings',page);
   if (!await page.getByLabel('Current screen password').isVisible()) await page.locator('#set-lock summary').click();
@@ -321,10 +331,7 @@ try {
     await page.getByLabel('New portfolio password').fill(secret);
     await page.getByLabel('Confirm portfolio password').fill(secret);
     await click('Create encrypted portfolio',page);
-    const unlock=async phrase=>{
-      await page.getByLabel('Portfolio password',{exact:true}).fill(phrase);
-      await click('Open encrypted portfolio',page);
-    };
+    const unlock=phrase=>paste(cover.getByLabel('Portfolio password',{exact:true}),phrase);
     await unlock('incorrect');
     await page.getByText(/Incorrect password or unreadable/).waitFor();
     await unlock(secret);
@@ -377,7 +384,7 @@ try {
     await view.getByText('PRIVTEST',{exact:true}).waitFor();
     await page.evaluate(()=>window.dispatchEvent(new Event('pagehide')));
     await cover.getByLabel('Portfolio password').fill(secret);
-    await click('Unlock portfolio',cover);
+    await cover.getByLabel('Portfolio password').press('Enter');
     await cover.waitFor({state:'hidden'});
   }
   assert.deepEqual(errors,[]);
