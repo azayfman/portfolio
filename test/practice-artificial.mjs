@@ -95,4 +95,32 @@ try{
   assert.deepEqual(errors,[]);
   await fits(view);
   console.log(engine+' Artificial live checks passed');
+  const n=Date.parse('2026-11-06T14:30:00Z');
+  const values=Array.from({length:390},(_,i)=>({datetime:new Date(n+60000*i).toISOString().slice(0,19).replace('T',' '),
+    open:100,close:100,high:101,low:99,volume:10000}));
+  let requested=0;
+  await page.route('https://api.twelvedata.com/time_series?*',route=>{
+    requested++;
+    return route.fulfill({json:{values:requested===1?values.slice(1):values}});
+  });
+  await page.evaluate(async()=>{(await import('./js/core.js')).store.state.chartKey='fixture';});
+  await click('Artificial',header);await click('Historical',bot);
+  await bot.getByRole('button',{name:'Pause'}).waitFor();
+  await bot.getByText('Another trading day').click();
+  await bot.getByLabel('US session date').fill('2026-11-06');
+  await click('Load day',bot);
+  await bot.getByText(/Session incomplete/).waitFor();
+  assert.ok(await bot.getByRole('button',{name:'Play'}).isEnabled());
+  await click('Load day',bot);
+  await bot.getByText(/continue from stock 8/).waitFor();
+  assert.equal(requested,8);
+  await page.clock.setFixedTime(new Date('2026-11-09T14:47:00Z'));
+  await click('Load day',bot);
+  await page.waitForFunction(()=>document.querySelector('.bot-view select')?.value==='download');
+  await click('Next trade',bot);
+  assert.match(await bot.innerText(),/Complete · 0 closed/);
+  assert.equal(requested,9);
+  assert.deepEqual(errors,[]);
+  await fits(view);
+  console.log(engine+' Artificial custom date checks passed');
 } finally {await browser.close();}
