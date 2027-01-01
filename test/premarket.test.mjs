@@ -113,3 +113,43 @@ test('bounded batches only populate requested stocks and dates, skipping unavail
   await loadHistory(['AMD'],archive,{request:async()=>({status:429,ok:false})});
   assert.deepEqual(archive,saved);
 });
+
+test('first report can use 20 prior sessions without blending the 08:56 volume or using future bars',()=>{
+  const days=sessionsThrough(tradingDate,21);
+  const archive=days.map(day=>({day,volumes:{AAA:100000,BBB:100000,CCC:100000,DDD:100000}}));
+  archive[0].volumes={AAA:200001,BBB:200000,CCC:300000};
+  archive.push({day:tradingDate+86400000,volumes:{AAA:20000000}});
+  const r=publish([row('AAA'),row('BBB',9e6),row('CCC',499999),row('DDD')],at,[],null,archive).bundle.report;
+  assert.ok(validReport(r));
+  assert.equal(r.nativeDays,0);
+  assert.equal(r.days,20);
+  assert.equal(r.compared,2);
+  assert.equal(r.backfilled,2);
+  assert.deepEqual(r.pending.map(p=>p.symbol),['DDD']);
+  assert.deepEqual(r.picks.map(p=>p.symbol),['AAA']);
+  const item=r.picks[0];
+  assert.equal(item.samples,20);
+  assert.equal(item.total,2000000);
+  assert.equal(item.volume,500000);
+  assert.equal(item.rvolVolume,200001);
+  assert.equal(relative(item),2.00001);
+  for(const patch of [{rvolSource:'Other'},{rvolVolume:0},{rvolVolume:200000},{rvolVolume:undefined}]){
+    assert.equal(validReport({...r,picks:[{...item,...patch}]}),false);
+  }
+  assert.equal(validReport({...r,version:1}),false);
+  assert.equal(validReport({...r,backfilled:0}),false);
+});
+
+test('select the larger history even when that loses a match and prefer 08:56 on ties',()=>{
+  const days=sessionsThrough(tradingDate,5);
+  const archive=days.map(day=>({day,volumes:{AAA:100000,BBB:100000}}));
+  archive[0].volumes={AAA:200000,BBB:200000};
+  delete archive[4].volumes.BBB;
+  const r=publish([row('AAA'),row('BBB'),row('CCC')],at,last.history,last.bundle.report,archive).bundle.report;
+  assert.ok(validReport(r));
+  assert.equal(r.backfilled,1);
+  assert.deepEqual(r.picks.map(p=>p.symbol),['BBB','CCC']);
+  assert.equal(r.picks[0].samples,3);
+  assert.equal(relative(r.picks[0]),5);
+  assert.equal(r.picks[0].rvolVolume,undefined);
+});

@@ -1,3 +1,4 @@
+import {sessionsThrough} from './premarket-history.mjs';
 import {marketDay,newYork,tradingDay} from '../js/market.js';
 import {snapshotMinute,snapshotTime,validTicker,liquidRange,relative,qualifies,minSamples,maxSamples,validReport} from '../js/premarket.js';
 
@@ -30,7 +31,7 @@ export function listings(feed,at){
   return [...stocks.values()];
 }
 
-export function publish(rows,at,history=[],previous=null){
+export function publish(rows,at,history=[],previous=null,archive=[]){
   if(!snapshotTime(at)) throw Error('Outside the premarket sampling minute');
   if(!Array.isArray(history)||history.length>maxSamples||history.some((h,i)=>!snapshotTime(h.at)||
     marketDay(h.at)>=marketDay(i?history[i-1].at:at)||!h.volumes||Array.isArray(h.volumes)||
@@ -38,8 +39,14 @@ export function publish(rows,at,history=[],previous=null){
     throw Error('Invalid or duplicate volume history');
   if(history.length?(!validReport(previous)||history[0].at!==previous.at):previous!==null)
     throw Error('Volume history and report disagree');
-  const recent=history.filter(h=>marketDay(at)-marketDay(h.at)<=45*86400000);
+  const [today,...prior]=sessionsThrough(marketDay(at),maxSamples+1);
+  const recent=history.filter(h=>prior.includes(marketDay(h.at)));
+  const morning=new Map(archive.map(h=>[h.day,h.volumes]));
+  const backfill=prior.map(day=>morning.get(day)).filter(v=>v&&Object.keys(v).length);
+  const current=morning.get(today);
   const report={version:1,at,active:rows.length,days:recent.length,compared:0,missing:0,picks:[],pending:[]};
+  if(current&&backfill.length) Object.assign(report,{version:2,days:Math.max(recent.length,backfill.length),
+    nativeDays:recent.length,backfilled:0});
   const volumes={};
   for(const row of rows){
     const s=row.symbol;
@@ -47,9 +54,16 @@ export function publish(rows,at,history=[],previous=null){
     if(!liquidRange(row)) continue;
     // An absent reading is unknown, never zero. Compare like-for-like
     // cumulative premarket shares only, leaving today's shares out of the mean.
-    const observed=recent.map(h=>h.volumes[s]).filter(positive);
+    const native=recent.map(h=>h.volumes[s]).filter(positive);
+    const historical=positive(current?.[s])?backfill.map(v=>v[s]).filter(positive):[];
+    // Select by coverage before measuring the ratio. Prefer the more recent
+    // 08:56 cutoff on ties. Never combine share counts from different feeds.
+    const useBars=historical.length>native.length;
+    const observed=useBars?historical:native;
     const item={...row,samples:observed.length,total:observed.reduce((a,b)=>a+b,0)};
+    if(useBars) Object.assign(item,{rvolSource:'Robinhood',rvolVolume:current[s]});
     if(item.samples<minSamples){report.missing++;report.pending.push(item);continue;}
+    if(useBars) report.backfilled++;
     report.compared++;
     if(qualifies(item)) report.picks.push(item);
   }
