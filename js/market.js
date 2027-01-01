@@ -33,7 +33,8 @@ function holidays(y) {
   // A holiday on a Sunday is taken on Monday, and on a Saturday the Friday before, except that New Year's never moves back a year.
   const moved = t => week(t) === 0 ? t + DAY : week(t) === 6 ? t - DAY : t, newYear = utc(y, 1, 1), lastMay = utc(y, 5, 31);
   const list = [week(newYear) === 6 ? 0 : moved(newYear), nth(y, 1, 1, 3), nth(y, 2, 1, 3), easter(y) - 2 * DAY, lastMay - (week(lastMay) + 6) % 7 * DAY,
-    moved(utc(y, 6, 19)), moved(utc(y, 7, 4)), nth(y, 9, 1, 1), nth(y, 11, 4, 4), moved(utc(y, 12, 25))];
+    moved(utc(y, 7, 4)), nth(y, 9, 1, 1), nth(y, 11, 4, 4), moved(utc(y, 12, 25))];
+  if (y >= 2022) list.push(moved(utc(y, 6, 19))); // First exchange observance of Juneteenth
   if (y === 2025) list.push(utc(2025, 1, 9)); // National Day of Mourning
   years.set(y, new Set(list));
   return years.get(y);
