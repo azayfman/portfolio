@@ -43,4 +43,56 @@ try{
     await page.close();
   }
   console.log(engine+' Artificial replay checks passed');
+  const {page,view,sheet,errors,click,fits}=await mobileFixture(browser,390,'dark','2026-11-09T14:30:00Z');
+  const bot=view.locator('.bot-view'),header=page.locator('#bar'),note=bot.locator('.bot-note');
+  const ledger=()=>page.evaluate(()=>JSON.parse(localStorage['pf:practice']));
+  await page.evaluate(async()=>{
+    const {store}=await import('./js/core.js');
+    store.state.key='fixture';
+    localStorage['pf:premarket']=JSON.stringify({version:1,at:Date.parse('2026-11-09T13:56:00Z'),days:20,active:5000,compared:100,missing:0,
+      picks:[{symbol:'TEST',samples:20,total:8000000,average:8000000,volume:1000000,atr:4}],pending:[]});
+    window.WebSocket=class {
+      constructor(){this.readyState=1;queueMicrotask(()=>this.onopen());}
+      send(packet){
+        const {type,symbol}=JSON.parse(packet);
+        if(type==='subscribe'&&symbol==='TEST') window.tape=this;
+      }
+      close(){this.readyState=3;}
+    };
+    window.printStock=(prices,v)=>tape.onmessage({data:JSON.stringify({type:'trade',data:prices.map(p=>({p,s:'TEST',t:Date.now(),v}))})});
+  });
+  await page.locator('[data-tab=trade]').click();
+  await click('Artificial',header);
+  await click('Start live bot',bot);
+  await bot.getByText(/1 stock.*9 AM report/).waitFor();
+  await page.waitForFunction(()=>window.tape?.readyState===1);
+  const tick=async(i,prices,v=2500)=>{
+    await page.clock.setFixedTime(new Date(Date.parse('2026-11-09T14:30:00Z')+i*60000));
+    await page.evaluate(([prices,v])=>printStock(prices,v),[prices,v]);
+  };
+  for(let i=0;i<15;i++){
+    const c=100+i*.16;
+    await tick(i,[c-.12,c-.19,c+.04,c],i===14?5000:2500);
+  }
+  await tick(15,[102.24]);
+  await note.getByText(/Checking the next trade/).waitFor();
+  assert.equal((await ledger()).artificial.book.fills.length,0);
+  await tick(15.01,[102.25]);
+  await note.getByText('Buy · TEST').waitFor();
+  const open=(await ledger()).artificial.book;
+  assert.ok(open.positions['stock:TEST'].qty>0&&open.cash>=0);
+  assert.deepEqual((await ledger()).live.book.fills,[]);
+  await tick(15.02,[101.55]);
+  await note.getByText('Sell · TEST').waitFor();
+  const book=(await ledger()).artificial.book;
+  assert.ok(book.realized<0);
+  assert.deepEqual(book.positions,{});
+  await click('Stop & exit',bot);
+  await click('Live',header);
+  await view.locator('.pt-account').waitFor();
+  assert.equal(await sheet.isVisible(),false);
+  assert.equal((await ledger()).live.book.fills.length,0);
+  assert.deepEqual(errors,[]);
+  await fits(view);
+  console.log(engine+' Artificial live checks passed');
 } finally {await browser.close();}

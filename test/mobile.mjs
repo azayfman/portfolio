@@ -385,3 +385,4 @@ await import('./practice-stats-ui.mjs');
 await import('./practice-market-ui.mjs');
 await import('./practice-morning.mjs');
 await import('./practice-stocks.mjs');
+await import('./practice-artificial.mjs');
