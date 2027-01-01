@@ -206,6 +206,6 @@
 .bot-track { padding:13px; border-radius:14px; background:var(--sunk); margin-bottom:14px }
 .bot-track p:last-child,.bot-view .bot-track .pt-row:last-child { margin-bottom:0 }
 .bot-track .pt-row { font-size:.84rem }
-.bot-table { display:grid; grid-template-columns:1fr 1fr 1fr; align-items:center; gap:8px 2px; font-size:.8rem; margin:12px 0 }
-.bot-table > :not(:nth-child(3n+1)) { text-align:right }
+.bot-table,.bot-history { display:grid; grid-template-columns:1fr 1fr 1fr; align-items:center; gap:8px 2px; font-size:.8rem; margin:12px 0 }
+:is(.bot-table,.bot-history) > :not(:nth-child(3n+1)) { text-align:right }
 .bot-comparison { margin:10px 0; color:var(--soft) }

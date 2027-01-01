@@ -1,7 +1,7 @@
 // Keeps the app itself on the device so it opens with no connection. Prices are not handled here: see js/store.js.
 // VERSION is a fingerprint of the files below. Run "node tools/stamp.mjs" after changing any of them,
 // or installed copies will stay on the old version.
-const VERSION = 'ac0a2f31360d';
+const VERSION = 'd9629a396fec';
 const FILES = [
   'index.html', 'manifest.webmanifest', 'css/app.css', 'fonts/dm-sans.woff2', 'fonts/manrope.woff2', 'js/pulse.js',
   'js/import.js', 'js/statement.js', 'js/accounts.js', 'js/reports.js', 'js/cash.js', 'js/insights.js', 'js/vault.js', 'js/snapshots.js', 'js/encrypted.js', 'js/lock.js', 'js/background.js', 'js/logos.js', 'js/app.js', 'js/theme.js', 'js/store.js', 'js/providers.js', 'js/sync.js', 'js/math.js',
@@ -87,7 +87,7 @@ const DIGESTS = {
   "js/stories.js": "Eq/VNNRubLd570sxUekoOneOx5vCN5eE/zybbh8PytQ=",
   "js/settings.js": "59YCV3eiEwMc+DwBsTC+G2StglsmaoByOzMbABtU6I0=",
   "js/artificial.js": "ZXCIuQTogfu3BmTrP1qpt6Yi0/vxZLdHHVr2Q33f3k4=",
-  "js/artificial-view.js": "E2DSEFc4qzHM6WDU9Cn2uFnvqin0YvxLrvomoh3t3Dc=",
+  "js/artificial-view.js": "vinUeZ8dH56PVB/czE2kXkhIY3MnK6zr6J2cdIzpw7k=",
   "js/premarket.js": "PLqMFzi+tzx/Kt5mq7NVQxH4kAixzs9fddGrd/cQ9mA=",
   "js/practice-morning.js": "LvR2cYXmpFZg7L2g2+62gKUaFRi0Cp0QimqtPLoWLNk=",
   "js/practice-market.js": "QfiR9omcvhkFO5ULOJ5xnZAvANGG7MYD8g7cpQ4afQ0=",
@@ -108,7 +108,7 @@ const DIGESTS = {
   "js/practice-view.js": "pHUzDEh32GS+sgfi92yADclo88igTFBKIMBF7Scxjwc=",
   "js/practice.js": "bBJDnfDCPftsppSuFzpN1Cz0t8IlxBEY6vfMqmkhvAc=",
   "css/practice-market.css": "9g4orJL9EOViTJOOPUBH5PA9vXMgCSAg8iYE6rZ1260=",
-  "css/practice.css": "oxx8MyLPGWvabojtn7p+PtfHgye7x0tyjjYoSwCxQ+E=",
+  "css/practice.css": "5BQew+FYBVW8nmO/cSsRLxEmUIwuhT4FX8ctblpYuXg=",
   "css/practice-chart.css": "5SBeQetw1gDiJsCHwKutKHTHHCuhMaTPVRjGtFC0ReQ=",
   "css/practice-stats.css": "o5B9FsI6ny0Av7Yj+M37wW0YMLa7f4ZkD9spjMDx3IM=",
   "icons/icon-192.png": "oV2sD0Qq+GPlWhWhb7cLGDgyllYU1Mg5dO9ubqVG+XI=",

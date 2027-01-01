@@ -113,6 +113,39 @@ export function artificialView(ctx,morning){
     hint('Removing each version’s four best trades left Staged up $3.38 and Rising only up $91.50. Rising only had 10 profitable months out of 18.'),
     hint('On days the eight-stock basket fell at least 0.5%, trades dropped from 63 to 12. Those 12 still contributed $282.20 before removing wins.'),
     hint('Without the four biggest wins, 0.05% extra slippage per market fill left $11.15. Delaying entries one minute produced a $103.61 loss. Results depend on timing, the stock list and available prices.'));
+  // Fixed historical replays, independent of the four bundled examples.
+  // Key = minutes of entry delay / additional bps per market fill.
+  // Each pair is Standard and Retest net without that strategy's four
+  // best trades. Order is 2018–19, 2020–Jun 2021, Jul 2021–Mar 2026.
+  const stressHistory={
+    '0/0':[-331.31,-284.59,91.5,49.3,1026.78,1393.48],
+    '0/5':[-469.88,-405.6,11.15,-10.62,580.8,1076.88],
+    '0/10':[-574.13,-482.41,-154.41,-61.12,315.72,914.44],
+    '0/15':[-659.15,-553.9,-413.6,-149.84,3.52,624.49],
+    '1/0':[-312.9,-340.95,-103.61,-17.37,1070.07,1320.3],
+    '1/5':[-429.45,-434.27,-162.56,-40.16,723.26,1073.56],
+    '1/10':[-533.38,-503.41,-219.68,-58.67,305.82,795.73],
+    '1/15':[-713.53,-576.66,-416.82,-153.61,11.16,525.35],
+    '2/0':[-447.94,-367.2,-214.32,4.54,1046.03,1273.24],
+    '2/5':[-559.9,-473.59,-289.91,-43.83,689.01,1035.16],
+    '2/10':[-637.78,-530.65,-322.81,-62.64,390.18,781.94],
+    '2/15':[-725.81,-602.19,-383.72,-133.93,29.39,525.98]
+  };
+  const historicalTable=el('div',{class:'bot-history','aria-live':'polite'});
+  const historicalHint=hint('');
+  const retestResults=el('details',{},el('summary',{},'Retest without the four biggest wins'),
+    historicalHint,historicalTable,
+    hint('Both versions lost money in all 12 execution scenarios over 503 previously unused sessions in 2018–19. Retest reduced losses in 10.'),
+    hint('The next 377 sessions had been examined before. The final period was used to choose the rules and excludes four previously identified winning dates in 2025.'),
+    hint('Each row also drops each version’s four largest net wins. Daily accounts started at $10,000. Trading costs, later listings and reconstructed stock lists affect these figures. Results vary across periods.'));
+  function showStress(){
+    const values=stressHistory[delay.value+'/'+extra.value];
+    const labels=['2018–19','Jan 2020 – Jun 2021','Jul 2021 – Mar 2026'];
+    text(historicalHint,'Historical net · '+(assumptions()||'Base costs')+'. Change Execution to compare fills.');
+    historicalTable.replaceChildren(...['Period','Standard','Retest'].map(t=>el('b',{},t)),
+      ...labels.flatMap((label,i)=>[el('span',{},label),
+        ...values.slice(i*2,i*2+2).map(n=>n==null?el('span',{},'No exit'):el('b',{class:tone(n)},change(n)))]));
+  }
   const comparisonPlan=()=>exitPlan.value==='timed'?'timed':'staged';
   function showRule(){
     const agreement=rule.value==='agreement';
@@ -121,6 +154,8 @@ export function artificialView(ctx,morning){
     const retest=selectedRule()==='retest';
     reference.hidden=!agreement||filtered();
     filterResults.hidden=!filtered()||retest;
+    retestResults.hidden=!retest;
+    if(retest) showStress();
     text(stressLabel,'Execution · '+(assumptions()||'Base costs'));
     if(!agreement) reference.open=false;
     text(ruleHint,retest?
@@ -136,7 +171,7 @@ export function artificialView(ctx,morning){
   showRule();
   const compareButton=button('Compare four days',compare,'pt-chip');
   const scorecard=el('div',{class:'bot-comparison','aria-live':'polite'});
-  const comparison=el('div',{},chooseRule,chooseExit,chooseMarket,chooseTiming,ruleHint,stress,compareButton,scorecard,reference,filterResults);
+  const comparison=el('div',{},chooseRule,chooseExit,chooseMarket,chooseTiming,ruleHint,stress,retestResults,compareButton,scorecard,reference,filterResults);
   const track=el('div',{class:'bot-track'});
   const results=el('details',{},el('summary',{},'Performance'),track,comparison);
   const detail=el('details',{},el('summary',{},'Strategy & risk'),

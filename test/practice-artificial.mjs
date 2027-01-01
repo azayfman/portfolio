@@ -75,7 +75,15 @@ try{
           await bot.getByText('Execution · Base costs',{exact:true}).click();
           const lag=bot.getByLabel('Entry delay',{exact:true});
           const extra=bot.getByLabel('Extra slippage per market fill');
+          await bot.getByText('Retest without the four biggest wins',{exact:true}).click();
+          await bot.getByText('+$49.30',{exact:true}).waitFor();
           await lag.selectOption('1');await extra.selectOption('5');
+          await bot.getByText('−$434.27',{exact:true}).waitFor();
+          await bot.getByText('−$40.16',{exact:true}).waitFor();
+          await bot.getByText('−$162.56',{exact:true}).waitFor();
+          await fits(bot);
+          if(process.env.SHOTS) await bot.getByText('Retest without the four biggest wins').locator('..').screenshot({path:process.env.SHOTS+'/study.png'});
+          await bot.getByText('Retest without the four biggest wins',{exact:true}).click();
           await click('Compare four days',bot);
           await bot.locator('.bot-table').waitFor({timeout:20000});
           const comparison=await bot.locator('.bot-table').innerText();
