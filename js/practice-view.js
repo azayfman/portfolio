@@ -4,6 +4,7 @@ import {openSheet,closeSheet} from './sheet.js';
 import {actions,totals,trailing,flatten,liquidation,riskLock,protect} from './practice-engine.js';
 import {exercise,challenge,isExtended,extendedHours,accountName,oneTapActive,oneTapEstimate,oneTapOrder} from './practice-account.js';
 import {practiceChart} from './practice-chart.js';
+import {artificialView} from './artificial-view.js';
 import {marketTools} from './practice-market.js';
 import {stockSession} from './market.js';
 import {practiceStats,equityWidget} from './practice-stats.js';
@@ -141,14 +142,33 @@ export function workspace(ctx){
     const {id,book}=run();
     openSheet('Results',practiceStats({book,blind:ctx.blind(),bars:ctx.bars(),id,mode:ctx.state().mode,benchmark:ctx.benchmark(),edit:ctx.edit}));
   });
+  let spectator;
+  function watchBot(){
+    if(spectator) return;
+    reset();ctx.spectate([]);
+    tools.morning.update(Date.now());
+    spectator=artificialView(ctx,tools.morning);
+    node.classList.add('bot-open');node.append(spectator.node);
+    actionsBar.hidden=true;
+    for(const chip of [live,past,art]) attr(chip,'aria-pressed',String(chip===art));
+    update();scrollTo(0,0);
+  }
   function switchTo(mode){
+    if(spectator){
+      spectator.destroy();spectator.node.remove();spectator=null;
+      node.classList.remove('bot-open');actionsBar.hidden=false;
+      if(location.hash==='#artificial') window.history.replaceState(null,'',location.pathname+location.search);
+      ctx.spectate(null);ctx.restart();update();scrollTo(0,0);
+    }
     if(mode===ctx.state().mode) return;
     if(!ctx.state()[mode]) return replaySetup(ctx);
     try{edit(data=>{data.mode=mode;});ctx.restart();}catch(e){toast(e.message);}
   }
   const live=button('Live',()=>switchTo('live'),'pt-chip'),past=button('Replay',()=>switchTo('replay'),'pt-chip');
-  const mode=el('div',{class:'pt-mode'},live,past);
-  const bar=el('div',{class:'pt-toolbar'},mode,el('div',{class:'pt-tools'},results,settings));
+  const art=button('Artificial',watchBot,'pt-chip');
+  const mode=el('div',{class:'pt-mode'},live,past,art);
+  const actionsBar=el('div',{class:'pt-tools'},results,settings);
+  const bar=el('div',{class:'pt-toolbar'},mode,actionsBar);
   const title=button('Market',()=>replay()?replaySetup(ctx):choose(ctx,tools.morning),'pt-symbol');
   const last=div('price'),spread=div('spread'),source=div('source'),notice=div('notice');
   const goal=div('goal'),desc=hint(''),goalText=el('b');
@@ -236,7 +256,7 @@ export function workspace(ctx){
     }catch(e){toast(e.message);exit.disabled=false;}
   }
   function shortcut(e){
-    if(!run().book.shortcuts||e.defaultPrevented||e.repeat||e.metaKey||e.altKey||e.ctrlKey||
+    if(spectator||!run().book.shortcuts||e.defaultPrevented||e.repeat||e.metaKey||e.altKey||e.ctrlKey||
       e.target.closest?.('input,textarea,select,[contenteditable]')||document.querySelector('dialog[open]')) return;
     const control={b:sides.buy,s:e.shiftKey?sides.short:sides.sell,c:sides.cover,x:exit}[e.key.toLowerCase()];
     if(!control||control.disabled||control.hidden) return;
@@ -332,6 +352,8 @@ export function workspace(ctx){
     }
   }
   function update(){
+    if(spectator){tools.morning.update(Date.now());spectator.update();return;}
+    attr(art,'aria-pressed','false');
     const {id,book:b,tape}=run(),v=totals(b),q=quote(id),p=b.positions[id],blocker=block(id),day=v.value-(b.dayBase??b.initial);
     const priceBars=ctx.bars(),gainValue=v.value-b.initial;
     set(error,'hidden',!ctx.error());text(error,ctx.error());
@@ -424,9 +446,10 @@ export function workspace(ctx){
     else text(blurb,'Monitoring continues across app screens. On return, available 1m candles estimate missed exits. Entries and alerts need live prices. Price limit '+(b.maxAge??5)+'s · US '+(extendedHours(b)?'extended limits':'regular hours')+' · Crypto 24/7.');
   }
   $('bar').append(bar);
+  if(location.hash==='#artificial') queueMicrotask(()=>{if(node.isConnected) watchBot();});
   document.addEventListener('keydown',shortcut);
   return {node,update,reset,destroy:()=>{
     document.removeEventListener('keydown',shortcut);
-    bar.remove();tools.destroy();chart.destroy();curve.destroy();
+    spectator?.destroy();bar.remove();tools.destroy();chart.destroy();curve.destroy();
   }};
 }

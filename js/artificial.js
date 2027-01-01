@@ -84,6 +84,8 @@ export function decide(s,series,end){
     if(held) s.exit='Daily loss limit';
     explain(s,end,'Wait','Daily risk limit reached. No more entries this session.');return;
   }
+  // Keep the sale visible through the minute that triggered it.
+  if(!held&&s.notes[0]?.action==='Sell'&&end-s.notes[0].at<=minute) return;
   const ranked=Object.entries(series).map(([id,bars])=>candidate(id,bars,end)).filter(Boolean).sort((a,b)=>b.score-a.score);
   const choices=ranked.filter(r=>r.buy&&!(s.cooldown[r.id]>end));
   const best=choices[0];

@@ -152,3 +152,45 @@
 @media (min-width:1000px) {
   .pt-quote { grid-template-columns:minmax(0,1fr) minmax(285px,42%); column-gap:16px }
 }
+
+/* Spectator desk */
+.practice.bot-open > :not(.bot-view) { display:none !important }
+.bot-view { max-width:680px; margin:0 auto; padding:6px 0 14px }
+.bot-view>.pt-row { flex-wrap:wrap; gap:6px }
+.bot-view>.pt-row:nth-child(2) { margin:16px 0; line-height:1.22 }
+.bot-view>.pt-row:nth-child(2) b { font-size:.87rem }
+.bot-view select { width:auto; margin:0; min-width:0; max-width:100%; appearance:auto; background:var(--ground); border:1px solid var(--line); border-radius:24px; font:inherit; font-size:.8rem; font-weight:620; padding:6px 9px; min-height:42px }
+.bot-plot { border-top:1px solid var(--line); padding-top:10px }
+.bot-plot strong { font-size:1.2rem; letter-spacing:-.035em }
+.bot-plot canvas { width:100%; height:clamp(145px,26svh,300px); display:block; margin:2px auto 10px }
+.bot-plot .pt-hint { text-align:center }
+.bot-controls { display:flex; align-items:center; gap:7px; margin:14px 0 }
+.bot-controls button { flex:1; padding:0 8px; border-radius:32px; font-weight:700; font-size:.84rem; min-height:44px }
+.bot-primary { background:var(--action); color:var(--on-accent) }
+.bot-controls .pt-chip { background:var(--sunk); color:var(--ink) }
+.bot-note { padding:13px 16px; border-radius:17px; background:var(--sunk); min-height:106px; margin:4px 0 10px }
+.bot-note small { font-size:.77rem; color:var(--soft) }
+.bot-note p { margin-top:3px; line-height:1.42; font-size:.9rem }
+.bot-view details { border-bottom:1px solid var(--line); font-size:.88rem }
+.bot-view summary { color:var(--ink) }
+.bot-view details p { margin-bottom:10px }
+.bot-log { max-height:48svh; overflow:auto; overscroll-behavior:contain }
+.bot-log b { font-size:.81rem }
+@media (max-width:539px) {
+  .pt-toolbar .pt-mode .pt-chip { font-size:.77rem; padding-inline:7px }
+  #bar:has(.pt-toolbar) { column-gap:8px }
+  .bot-view .pt-mode .pt-chip { padding-inline:8px; font-size:.77rem }
+  .bot-view select { padding-inline:6px; font-size:.76rem }
+}
+@media (max-width:370px) {
+  #bar:has(.pt-toolbar) { grid-template-columns:1fr auto; row-gap:4px }
+  .pt-toolbar { display:contents }
+  .pt-toolbar .pt-mode { grid-column:1/-1; grid-row:2 }
+  .pt-toolbar .pt-tools { grid-column:2; grid-row:1 }
+  .pt-toolbar .pt-chip { flex:1 }
+  .bot-view>.pt-row:first-child { gap:2px }
+  .bot-view .pt-mode .pt-chip { padding-inline:5px; font-size:.72rem }
+  .bot-view select { font-size:.71rem; padding-inline:4px }
+  .bot-controls button { font-size:.76rem; padding-inline:4px }
+  .bot-plot canvas { height:clamp(125px,20svh,205px) }
+}

@@ -1,0 +1,46 @@
+import assert from 'node:assert/strict';
+import {createRequire} from 'node:module';
+import {mobileFixture} from './mobile-fixture.mjs';
+const engine=process.env.ENGINE||'chromium';
+const browser=await createRequire(import.meta.url)('playwright')[engine].launch();
+try{
+  for(const [width,theme] of [[320,'light'],[390,'dark']]){
+    const {page,view,sheet,errors,click,fits}=await mobileFixture(browser,width,theme,'2026-11-09T14:30:00Z');
+    page.on('pageerror',e=>console.error(e.message));
+    await page.addInitScript(()=>{window.WebSocket=class {close(){} send(){}};});
+    await page.goto('http://localhost/portfolio/?test=bot#artificial');
+    const bot=view.locator('.bot-view'),header=page.locator('#bar'),note=bot.locator('.bot-note');
+    await bot.getByRole('button',{name:'Pause'}).waitFor();
+    await bot.getByLabel('Historical session').evaluate(select=>{
+      select.value='2026-11-09';
+      select.dispatchEvent(new Event('change'));
+      document.querySelector('.bot-primary').click();
+    });
+    await click('Next trade',bot);
+    await note.getByText('Buy · AMD').waitFor();
+    await fits(bot);await fits(header);await fits(view);
+    await page.keyboard.press('b');
+    assert.equal(await sheet.isVisible(),false);
+    assert.equal(await view.locator('.pt-account').isVisible(),false);
+    if(process.env.SHOTS) await page.screenshot({path:process.env.SHOTS+'/artificial-'+width+'.png'});
+    await click('Next trade',bot);
+    assert.match(await note.innerText(),/Sell · AMD/);
+    await bot.getByLabel('Bot playback speed').selectOption('30');
+    for(let i=0;i<11;i++) await click('Next trade',bot);
+    assert.match(await bot.innerText(),/Complete · 6 closed/);
+    assert.match(await bot.innerText(),/10,015.81/);
+    assert.match(await bot.innerText(),/In cash/);
+    await bot.getByText(/Decision log/).click();
+    await bot.locator('.bot-log').getByText(/Sell AMD/).first().waitFor();
+    await click('Live stocks',bot);
+    assert.match(await note.innerText(),/Finnhub key/);
+    assert.ok(await bot.getByRole('button',{name:'Start live bot'}).isDisabled());
+    await click('Live',header);
+    await view.locator('.pt-account').waitFor();
+    await fits(header);await fits(view);
+    assert.equal(await page.evaluate(()=>location.hash),'');
+    assert.deepEqual(errors,[]);
+    await page.close();
+  }
+  console.log(engine+' Artificial replay checks passed');
+} finally {await browser.close();}
