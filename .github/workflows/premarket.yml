@@ -7,7 +7,7 @@ on:
   workflow_dispatch:
   push:
     branches: [main]
-    paths: [.github/workflows/premarket.yml, tools/premarket.mjs, tools/publish_premarket.mjs, js/premarket.js]
+    paths: [.github/workflows/premarket.yml, tools/premarket.mjs, tools/premarket-history.mjs, tools/publish_premarket.mjs, js/premarket.js]
 permissions:
   contents: write
 concurrency:
@@ -30,6 +30,9 @@ jobs:
             for f in latest history; do
               git show "FETCH_HEAD:$f.json" > "$RUNNER_TEMP/morning/$f.json"
             done
+            if git cat-file -e FETCH_HEAD:baseline.json; then
+              git show FETCH_HEAD:baseline.json > "$RUNNER_TEMP/morning/baseline.json"
+            fi
           else
             code=$?
             [[ $code == 2 ]] || exit "$code"
@@ -50,7 +53,8 @@ jobs:
           git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
           git switch --orphan morning-output
           cp "$RUNNER_TEMP/morning/"*.json .
-          echo 'Premarket screen from TradingView US stocks. Cumulative share counts observed at 08:56 ET. Data may be delayed.' > README.md
+          echo 'US premarket screen. TradingView liquidity, ATR and 08:56 ET volumes. Robinhood 04:00–08:30 ET volume history. RVOL always compares one feed and cutoff. Data may be delayed.' > README.md
+          if [[ -s baseline.json ]]; then git add baseline.json; fi
           git add README.md history.json latest.json
           git commit -qm 'Update the 9 AM Eastern stock screen'
           git push --force origin HEAD:refs/heads/premarket-data
