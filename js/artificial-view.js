@@ -67,10 +67,23 @@ export function artificialView(ctx,morning){
   const log=el('div',{class:'bot-log'}),count=el('summary',{},'Decision log');
   const journal=el('details',{},count,log);
   const settings=button('Set up stock prices →',()=>app.go('settings','prices'),'pt-link');
+  const rule=menu('Replay entry rule',[['opening','Opening strength'],['breakout','Breakout']]);
+  const chooseRule=row(el('label',{for:'bot-rule'},'Replay rule'),rule);
+  rule.id='bot-rule';rule.value='breakout';
+  const compareButton=button('Compare four days',compare,'pt-chip');
+  const scorecard=el('div',{class:'bot-comparison','aria-live':'polite'});
+  const comparison=el('div',{},chooseRule,
+    hint('Changing rules restarts the day. Both use the same eight stocks. The four examples helped develop the rules and cannot establish future returns.'),
+    compareButton,scorecard);
+  const track=el('div',{class:'bot-track'});
+  const results=el('details',{},el('summary',{},'Performance'),track,comparison);
   const detail=el('details',{},el('summary',{},'Strategy & risk'),
-    hint('The bot compares US stocks every minute. It looks for a 10-minute breakout or a recovery above the 5-minute average, with above-average volume and a positive trend. Trades need 15 consecutive minutes of data.'),
+    hint('Opening strength · Replay only. The bot compares the first 30 minutes at 10 AM ET. It needs at least three eligible stocks, 65% rising and a leader up over 1%. It skips a missed window.'),
+    hint('Breakout · Live waits for today’s 9 AM picks. In both modes the rule needs 65% of eligible stocks rising. It looks for a 14-minute high, a gain over 1% since observation began, a 15-minute gain over 0.4% and a close above the volume-weighted mean. A lone qualifying stock can trade.'),
+    hint('Each stock needs 15 consecutive minutes with volume, a price of at least $2 and roughly $4M traded in those minutes. Thin or erratic trading can rule it out. Only completed bars count.'),
     hint('One cash position at a time. Whole shares only, no shorting. Target risk is 0.5% of equity, including modeled costs. Exposure is capped at 50% of cash and 2% of recent average minute volume. Gaps and halts can exceed the planned loss.'),
-    hint('Stops follow volatility. After a gain of one risk unit the stop ratchets up. The bot exits on weakness, near the close or after 45 minutes. It stops entering at a 2% daily loss or eight round trips.'),
+    hint('The stop distance is the larger of 2.3% or six times the average minute range. The target is twice that distance. After a completed gain of one stop distance, the stop trails higher.'),
+    hint('At most one completed trade per day. No entries in the last 15 minutes or after a 2% daily loss. The bot seeks to close two minutes before the bell.'),
     hint('Separate $10,000 ledger. Market fills include a 0.05% fee on each side, 4 bps spread and 1 bp slippage per side. Profit targets use a 0.02% fee. No broker orders.'),
     hint('Live entries run only while watching with a Finnhub key. Leaving or stopping queues an exit. After an interruption, missing prices can delay exits. Historical runs use the same rules and a new balance each time.'),
     watch);
@@ -84,16 +97,80 @@ export function artificialView(ctx,morning){
   const node=el('section',{class:'bot-view'},
     row(source,dates),row(el('div',{},hint('Bot equity'),account,profit),el('div',{},stamp,status)),
     el('div',{class:'bot-plot'},row(name,last),canvas,exposure),
-    controls,settings,note,journal,detail,other);
+    controls,settings,note,results,journal,detail,other);
   let live=false,running=false,dead=false,tapes,sim,index,library,bundled,ids=[],timer,renderKey='',logKey,waitingUntil=0,error='';
   const empty=botAccount();
-  let request,download,shownLog,partial=[];
+  let request,download,shownLog,partial=[],trackKey,comparisonRun=0;
+  const packaged=date=>library.filter(key=>key.endsWith(' '+date)&&liquid.includes(key.split(' ')[0])).map(bundled);
+  const net=value=>el('b',{class:tone(value)},change(value));
+  function performanceRows(){
+    if(!results.open||dead) return;
+    const fills=current().book.fills;
+    if(trackKey?.fills===fills&&trackKey.length===fills.length) return;
+    trackKey={fills,length:fills.length};
+    const exits=fills.filter(f=>f.closed);
+    const sum=fn=>exits.reduce((a,f)=>a+fn(f),0);
+    const wins=sum(f=>Number(f.profit>0));
+    const groups=new Map();
+    for(const f of exits){
+      const label=f.botSetup||'Previous rules';
+      const g=groups.get(label)||{n:0,profit:0,wins:0};
+      g.n++;g.profit+=f.profit;if(f.profit>0) g.wins++;
+      groups.set(label,g);
+    }
+    track.replaceChildren(
+      row(el('b',{},live?'Live · All closed trades':'This replay · Closed trades'),net(sum(f=>f.profit))),
+      exits.length?hint(wins+' of '+exits.length+' profitable · '+(100*wins/exits.length).toFixed(1)+'% wins · '+money(sum(f=>(f.fee||0)+(f.entryFee||0)))+' in fees'):
+        hint('No closed trades yet. Open gains and losses appear in equity.'),
+      live&&Array.from(groups,([label,g])=>row(label+' · '+g.wins+'/'+g.n+' wins',net(g.profit))));
+  }
+  results.ontoggle=performanceRows;
+  function stopComparison(){
+    comparisonRun++;
+    if(compareButton.disabled){
+      compareButton.disabled=false;scorecard.replaceChildren();
+    }
+  }
+  async function compare(){
+    if(dead||live||!library||compareButton.disabled||request) return;
+    pause();paint();
+    const task=++comparisonRun;
+    compareButton.disabled=true;
+    const table=el('div',{class:'bot-table'},el('b',{},'Day'),el('b',{},'Opening'),el('b',{},'Breakout'));
+    const sums=[0,0],wins=[0,0],counts=[0,0],fees=[0,0];
+    const days=[...new Set(library.map(k=>k.split(' ')[1]))].sort();
+    for(const [j,value] of days.entries()){
+      text(scorecard,'Comparing day '+(j+1)+' of '+days.length+'…');
+      const data=packaged(value);
+      table.append(el('span',{},day.format(new Date(value)).split(',')[0]));
+      for(const k of [0,1]){
+        const account=botAccount(),b=account.book;
+        for(let i=-1;i<data[0].bars.length-1;i++){
+          if((i+1)%60===0){
+            await new Promise(done=>setTimeout(done,0));
+            if(dead||comparisonRun!==task) return;
+          }
+          historicalStep(account,data,i,k===1);
+        }
+        const closed=b.fills.some(f=>f.closed);
+        if(closed) counts[k]++;
+        if(b.realized>0) wins[k]++;
+        sums[k]+=b.realized;
+        fees[k]+=b.fills.reduce((v,f)=>v+f.fee,0);
+        table.append(closed?net(b.realized):el('span',{},'Cash'));
+      }
+    }
+    table.append(el('b',{},'Net'),...sums.map(net),el('span',{},'Fees'),...fees.map(v=>el('span',{},money(v))),el('span',{},'Wins'),...wins.map((w,k)=>el('span',{},w+' / '+counts[k])));
+    scorecard.replaceChildren(table,hint('Net includes fees and modeled execution costs. Each day starts with $10,000. Cash days are outside the win count.'));
+    compareButton.disabled=false;
+  }
   function cancelSession(){
     request?.abort();request=null;
     fetchSession.disabled=sessionDate.disabled=false;text(progress,'');
   }
   async function loadSession(){
     if(!sessionDate.reportValidity()||!sessionDate.value||live||request||!library) return;
+    stopComparison();
     const date=sessionDate.value,signal=(request=new AbortController()).signal;
     const rows=partial[0]?.date===date?partial:[];
     partial=[];
@@ -122,10 +199,7 @@ export function artificialView(ctx,morning){
   }
   const finished=()=>!!tapes&&index===tapes[0].bars.length-1;
   const current=()=>live?ctx.state().artificial||empty:sim||empty;
-  const universe=()=>{
-    const today=morning.today();
-    return today.length?today.slice(0,16):liquid.map(s=>'stock:'+s);
-  };
+  const universe=()=>morning.today().slice(0,16);
   function pause(){
     clearInterval(timer);timer=null;running=false;
   }
@@ -141,7 +215,7 @@ export function artificialView(ctx,morning){
     if(untilTrade) pause();
     const before=sim.book.fills.length;
     for(let i=0;i<n&&!finished();i++){
-      index=historicalStep(sim,tapes,index);
+      index=historicalStep(sim,tapes,index,rule.value==='breakout');
       if(sim.book.fills.length!==before){waitingUntil=performance.now()+1800;break;}
     }
     if(finished()) pause();
@@ -152,7 +226,8 @@ export function artificialView(ctx,morning){
       try{
         error='';
         ids=universe();
-        ctx.spectate(running?[]:ids,!!morning.today().length);
+        if(!running&&!ids.length){paint();return;}
+        ctx.spectate(running?[]:ids);
         running=!running;
       }catch(e){error=e.message;}
     }else if(finished()){resetHistory();play();}
@@ -161,13 +236,14 @@ export function artificialView(ctx,morning){
   }
   function resetHistory(){
     pause();waitingUntil=0;renderKey='';
-    tapes=dates.value==='download'?download:library.filter(key=>key.endsWith(' '+dates.value)&&liquid.includes(key.split(' ')[0])).map(bundled);
+    tapes=dates.value==='download'?download:packaged(dates.value);
     sim=botAccount();index=-1;
     step(15);
   }
   function select(useLive){
     if(dead||live===useLive&&liveButton.hasAttribute('aria-pressed')) return;
     if(live&&running) ctx.spectate([]);
+    stopComparison();comparison.hidden=useLive;trackKey=null;
     cancelSession();pause();live=useLive;error='';renderKey='';logKey=null;
     liveButton.setAttribute('aria-pressed',String(live));
     historyButton.setAttribute('aria-pressed',String(!live));
@@ -177,7 +253,7 @@ export function artificialView(ctx,morning){
     else if(!sim&&library){resetHistory();play();}
     paint();
   }
-  dates.onchange=()=>{cancelSession();resetHistory();play();paint();};
+  rule.onchange=dates.onchange=()=>{if(!library) return;stopComparison();cancelSession();resetHistory();play();paint();};
   speed.onchange=()=>{if(running) play();};
   function renderLog(){
     const s=current();
@@ -193,7 +269,7 @@ export function artificialView(ctx,morning){
     if(live&&!holding(s)&&!s.plan){
       const fresh=universe();
       if(ids.join()!==fresh.join()){
-        try{if(running) ctx.spectate(fresh,!!morning.today().length);ids=fresh;}catch(e){error=e.message;}
+        try{if(running) ctx.spectate(fresh);ids=fresh;}catch(e){error=e.message;}
       }
     }
     const b=s.book,v=totals(b);
@@ -215,15 +291,17 @@ export function artificialView(ctx,morning){
     text(name,stockName(id)||'Scanning');text(last,px?price(px)+(stale?' · '+clock.format(q?.at||bars.at(-1)[0])+' ET':''):'—');
     const pos=b.positions[held];
     const size=live?ids.length:tapes?.length||0;
+    const activeRule=(live||rule.value==='breakout')?'Breakout':'Opening strength';
     text(exposure,pos?pos.qty+' shares · Stop '+price(pos.guard.stop)+' · Target '+price(pos.guard.take):
-      'In cash · '+size+' stock'+(size===1?'':'s')+' · '+(live&&morning.today().length?'9 AM report':'US equities'));
+      live&&!size?'Waiting for today’s 9 AM group':'In cash · '+size+' stock'+(size===1?'':'s')+' · '+(live&&morning.today().length?'9 AM report · ':'')+activeRule);
     settings.hidden=!live||!!store.state.key;
     text(control,live?running?'Stop & exit':'Start live bot':closed?'Run again':running?'Pause':'Play');
-    control.disabled=live?!running&&(!open||!navigator.onLine||!store.state.key||!!ctx.error()):!tapes||!!request;
+    control.disabled=live?!running&&(!open||!ids.length||exits.length>0||!navigator.onLine||!store.state.key||!!ctx.error()):!tapes||!!request;
     next.disabled=!tapes||closed||!!request;
     const key=[id,index,live,canvas.clientWidth,canvas.clientHeight,bars.length,bars.at(-1)?.[1],b.fills.length].join('/');
     if(renderKey!==key){renderKey=key;graph(canvas,bars,b.fills.filter(f=>f.id===id));}
-    text(watch,'Stocks · '+(live?ids:tapes?.map(t=>t.id)||[]).map(stockName).join(', ')+(live?'':tapes===download?' · Twelve Data minute bars':' · Marilux minute bars'));
+    text(watch,live&&!size?'No current morning picks.':'Stocks · '+(live?ids:tapes?.map(t=>t.id)||[]).map(stockName).join(', ')+(live?'':tapes===download?' · Twelve Data minute bars':' · Marilux minute bars'));
+    performanceRows();
     const latest=s.notes[0];
     let progressText='';
     if(live&&running&&!held&&(!latest||latest.text.startsWith('Waiting for 15'))){
@@ -239,8 +317,10 @@ export function artificialView(ctx,morning){
     const alert=error||(live&&(ctx.error()||(!navigator.onLine?'Offline. Live decisions are paused.':
       !store.state.key?'Add a Finnhub key to watch live US stocks. Historical sessions work without a key.':
       !open?(held?'Market closed. The exit is queued for a fresh regular-session price.':'US market closed. Switch to Historical to watch a completed session.'):
+      !held&&!size?'No current 9 AM matches. Live entries need today’s list. You can still use Historical.':
+      !running&&exits.length?'Today’s trade is complete. See Performance for results.':
       !running?(held?'Waiting for a fresh price to close the position.':'Press Start to watch the bot trade this session.'):
-      stale?'Waiting for a fresh price for '+stockName(id)+'. '+(ctx.status(id)||''):progressText)));
+      stale&&(!exits.length||held)?'Waiting for a fresh price for '+stockName(id)+'. '+(ctx.status(id)||''):progressText)));
     const action=alert?'Wait':latest?.action||'Wait';
     const head=action+(!alert&&latest?.id?' · '+stockName(latest.id):'');
     text(tag,head);tag.className=action==='Sell'?'down':action==='Buy'?'up':'';
@@ -261,5 +341,5 @@ export function artificialView(ctx,morning){
     dates.replaceChildren(...values.map(value=>el('option',{value},day.format(new Date(value)))));
     if(!live){resetHistory();play();paint();}
   }).catch(()=>{if(!dead){error='Session unavailable. Reload the app to try again.';paint();}});
-  return {node,update:paint,destroy(){dead=true;cancelSession();pause();observer.disconnect();}};
+  return {node,update:paint,destroy(){dead=true;stopComparison();cancelSession();pause();observer.disconnect();}};
 }

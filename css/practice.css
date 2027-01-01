@@ -197,3 +197,9 @@
 .bot-view details .pt-row { flex-wrap:wrap; margin-bottom:10px }
 .bot-view details input[type=date] { width:auto; min-width:0; max-width:100%; margin:0 }
 .bot-view details .pt-chip { background:var(--mint); color:var(--up); min-height:44px }
+.bot-track { padding:13px; border-radius:14px; background:var(--sunk); margin-bottom:14px }
+.bot-track p:last-child,.bot-view .bot-track .pt-row:last-child { margin-bottom:0 }
+.bot-track .pt-row { font-size:.84rem }
+.bot-table { display:grid; grid-template-columns:1fr 1fr 1fr; align-items:center; gap:8px 2px; font-size:.8rem; margin:12px 0 }
+.bot-table > :not(:nth-child(3n+1)) { text-align:right }
+.bot-comparison { margin:10px 0; color:var(--soft) }

@@ -11,6 +11,18 @@ try{
     await page.goto('http://localhost/portfolio/?test=bot#artificial');
     const bot=view.locator('.bot-view'),header=page.locator('#bar'),note=bot.locator('.bot-note');
     await bot.getByRole('button',{name:'Pause'}).waitFor();
+    await bot.getByText('Performance',{exact:true}).click();
+    assert.equal(await bot.getByLabel('Replay entry rule').inputValue(),'breakout');
+    await click('Compare four days',bot);
+    await bot.locator('.bot-table').waitFor({timeout:20000});
+    const table=await bot.locator('.bot-table').innerText();
+    assert.match(table,/Cash/);assert.match(table,/3 of 4|3 \/ 4/);
+    assert.match(table,/\+\$102.57/);
+    assert.match(table,/−\$6.34/);
+    await fits(bot);
+    if(process.env.SHOTS) await bot.locator('.bot-comparison').screenshot({path:process.env.SHOTS+'/comparison-'+width+'.png'});
+    await bot.getByLabel('Replay entry rule').selectOption('opening');
+    await bot.getByText('Performance',{exact:true}).click();
     await bot.getByLabel('Historical session').evaluate(select=>{
       select.value='2026-11-09';
       select.dispatchEvent(new Event('change'));
@@ -34,6 +46,11 @@ try{
     await bot.locator('.bot-log').getByText(/Sell TSLA/).first().waitFor();
     await click('Live stocks',bot);
     assert.match(await note.innerText(),/Finnhub key/);
+    assert.ok(await bot.getByRole('button',{name:'Start live bot'}).isDisabled());
+    await click('Historical',bot);
+    await page.evaluate(async()=>{(await import('./js/core.js')).store.state.key='fixture';});
+    await click('Live stocks',bot);
+    await note.getByText(/No current 9 AM matches/).waitFor();
     assert.ok(await bot.getByRole('button',{name:'Start live bot'}).isDisabled());
     await click('Live',header);
     await view.locator('.pt-account').waitFor();
@@ -86,8 +103,12 @@ try{
   await note.getByText('Sell · TEST').waitFor();
   const book=(await ledger()).artificial.book;
   assert.ok(book.realized<0);
+  await bot.getByText('Performance',{exact:true}).click();
+  assert.match(await bot.locator('.bot-track').innerText(),/0 of 1 profitable/);
+  assert.equal(await bot.getByLabel('Replay entry rule').isVisible(),false);
   assert.deepEqual(book.positions,{});
   await click('Stop & exit',bot);
+  assert.equal(await bot.getByRole('button',{name:'Start live bot'}).isEnabled(),false);
   await click('Live',header);
   await view.locator('.pt-account').waitFor();
   assert.equal(await sheet.isVisible(),false);

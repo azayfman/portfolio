@@ -1,7 +1,7 @@
 // Keeps the app itself on the device so it opens with no connection. Prices are not handled here: see js/store.js.
 // VERSION is a fingerprint of the files below. Run "node tools/stamp.mjs" after changing any of them,
 // or installed copies will stay on the old version.
-const VERSION = 'f861c08885da';
+const VERSION = 'cc814e23f32e';
 const FILES = [
   'index.html', 'manifest.webmanifest', 'css/app.css', 'fonts/dm-sans.woff2', 'fonts/manrope.woff2', 'js/pulse.js',
   'js/import.js', 'js/statement.js', 'js/accounts.js', 'js/reports.js', 'js/cash.js', 'js/insights.js', 'js/vault.js', 'js/snapshots.js', 'js/encrypted.js', 'js/lock.js', 'js/background.js', 'js/logos.js', 'js/app.js', 'js/theme.js', 'js/store.js', 'js/providers.js', 'js/sync.js', 'js/math.js',
@@ -87,7 +87,7 @@ const DIGESTS = {
   "js/stories.js": "Eq/VNNRubLd570sxUekoOneOx5vCN5eE/zybbh8PytQ=",
   "js/settings.js": "59YCV3eiEwMc+DwBsTC+G2StglsmaoByOzMbABtU6I0=",
   "js/artificial.js": "lh8wkrC/3XhDpx7UkGIlQBjDW4PDGFCFFhuFwFAzZ/E=",
-  "js/artificial-view.js": "v5IaL/7jRdHidmO/zJYc15oYi+MCqWO0Qb5bZgvOrOA=",
+  "js/artificial-view.js": "SGIPFKwf+7lRhW3cD3Fzq0BZMt/6vn3K9JF4k80wl5U=",
   "js/premarket.js": "PLqMFzi+tzx/Kt5mq7NVQxH4kAixzs9fddGrd/cQ9mA=",
   "js/practice-morning.js": "LvR2cYXmpFZg7L2g2+62gKUaFRi0Cp0QimqtPLoWLNk=",
   "js/practice-market.js": "QfiR9omcvhkFO5ULOJ5xnZAvANGG7MYD8g7cpQ4afQ0=",
@@ -106,9 +106,9 @@ const DIGESTS = {
   "js/practice-stats.js": "Z5EgzF3useEeheM0Y+wSgd1brWTXEaVL7vzzyLerriM=",
   "js/practice-ticket.js": "QBWAiGPQpMIzXOCUVnW2WXjVT9FQvODP2ODGtOrGLTI=",
   "js/practice-view.js": "CZZdknYsMDQvXBY5EgOkROn+9DdcuFD1XLFweUEG4kI=",
-  "js/practice.js": "PDHGNTCPcggsFYTwrScbXlk7RHx9gyv5O4+GzscLlGc=",
+  "js/practice.js": "wS4UnpSPsLA9haX6iDeaH0mwPjeBK6ffgQyPtjyUF3g=",
   "css/practice-market.css": "9g4orJL9EOViTJOOPUBH5PA9vXMgCSAg8iYE6rZ1260=",
-  "css/practice.css": "gc3bAl85YRxiIhi+aH7EzeebhcuSwIiAUzDHDuK5wqs=",
+  "css/practice.css": "M6JW9yZzhK0ytMZmT5Nqn9vcZVyFuTVQ9QPdG8vUXNo=",
   "css/practice-chart.css": "5SBeQetw1gDiJsCHwKutKHTHHCuhMaTPVRjGtFC0ReQ=",
   "css/practice-stats.css": "o5B9FsI6ny0Av7Yj+M37wW0YMLa7f4ZkD9spjMDx3IM=",
   "icons/icon-192.png": "oV2sD0Qq+GPlWhWhb7cLGDgyllYU1Mg5dO9ubqVG+XI=",

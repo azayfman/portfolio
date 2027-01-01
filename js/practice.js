@@ -39,7 +39,7 @@ function start(){
   let benchmarkBars,paintTimer,queued=false,lastSave=0,lastPaint=0;
   const quote=id=>replay()?replayQuote(run().tape,run().index):quotes[id];
   // null = manual desk, [] = watching history or stopped, ids = live bot.
-  let botIds=null,botHistory,botDay,reportList=false;
+  let botIds=null,botHistory,botDay;
   if(state().artificial) pauseEntries(state().artificial);
   const liveBooks=()=>accountsOf(state()).map(a=>a.live.book).concat(state().artificial?.book||[]);
   const monitored=b=>[...activeIds(b),...(b.alerts||[]).map(a=>a.id)];
@@ -238,7 +238,7 @@ function start(){
     if(feed) feed.update(ids);
     else feed=connectPractice({ids,key,extended,onQuote,onDepth,onStatus:(id,text)=>{status[id]=text;paintSoon();}});
   }
-  function spectate(ids,report=false){
+  function spectate(ids){
     if(ids!==null){
       pause();cancelArchive();controller?.abort();
     }
@@ -252,7 +252,7 @@ function start(){
     }
     botHistory?.abort();botHistory=null;
     if(ids?.length&&!prior) account.edit(data=>{data.artificial=botAccount();});
-    reportList=report;botIds=ids;botDay=ids?.length?marketDay(Date.now()):null;
+    botIds=ids;botDay=ids?.length?marketDay(Date.now()):null;
     subscribe();
     if(ids?.length&&store.state.chartKey&&stockSession(Date.now())==='Regular'){
       const signal=(botHistory=new AbortController()).signal;
@@ -289,7 +289,7 @@ function start(){
     }
     // Allow the first print of the minute to arrive without trading on old data.
     if(!Object.keys(series).length&&now-end<10000) return;
-    decide(s,series,end,reportList);
+    decide(s,series,end,true);
     if(now-end>15000&&s.plan){
       explain(s,now,'Wait','Entry window closed. Waiting for the next completed minute.',s.plan.id);
       s.plan=null;
