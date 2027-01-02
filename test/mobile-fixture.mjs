@@ -2,8 +2,8 @@ import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
 
 // Synthetic portfolio, browser-local routes only.
-export async function mobileFixture(browser,width=320,colorScheme='light',fixedTime=null) {
-  const page = await browser.newPage({colorScheme,locale:'en-US',timezoneId:'America/New_York',viewport:{width,height:740},isMobile:true,hasTouch:true,
+export async function mobileFixture(browser,width=320,colorScheme='light',fixedTime=null,{desktop=false}={}) {
+  const page = await browser.newPage({colorScheme,locale:'en-US',timezoneId:'America/New_York',viewport:{width,height:740},isMobile:!desktop,hasTouch:!desktop,
     reducedMotion:'reduce',serviceWorkers:'block'});
   const errors = [];
   page.on('pageerror', e=>errors.push(e.message));

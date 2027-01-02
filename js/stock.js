@@ -454,7 +454,10 @@ export function findSymbol(){
       el('span',{class:'who'},el('b',{},item.symbol),el('small',{},store.nameOf(item)||
         (item.type==='crypto'?'Crypto':'Stock or ETF'))),
       el('small',{class:'fine'},item.group||'')
-    ],()=>{if(store.find(item.id)) openItem(item.id);else filter();},'row'))));
+    ],()=>{
+      if(store.find(item.id)) openItem(item.id,0,null,store.state.items.map(i=>i.id));
+      else filter();
+    },'row'))));
   }
   panel.addEventListener('keydown',event=>{
     if(event.isComposing||event.ctrlKey||event.metaKey||event.altKey) return;
@@ -473,7 +476,7 @@ export function findSymbol(){
   input.focus({preventScroll:true});
 }
 
-export function openItem(id, side = 0, back = null) {
+export function openItem(id, side = 0, back = null, sequence = app.order) {
   drawCharts();
   const compare = {ids: []}; // comparisons belong to this opening of this stock
   const first = store.find(id), crypto = first.type === 'crypto', about = el('div'), f = store.facts[id];
@@ -534,8 +537,8 @@ export function openItem(id, side = 0, back = null) {
     }
   }
   draw();
-  const order = app.order.includes(id) ? app.order.filter(i => store.find(i)) : store.state.items.map(i => i.id), at = order.indexOf(id);
-  const step = order.length > 1 ? by => openItem(order[(at + by + order.length) % order.length], by, back) : null;
+  const order = sequence.includes(id) ? sequence.filter(i => store.find(i)) : store.state.items.map(i => i.id), at = order.indexOf(id);
+  const step = order.length > 1 ? by => openItem(order[(at + by + order.length) % order.length], by, back, order) : null;
   const overview=el('div',{class:'symbol-overview'},back ? button('Back to activity', back, 'quiet') : null,
     store.nameOf(first) ? el('p', {class: 'fine'}, store.nameOf(first)) : null,
     top, chart, strategyButton(first,()=>openItem(id,0,back)));

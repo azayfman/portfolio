@@ -1,6 +1,6 @@
 # Portfolio
 
-A personal stock and crypto tracker for the Home Screen. It opens without a connection, showing the last prices it saved, and refreshes as soon as a connection returns.
+A personal stock and crypto tracker for desktop and mobile browsers. It opens without a connection, showing the last prices it saved, and refreshes as soon as a connection returns.
 
 ## Using this release
 
@@ -33,6 +33,16 @@ Date,Action,Symbol,Description,Quantity,Price,Fees & Comm,Amount
 - **Charts** support date windows, expanded view, price bars, candlesticks where available, a percentage axis, trade and split markers, and on individual securities, moving averages, Bollinger Bands (20 closes, two population standard deviations), logarithmic scaling, RSI, MACD, volume, earnings and ex-dividend markers and up to three comparisons. Use Dates → Measure to connect two available closes and see the change over that window. Approximate VWAP weights typical bar prices by volume starting at the left edge of the window. Each period uses one available sample. Zooming into sparse historical data does not create new observations.
 - **Screener** supports saved screens, a sector heatmap and liquidity, event, annual revenue growth, profitability and risk filters. Look for Financials & SEC filings in stock details when covered. Follow a rumor to review possible updates under News. A shared company and topic can still connect unrelated stories. Outlet counts do not establish independent confirmation. Headline tone does not predict a trade outcome.
 - **Outlook** uses completed aligned dates. The refreshed model uses trailing liquidity selection. The app withholds the annual fund estimate because its intended 80% range covered only about 34% of outcomes in the weakest test year.
+
+## Desktop Chrome and Safari
+
+Open [Portfolio](https://azayfman.github.io/portfolio/) in a current browser. The layout follows the window width. At 800 pixels the navigation moves to the top. Wider windows put position details next to the chart and show a separate column for market updates, trading orders or bot decisions.
+
+- Press **/** or click the magnifying glass to find a saved symbol by ticker or name. Press **Enter** for the first match or use the up and down arrows to select one. When the stock heading has focus, the left and right arrows switch symbols.
+- On a Trade chart, right-click a price to see order choices. You can also focus the chart, choose a bar with the arrow keys and press **Enter** to use its closing price. Opening these choices never submits an order.
+- Hold **Ctrl** or **⌘** and scroll over a chart to zoom around the pointer. Scroll sideways to pan while zoomed. Normal vertical scrolling still moves the page.
+
+Portfolios stay in the browser profile that created them. To move data between a phone, Chrome or Safari, use a protected backup under **Settings → Backup**. Review the destination portfolio before restoring. A PDF is for reading and cannot restore the portfolio.
 
 ## Install on an iPhone or iPad
 

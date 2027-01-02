@@ -52,7 +52,7 @@ export function row(item, held = null) {
       el('span',{class:'position-extra'},el('small',{},'Price'),quote?price(quote.price):'–')
     ] : [
       el('span',{class:'quote-time'},quote?.at?when(quote.at):'–'),
-      el('span',{class:'quote-change '+tone(move)},move===null?'–':change(quote.price-quote.prev,quote.price<1))
+      el('span',{class:'quote-change '+tone(move??0)},move===null?'–':change(quote.price-quote.prev,quote.price<1))
     ],
     el('span', {class: 'figures'},
       quote && (!held || p) ? glow(el('b', {}, held ? own(money(p.value)) : price(quote.price)), item.id, quote.price) : el('b', {}, '\u2013'),

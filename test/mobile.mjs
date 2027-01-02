@@ -1,4 +1,5 @@
 import {checkTaxHub} from './tax-hub.mjs';
+import {checkDesktop} from './desktop.mjs';
 import {mobileFixture} from './mobile-fixture.mjs';
 import {checkPortfolioPDF} from './portfolio-pdf.mjs';
 // Narrow touch layout and private-account regressions. No external network.
@@ -425,6 +426,8 @@ try {
   await checkPortfolioPDF(browser);
   await checkTaxHub(browser);
   console.log(engine+' mobile checks passed');
+  await checkDesktop(browser);
+  console.log(engine+' desktop checks passed');
 } finally { await browser.close(); }
 
 // Exercise the separate simulator in the same engines as portfolio editing.
