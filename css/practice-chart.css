@@ -146,3 +146,5 @@ html:has(.pc-expanded) #note { z-index:31; bottom:auto; top:32dvh; max-width:cal
 .pc-method label { align-items:center; color:var(--ink); font-size:.8rem }
 .pc-method select { width:auto; min-width:88px; min-height:40px; background:var(--surface); padding:4px 8px; appearance:auto; margin:0 }
 .pc-method .pc-result { color:var(--ink); margin-top:8px }
+
+@media (hover:none) and (pointer:coarse) { .pc-desktop-help { display:none } }

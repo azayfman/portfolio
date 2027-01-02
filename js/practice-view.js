@@ -282,7 +282,8 @@ export function workspace(ctx){
     el('h3',{},'Open orders'),pending,el('h3',{},'Latest fills'),recent,blurb);
   const error=el('p',{class:'error',role:'alert'});
   const reminder=hint('Switch to Live for the 9 AM report.');
-  const node=el('div',{class:'practice'},error,gap,accountLine,history,risk,reminder,tools.morning.node,el('div',{class:'pt-desk'},market,sidebar));
+  const overview=el('div',{class:'pt-overview'},accountLine,history,risk,reminder,tools.morning.node);
+  const node=el('div',{class:'practice'},error,gap,overview,el('div',{class:'pt-desk'},market,sidebar));
   let listKey='',orderKey='',fillKey='',marks=[],lastChart=[];
   function reset(){pressed=lastTap=shown=null;tools.reset();chart.collapse();lastChart=[];listKey=orderKey=fillKey='';lastPrint=null;prints.replaceChildren();}
   function focus(id){

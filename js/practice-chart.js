@@ -225,7 +225,7 @@ export function practiceChart(options={}){
   const canvas=el('canvas',{role:'slider',tabindex:0,'aria-label':'Price chart, Eastern time',
     'aria-valuemin':1,'aria-valuemax':1,'aria-valuenow':1,'aria-valuetext':'Waiting for prices'});
   if(options.onPrice){
-    canvas.setAttribute('aria-description','Hold still to trade at a price. Press Enter to use the selected close.');
+    canvas.setAttribute('aria-description','Right-click or hold still to see orders at a price. Press Enter to use the selected close.');
     canvas.setAttribute('aria-keyshortcuts','Enter');
   }
   const ctx=canvas.getContext('2d');
@@ -274,7 +274,8 @@ export function practiceChart(options={}){
     group('Additional overlays',average,toggle('Bands','Bollinger bands, 20 bars and two standard deviations','bands'),
       toggle('Grid','Horizontal grid lines','grid')),
     el('div',{class:'pc-periods'},windows('fast','EMA',[5,8,9,12,20,21,26,50]),windows('slow','SMA',[10,20,50,100,200])),
-    el('p',{},'Seconds use captured live trades. Averages use the selected bar length. Bands show two standard deviations around the 20-bar mean. VWAP uses available volume in loaded history. Missing bars are skipped.'+(options.onPrice?' Hold still on a price to open order choices. Drag to inspect candles.':'')));
+    el('p',{},'Seconds use captured live trades. Averages use the selected bar length. Bands show two standard deviations around the 20-bar mean. VWAP uses available volume in loaded history. Missing bars are skipped.'+(options.onPrice?' Hold still or right-click a price for order choices. Drag to inspect candles.':'')),
+    el('p',{class:'pc-desktop-help'},'Scroll sideways to pan. Hold Ctrl or ⌘ and scroll to zoom around the pointer. Use the arrow keys to inspect bars.'));
   const settings=control(icon('M3 7h8m5 0h5M3 17h4m5 0h9M11 7a2.5 2.5 0 1 0 5 0 2.5 2.5 0 1 0-5 0M7 17a2.5 2.5 0 1 0 5 0 2.5 2.5 0 1 0-5 0'),
     'Chart settings',()=>{panel.hidden=!panel.hidden;settings.setAttribute('aria-expanded',String(!panel.hidden));});
   settings.setAttribute('aria-expanded','false');
@@ -690,13 +691,17 @@ export function practiceChart(options={}){
     const [a,b]=[...held.values()];
     return Math.max(1,Math.hypot(a.x-b.x,a.y-b.y));
   }
+  function selectedPrice(e,x,rect){
+    if(!options.onPrice||draft||!geometry||x<0||x>geometry.width) return;
+    const y=e.clientY-rect.top,{top,bottom,high,low}=geometry;
+    if(y<top||y>bottom) return; // Volume bars and time labels have no price.
+    return high-(y-top)/(bottom-top)*(high-low);
+  }
   // Arm only on the original down event. A scrub that returns to its
   // starting point or a pinch that loses a finger can never rearm it.
   function armPrice(e,x,rect){
-    if(!options.onPrice||draft||e.isPrimary===false||x<0||x>geometry.width) return;
-    const y=e.clientY-rect.top,{top,bottom,high,low}=geometry;
-    if(y<top||y>bottom) return; // Volume bars and time labels have no price.
-    const level=high-(y-top)/(bottom-top)*(high-low);
+    if(e.isPrimary===false) return;
+    const level=selectedPrice(e,x,rect);
     if(!(level>0)) return;
     const pending=press={pointer:e.pointerId,x:e.clientX,y:e.clientY,scale:geometry,level};
     pending.timer=setTimeout(()=>{
@@ -716,11 +721,38 @@ export function practiceChart(options={}){
   document.addEventListener('pointerdown',otherPointer,true);
   document.addEventListener('visibilitychange',cancelPress);
   window.addEventListener('blur',cancelPress);
-  canvas.addEventListener('contextmenu',e=>{if(options.onPrice) e.preventDefault();});
+  canvas.addEventListener('contextmenu',e=>{
+    if(!options.onPrice) return;
+    e.preventDefault();
+    // Touch uses the movement-checked timer above. A desktop secondary
+    // click opens the same choices, including on a Mac with Control-click.
+    if(dead||held.size||e.pointerType==='touch'||(e.button!==2&&!e.ctrlKey)||
+       document.hidden||document.querySelector('dialog[open]')) return;
+    const rect=canvas.getBoundingClientRect();
+    const level=selectedPrice(e,e.clientX-rect.left,rect);
+    if(level>0) options.onPrice(data.id,level);
+  });
+  canvas.addEventListener('wheel',e=>{
+    if(!geometry||dead||draft||held.size) return;
+    const {width,step,count,start}=geometry;
+    const unit=e.deltaMode===1?16:e.deltaMode===2?width:1;
+    if((e.ctrlKey||e.metaKey)&&e.deltaY){
+      e.preventDefault();
+      const anchor=clamp((e.clientX-canvas.getBoundingClientRect().left)/width,0,1);
+      zoom(Math.exp(clamp(e.deltaY*unit*.009,-1,1)),anchor);
+    }else if(Math.abs(e.deltaX)>Math.abs(e.deltaY)&&count<bars.length){
+      e.preventDefault();
+      const distance=Math.max(1,Math.round(Math.abs(e.deltaX)*unit/step));
+      const right=clamp(start+count+Math.sign(e.deltaX)*distance,count,bars.length);
+      end=right===bars.length?null:bars[right-1][0];
+      cursor=null;
+      schedule();
+    }
+  },{passive:false});
   // Prevent the app's global pull-to-refresh from starting on the plot.
   canvas.addEventListener('touchstart',e=>e.stopPropagation(),{passive:true});
   canvas.addEventListener('pointerdown',e=>{
-    if(!geometry || held.size>=2 || e.button!==0) return;
+    if(!geometry || held.size>=2 || e.button!==0 || (e.ctrlKey&&e.pointerType==='mouse')) return;
     const rect=canvas.getBoundingClientRect(),x=e.clientX-rect.left;
     canvas.setPointerCapture(e.pointerId);
     held.set(e.pointerId,{x,y:e.clientY});

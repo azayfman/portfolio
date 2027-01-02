@@ -66,7 +66,7 @@ export function artificialView(ctx,morning){
   const tag=el('strong'),message=el('p'),when=el('small');
   const note=el('div',{class:'bot-note',role:'status','aria-live':'polite'},row(tag,when),message);
   const log=el('div',{class:'bot-log'}),count=el('summary',{},'Decision log');
-  const journal=el('details',{},count,log);
+  const journal=el('details',{open:matchMedia('(min-width:1000px)').matches},count,log);
   const settings=button('Set up stock prices →',()=>app.go('settings','prices'),'pt-link');
   const rule=menu('Replay entry rule',Object.entries(ruleNames).filter(([key])=>!['staged','timed','filtered','retest'].includes(key)));
   const chooseRule=row(el('label',{for:'bot-rule'},'Replay rule'),rule);
@@ -200,10 +200,12 @@ export function artificialView(ctx,morning){
     hint('Load a completed session for the same eight US stocks. This uses up to eight Twelve Data requests. All eight need complete one-minute prices and volume.'),
     row(sessionDate,fetchSession),progress);
   const saveWarning=el('p',{class:'pt-hint',role:'alert',hidden:true});
-  const node=el('section',{class:'bot-view'},
+  const stage=el('div',{class:'bot-stage'},
     row(source,dates),row(el('div',{},hint('Bot equity'),account,profit),el('div',{},stamp,status)),
     el('div',{class:'bot-plot'},row(name,last),canvas,exposure),
-    controls,settings,note,saveWarning,results,journal,detail,other);
+    controls,settings,note,saveWarning);
+  const node=el('section',{class:'bot-view'},stage,
+    el('div',{class:'bot-reports'},results,journal,detail,other));
   let live=false,running=false,dead=false,tapes,sim,index,library,bundled,ids=[],timer,renderKey='',logKey,waitingUntil=0,error='';
   const empty=botAccount();
   let request,download,shownLog,partial=[],trackKey,comparisonRun=0;
