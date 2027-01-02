@@ -1,7 +1,7 @@
 // Keeps the app itself on the device so it opens with no connection. Prices are not handled here: see js/store.js.
 // VERSION is a fingerprint of the files below. Run "node tools/stamp.mjs" after changing any of them,
 // or installed copies will stay on the old version.
-const VERSION = 'dfb0347bbc9f';
+const VERSION = 'fa68089b8523';
 const FILES = [
   'js/offer-file.js', 'js/report-layout.js', 'js/trading-report.js', 'js/trading-pdf.js', 'js/trading-export.js', 'js/tax-lots.js', 'js/tax-hub.js', 'js/portfolio-report.js', 'js/pdf.js', 'js/portfolio-pdf.js',
   'index.html', 'manifest.webmanifest', 'css/app.css', 'fonts/dm-sans.woff2', 'fonts/manrope.woff2', 'js/pulse.js',
@@ -71,7 +71,7 @@ const DIGESTS = {
   "js/market.js": "mK0TWVesh0vNfu5fG2233o/bOqtKkene/1BTi1aV4Vs=",
   "js/daily.js": "kZw+etGicPOBQkf+J45tTrBICqb7zJNTF5QQHMCntBM=",
   "js/core.js": "FmrrI41pBtxkZOOOAe2zHVwoCxNM8QycH97VGPodMyI=",
-  "js/dom.js": "G06FnkfNP/NWm5xI1yIKvUVDPDyPh732T1SnnyTGYW4=",
+  "js/dom.js": "yVTeftjv+T+7B7vLUZeV8sNBDIl6bhxkTe2W5fyxFhA=",
   "js/sheet.js": "ELqa56F7MzSBI1jSgenwXJl07YVcYlWCjdfGTprKBOA=",
   "js/stock.js": "sSX2335gh/AbtFjS04LT9uYeWzSm5/q+7zU3WXyRA7Q=",
   "js/research.js": "yQ0MgcX6De7Y5816epJME6HvK8vFK3zlXaOnglN87ec=",

@@ -32,8 +32,9 @@ export function onFirstOpen(details, populate) {
 export function unlockForm({title,label,check,success,error,unsupported,extra}){
   const password=el('input',{type:'password',required:true,autocomplete:'current-password',
     enterkeyhint:'go',autocapitalize:'off',spellcheck:'false',disabled:!!unsupported});
-  const hint='Paste to unlock, or type your password and press Return.';
+  const hint='Paste to unlock automatically. If you type, press Return.';
   const status=el('p',{role:'status',class:'fine'},unsupported||hint);
+  let previousLength=0, pasteTimer=null;
   const form=el('form',{class:'stack pad',onsubmit:event=>{
     event.preventDefault();
     attempt();
@@ -43,6 +44,7 @@ export function unlockForm({title,label,check,success,error,unsupported,extra}){
     password.readOnly=true;
     const secret=password.value;
     password.value='';
+    previousLength=0;
     status.textContent='Unlocking…';
     let result;
     try{result=await check(secret);}catch{result=false;}
@@ -52,18 +54,35 @@ export function unlockForm({title,label,check,success,error,unsupported,extra}){
     status.textContent=document.hidden?hint:error;
     if(!document.hidden) password.focus();
   }
-  // Some keyboards dispatch a generic input event after paste. The paste
-  // event precedes the edit, so wait for input to see the complete value.
-  let pasting=false;
+  // Native paste precedes the edit. Prefer input, but check after the
+  // default action too in case the browser only updates the field.
   password.addEventListener('paste',()=>{
-    pasting=true;
-    setTimeout(()=>{pasting=false;},0);
+    clearTimeout(pasteTimer);
+    pasteTimer=setTimeout(()=>{
+      pasteTimer=null;
+      if(password.value.length!==previousLength) attempt();
+    },0);
   });
-  password.addEventListener('input',event=>{
-    const pasted=pasting||event.inputType==='insertFromPaste';
-    pasting=false;
-    if(pasted&&!event.isComposing) attempt();
-    else if(!password.readOnly) status.textContent=hint;
-  });
+  // Keyboard clipboard suggestions may arrive as insertText or just a
+  // change. Both locks require at least 12 characters. Track lengths only,
+  // so a normal keystroke never submits when typing a longer password.
+  function edited(event){
+    const pasted=pasteTimer!==null||event.inputType?.startsWith('insertFromPaste');
+    clearTimeout(pasteTimer);
+    pasteTimer=null;
+    if(password.readOnly||event.isComposing) return;
+    const length=password.value.length;
+    const filled=length>=12&&(length-previousLength>=12||event.data?.length>=12||
+      event.inputType==='insertReplacementText');
+    previousLength=length;
+    // Don't treat the browser restoring saved credentials on page load as a paste.
+    const passive=filled&&navigator.userActivation?.isActive===false&&
+      CSS.supports('selector(:autofill)')&&password.matches(':autofill');
+    if(pasted||(filled&&!passive)) attempt();
+    else status.textContent=hint;
+  }
+  password.addEventListener('input',edited);
+  password.addEventListener('change',edited);
+  password.addEventListener('compositionend',edited);
   return form;
 }

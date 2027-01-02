@@ -319,6 +319,34 @@ try {
   assert.equal(await password.inputValue(),'');
   await paste(password,secret,true);
   await cover.waitFor({state:'hidden'});
+  // A keyboard clipboard suggestion can insert the entire password as
+  // ordinary text, with no paste event or insertFromPaste input type.
+  await page.evaluate(()=>window.dispatchEvent(new Event('pagehide')));
+  await password.focus();
+  await page.keyboard.insertText(secret);
+  await cover.waitFor({state:'hidden'});
+  // Some browsers update the field after paste without another event.
+  await page.evaluate(()=>window.dispatchEvent(new Event('pagehide')));
+  await password.evaluate((input,value)=>{
+    input.dispatchEvent(new Event('paste',{bubbles:true}));
+    input.value=value;
+  },secret);
+  await cover.waitFor({state:'hidden'});
+  // A change-only fill must also work after a failed attempt. Typing the
+  // same password one character at a time should still wait for Return.
+  await page.evaluate(()=>window.dispatchEvent(new Event('pagehide')));
+  await password.fill('incorrect password');
+  await cover.getByText('Incorrect password. Try again.').waitFor();
+  await password.evaluate((input,value)=>{
+    input.value=value;
+    input.dispatchEvent(new Event('change',{bubbles:true}));
+  },secret);
+  await cover.waitFor({state:'hidden'});
+  await page.evaluate(()=>window.dispatchEvent(new Event('pagehide')));
+  await password.pressSequentially(secret);
+  assert.equal(await password.inputValue(),secret);
+  await password.press('Enter');
+  await cover.waitFor({state:'hidden'});
   await click('Settings',page);
   if (!await page.getByLabel('Current screen password').isVisible()) await page.locator('#set-lock summary').click();
   await page.getByLabel('Current screen password').fill(secret);
@@ -378,13 +406,19 @@ try {
     await page.waitForFunction(()=>document.querySelector('#vault-status')?.hidden);
     assert.equal(await page.evaluate(()=>JSON.stringify(localStorage).includes('PRIVTEST')),false);
     await page.reload();
-    await unlock(secret);
+    await cover.getByLabel('Portfolio password').fill(secret);
     await page.locator('#privacy-cover').waitFor({state:'hidden'});
     await click('Watchlist',page);
     await view.getByText('PRIVTEST',{exact:true}).waitFor();
     await page.evaluate(()=>window.dispatchEvent(new Event('pagehide')));
-    await cover.getByLabel('Portfolio password').fill(secret);
-    await cover.getByLabel('Portfolio password').press('Enter');
+    await cover.getByLabel('Portfolio password').focus();
+    await page.keyboard.insertText(secret);
+    await cover.waitFor({state:'hidden'});
+    await page.evaluate(()=>window.dispatchEvent(new Event('pagehide')));
+    const resumePassword=cover.getByLabel('Portfolio password');
+    await resumePassword.pressSequentially(secret);
+    assert.equal(await resumePassword.inputValue(),secret);
+    await resumePassword.press('Enter');
     await cover.waitFor({state:'hidden'});
   }
   assert.deepEqual(errors,[]);
