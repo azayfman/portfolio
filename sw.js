@@ -1,7 +1,7 @@
 // Keeps the app itself on the device so it opens with no connection. Prices are not handled here: see js/store.js.
 // VERSION is a fingerprint of the files below. Run "node tools/stamp.mjs" after changing any of them,
 // or installed copies will stay on the old version.
-const VERSION = 'fa68089b8523';
+const VERSION = 'a6a744e06f27';
 const FILES = [
   'js/offer-file.js', 'js/report-layout.js', 'js/trading-report.js', 'js/trading-pdf.js', 'js/trading-export.js', 'js/tax-lots.js', 'js/tax-hub.js', 'js/portfolio-report.js', 'js/pdf.js', 'js/portfolio-pdf.js',
   'index.html', 'manifest.webmanifest', 'css/app.css', 'fonts/dm-sans.woff2', 'fonts/manrope.woff2', 'js/pulse.js',
@@ -27,9 +27,9 @@ const DIGESTS = {
   "js/portfolio-report.js": "Yv8SLrlc658lKYpCoQRakgbdXLQBX5gu2S09q+5/uBk=",
   "js/pdf.js": "iMqATYUsB+iwkh8ECzD8fPX97RSwOiGA3wsrfMXDXS4=",
   "js/portfolio-pdf.js": "/K5fg0l+VFd15fW5KeKrFuxDbaSd2F3uboDN2eEA7Kc=",
-  "index.html": "wSIKtgQmzG4y0/W8okU6KOA+55S8E/QLUqA26T8JD44=",
+  "index.html": "Y7qUbSb56Eehz7KgCNgP+kNpIsHYs4XbK++jxTNeiH0=",
   "manifest.webmanifest": "LCR7nZxoRM3VxCUl8rMGURtueoYbGYa42TRiP0Hgy/c=",
-  "css/app.css": "GTVMpKLTFvnjGiCVS6yYwhD9oNdBoxPObA7GCNfgHKc=",
+  "css/app.css": "/WfOzVgSNkT9Ilg4t6/xF5g9VhrCrWTYY1P6lC3PKaU=",
   "fonts/dm-sans.woff2": "G7a2O27QwZxkCVV9bJJrbzkfixeg0fzyboY11pQz+HY=",
   "fonts/manrope.woff2": "jw1Id76sgsb/nrw+pxkuXnEa7H3W3ONvuC8UYVRMSkY=",
   "js/pulse.js": "ZlVzz5KbZ2f+zijgu4drE9+1Q6vuPDENzirjRGl2OdY=",
@@ -45,7 +45,7 @@ const DIGESTS = {
   "js/lock.js": "+feYk3ZMBtq87zKgRprWa6XQIj74su2tNxcySoLnMY4=",
   "js/background.js": "MFd1R7DYzLv3sJlYXoFfb8uYUdyks9DxPrHfh6r0ec8=",
   "js/logos.js": "to0mlnHsxq8GzknJjsVXupOPLOBKxwr407XcPTyMY8w=",
-  "js/app.js": "uOTlstfllDZh8M/zAjiEvqcpVb0NmTe7ha/VAlSBe0Q=",
+  "js/app.js": "edFpcPlIuykbitV9TBr5XeUXM33O5qB9BBCILwzacFA=",
   "js/theme.js": "dzKlV6cWSFr0KhMSWWlPn1NhmmsnN2i56o8KRvaUm0c=",
   "js/store.js": "F3oIHU53hTjESQBfDVDJe0mAZg+TMDlTmBKsieg/FjQ=",
   "js/providers.js": "4LN8QHzgnyLolM88dVZ2eW4MGuGWallyvGFZm1ySbBM=",
@@ -72,8 +72,8 @@ const DIGESTS = {
   "js/daily.js": "kZw+etGicPOBQkf+J45tTrBICqb7zJNTF5QQHMCntBM=",
   "js/core.js": "FmrrI41pBtxkZOOOAe2zHVwoCxNM8QycH97VGPodMyI=",
   "js/dom.js": "yVTeftjv+T+7B7vLUZeV8sNBDIl6bhxkTe2W5fyxFhA=",
-  "js/sheet.js": "ELqa56F7MzSBI1jSgenwXJl07YVcYlWCjdfGTprKBOA=",
-  "js/stock.js": "sSX2335gh/AbtFjS04LT9uYeWzSm5/q+7zU3WXyRA7Q=",
+  "js/sheet.js": "qcbzO0tT0m1TGhZbIsgSMVg7EE5/3OI+iFZaBSbbGXk=",
+  "js/stock.js": "i0uVRuMGiyFyA8amx3FGWdb3dU2cvh7AEtZZwV1SMxU=",
   "js/research.js": "yQ0MgcX6De7Y5816epJME6HvK8vFK3zlXaOnglN87ec=",
   "js/research-panel.js": "3L64/ja73Svgp1tbIG+tyxDL1iN8pPr/dwufm7BzeVA=",
   "js/trades.js": "y8eYB5iJVvOapliNolvrxoOYuBBbIac6qLSsZCcu1Fo=",
@@ -92,8 +92,8 @@ const DIGESTS = {
   "js/screen-results.js": "uy6ndlDVFhzIKigy4hN/M0cZey+/7QowRE+MfyfA0DU=",
   "js/screener.js": "FhisERhPAgwmxGmGeKVpDYq7WXTHuVl9LaxeBTO1caY=",
   "js/activity.js": "jkMOOShXLTWDK6klu2i3Wk3uMmZrU840L7rlmJZLS+o=",
-  "js/portfolio.js": "yOtxpLQae5VJXqddaW2qbbl8kJC6rbRwYCPaAAfmKqc=",
-  "js/watchlist.js": "08+HVGUozjasq/oUr2VGoMCNHCad0SJprAadE2AYcPM=",
+  "js/portfolio.js": "hBGsiGHM+L/RPF/2XLek25XwI2pT8n7HHHkBfdfGhbo=",
+  "js/watchlist.js": "P4zikf5oT48drGg2NbTiYaR37TXtIRSp+HcU20d7ORM=",
   "js/forecast.js": "qjacyNrfdqms6X1o+38OB6VT0Oox2GIEJqe45VSsDZM=",
   "js/stories.js": "Eq/VNNRubLd570sxUekoOneOx5vCN5eE/zybbh8PytQ=",
   "js/settings.js": "sHoavykJulMGMZCLRKpgk3e9uyzuT+lns3B3OjEkGcY=",

@@ -73,7 +73,12 @@ function practiceView(){
 }
 
 const wide = matchMedia('(min-width: 1000px)');
-wide.addEventListener('change', () => app.render());
+function renderPulse(){
+  if (wide.matches && tab !== 'trade') place($('pulse'), pulse(tab));
+  else if ($('pulse').childNodes.length) $('pulse').replaceChildren();
+}
+// Resizing the window must leave forms, chart selections and focus intact.
+wide.addEventListener('change', renderPulse);
 const TITLES = {portfolio: 'Portfolio', watchlist: 'Watchlist', screener: 'Screener', trade: 'Trade', outlook: 'Outlook', news: 'News', settings: 'Settings'};
 const VIEWS = {portfolio: portfolioView, watchlist: watchlistView, screener: ()=>modules.screener.screenerView(), trade: practiceView, outlook: ()=>modules.outlook.outlookView(), news: newsView, settings: ()=>modules.settings.settingsView()};
 const bar = $('tabs').firstElementChild, tabButton = name => bar.querySelector(`[data-tab=${name}]`), places = new Map(); // how far down each screen was
@@ -83,6 +88,17 @@ if (/^#screener/i.test(location.hash) && (await load('screener'))?.readScanLink(
 if (['#premarket','#artificial'].includes(location.hash)) tab='trade';
 if (store.damaged) tab='settings';
 if (imports[tab]&&!await load(tab)) tab='watchlist';
+
+const finder=$('find-symbol');
+finder.onclick=()=>openPanel('stock','findSymbol');
+document.addEventListener('keydown',event=>{
+  if(event.key!=='/'||event.defaultPrevented||event.repeat||event.isComposing||
+     event.ctrlKey||event.altKey||event.metaKey||!finder.getClientRects().length||
+     event.target.closest?.('input,textarea,select,[contenteditable]')||
+     document.querySelector('dialog[open],.viewer.expanded,.pc-expanded')) return;
+  event.preventDefault();
+  finder.click();
+});
 
 // ---- progress and updates ----
 let updating = null, updated = false; // how much of a new version has arrived, and whether one is waiting to be used
@@ -107,8 +123,7 @@ app.render = function render() {
   if ($('status').dataset.tone!==status.tone) $('status').dataset.tone = status.tone;
   if ($('status-text').textContent !== status.text) $('status-text').textContent = status.text;
   checkTargets();
-  if (wide.matches && tab !== 'trade') place($('pulse'), pulse(tab));
-  else if ($('pulse').childNodes.length) $('pulse').replaceChildren();
+  renderPulse();
   if (tab !== 'screener') refreshSheet();
   // Settings holds a text box, so a price arriving must not redraw it.
   if ((tab === 'settings'||tab === 'trade') && drawn === tab) return;
@@ -171,7 +186,7 @@ function refresh() {
   return modules.screener.refreshScan(true);
 }
 $('status').addEventListener('click', refresh);
-$('tabs').addEventListener('click', e => { const b = e.target.closest('button'); if (b) app.go(b.dataset.tab); });
+$('tabs').addEventListener('click', e => { const b = e.target.closest('button[data-tab]'); if (b) app.go(b.dataset.tab); });
 // The header only takes on an edge once something is under it.
 addEventListener('scroll', () => $('bar').toggleAttribute('data-over', scrollY > 6), {passive: true});
 pullToRefresh($('pull'), refresh);

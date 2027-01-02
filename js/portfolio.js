@@ -46,7 +46,14 @@ export function row(item, held = null) {
   return el('li', {'data-id': item.id}, el('button', {type: 'button', class: held ? 'row position' : 'row quote', onclick: () => app.openItem(item.id)},
     logo(item.id),
     el('span', {class: 'who'}, el('b', {}, item.symbol, item.pinned && !held ? el('i', {class: 'pin', role: 'img', 'aria-label': 'Pinned'}, icon(ICONS.pin)) : null), el('small', {}, note ?? under)),
-    points ? sparkline(inRange(points, '1M')) : null,
+    points ? sparkline(inRange(points, '1M')) : held ? null : el('span',{class:'month-gap'},'–'),
+    held ? [
+      el('span',{class:'position-extra'},el('small',{},'Average cost'),Number.isFinite(item.cost)?own(price(item.cost)):'–'),
+      el('span',{class:'position-extra'},el('small',{},'Price'),quote?price(quote.price):'–')
+    ] : [
+      el('span',{class:'quote-time'},quote?.at?when(quote.at):'–'),
+      el('span',{class:'quote-change '+tone(move)},move===null?'–':change(quote.price-quote.prev,quote.price<1))
+    ],
     el('span', {class: 'figures'},
       quote && (!held || p) ? glow(el('b', {}, held ? own(money(p.value)) : price(quote.price)), item.id, quote.price) : el('b', {}, '\u2013'),
       said && el('small', {class: amount === null || amount === undefined ? 'flat' : tone(amount)}, said))));

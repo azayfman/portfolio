@@ -24,6 +24,15 @@ export function openSheet(title, content, {redraw = null, step = null, side = 0,
   $('sheet-title').focus({preventScroll: true}); // otherwise the browser picks the close button and outlines it
 }
 sheet.addEventListener('input', () => sheet.querySelector('.error')?.replaceChildren());
+// Leave the arrows to charts, form controls and menus when they have focus.
+sheet.addEventListener('keydown',event=>{
+  if(!sheet.step||event.defaultPrevented||event.isComposing||event.repeat||
+     event.ctrlKey||event.altKey||event.shiftKey||event.metaKey||
+     !event.target.closest('.sheet-top')||sheet.querySelector('.expanded')) return;
+  if(event.key!=='ArrowLeft'&&event.key!=='ArrowRight') return;
+  event.preventDefault();
+  sheet.step(event.key==='ArrowLeft'?-1:1);
+});
 sheet.addEventListener('close', () => {
   // Native close events are queued. A new sheet may already occupy the dialog.
   if (sheet.open) return;

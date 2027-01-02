@@ -437,6 +437,42 @@ function refreshAlternate(item) {
   return el('div',{},request,status);
 }
 
+// Search the current portfolio locally. Only Add searches the providers.
+export function findSymbol(){
+  const input=el('input',{type:'search',placeholder:'Ticker or company name','aria-label':'Search your symbols',
+    autocomplete:'off',spellcheck:'false',autocapitalize:'off',oninput:filter});
+  const list=el('ul',{class:'list'}),empty=el('p',{class:'fine',role:'status'});
+  const panel=el('div',{class:'symbol-finder stack'},input,empty,list,
+    button('Add a symbol',()=>openAdd(),'secondary wide'));
+  function filter(){
+    const text=input.value.trim().toLowerCase();
+    const matches=store.state.items.filter(item=>item.symbol.toLowerCase().includes(text)||
+      store.nameOf(item)?.toLowerCase().includes(text));
+    if(text) matches.sort((a,b)=>Number(b.symbol.toLowerCase()===text)-Number(a.symbol.toLowerCase()===text));
+    empty.textContent=matches.length?'':text?'No matches on your list.':'No saved symbols yet.';
+    list.replaceChildren(...matches.map(item=>el('li',{},button([
+      el('span',{class:'who'},el('b',{},item.symbol),el('small',{},store.nameOf(item)||
+        (item.type==='crypto'?'Crypto':'Stock or ETF'))),
+      el('small',{class:'fine'},item.group||'')
+    ],()=>{if(store.find(item.id)) openItem(item.id);else filter();},'row'))));
+  }
+  panel.addEventListener('keydown',event=>{
+    if(event.isComposing||event.ctrlKey||event.metaKey||event.altKey) return;
+    if(event.target===input&&event.key==='Enter'){
+      event.preventDefault();
+      list.querySelector('button')?.click();
+    }else if(event.key==='ArrowDown'||event.key==='ArrowUp'){
+      const rows=[input,...panel.querySelectorAll('button')];
+      const at=rows.indexOf(event.target);
+      event.preventDefault();
+      rows[(at+(event.key==='ArrowDown'?1:-1)+rows.length)%rows.length].focus();
+    }
+  });
+  filter();
+  openSheet('Find a symbol',panel);
+  input.focus({preventScroll:true});
+}
+
 export function openItem(id, side = 0, back = null) {
   drawCharts();
   const compare = {ids: []}; // comparisons belong to this opening of this stock
@@ -500,7 +536,10 @@ export function openItem(id, side = 0, back = null) {
   draw();
   const order = app.order.includes(id) ? app.order.filter(i => store.find(i)) : store.state.items.map(i => i.id), at = order.indexOf(id);
   const step = order.length > 1 ? by => openItem(order[(at + by + order.length) % order.length], by, back) : null;
-  openSheet(first.symbol, [back ? button('Back to activity', back, 'quiet') : null, store.nameOf(first) ? el('p', {class: 'fine'}, store.nameOf(first)) : null, top, chart, strategyButton(first,()=>openItem(id,0,back)), undoArea, mine, numbers, refreshAlternate(first),
+  const overview=el('div',{class:'symbol-overview'},back ? button('Back to activity', back, 'quiet') : null,
+    store.nameOf(first) ? el('p', {class: 'fine'}, store.nameOf(first)) : null,
+    top, chart, strategyButton(first,()=>openItem(id,0,back)));
+  const details=el('div',{class:'symbol-details'},undoArea, mine, numbers, refreshAlternate(first),
     f?.about ? el('details', {class: 'about'}, el('summary', {}, `About ${store.nameOf(first) ?? first.symbol}`), el('p', {}, f.about)) : null,
     view,
     about,
@@ -511,7 +550,8 @@ export function openItem(id, side = 0, back = null) {
       closeSheet();
       app.render();
       toast(`${first.symbol} removed`, 'Undo', () => { undo(); app.render(); });
-    }}, `Remove ${first.symbol}`)], {redraw: draw, step, side, itemId: id});
+    }}, `Remove ${first.symbol}`));
+  openSheet(first.symbol,[overview,details],{redraw: draw, step, side, itemId: id});
 }
 
 // ---- adding ----

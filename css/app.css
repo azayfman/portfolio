@@ -487,23 +487,89 @@ input::-webkit-date-and-time-value { text-align: left; }
   .quiet:hover, .keep:hover, #tabs button:hover { color: var(--ink); }
   #add:hover, .primary:hover { filter: brightness(.94); }
 }
-@media (min-width: 1000px) {
-  :root { --workspace: 1140px; --gutter: 26px; --nav-height: 76px; }
-  body { padding-top: var(--nav-height); }
-  .workspace { display: grid; grid-template-columns: minmax(0, 1fr) minmax(298px, 31%); max-width: var(--workspace); margin: auto; column-gap: clamp(16px, 4vw, 64px); padding-right: var(--gutter); }
-  #tabs { inset: 0 0 auto; border: 0; border-bottom: 1px solid var(--line); height: var(--nav-height); padding: 0; z-index: 3; }
-  #tabs > div { max-width: var(--workspace); padding: 0 var(--gutter); align-items: center; gap: 1vw; height: 100%; }
-  #tabs > div::before { content: ''; display: block; width: 44px; height: 44px; background: url("../icons/icon-192.png") center / cover; border-radius: 13px; margin-right: auto; }
-  #tabs button { flex: 0 0 auto; height: 100%; display: flex; align-items: center; padding-inline: 12px; gap: 8px; font-size: .93rem; }
-  #tabs svg { width: 21px; height: 21px; }
-  #tab-thumb { inset: auto 8px 0; }
-  #bar, #view { max-width: none; }
-  #bar { top: var(--nav-height); padding-top: 28px; padding-bottom: 14px; }
-  #bar h1 { font-size: 2.35rem; }
-  #bar::before { inset-inline: 0; }
-  .plot { height: var(--height); }
-  #pulse { display: grid; gap: 22px; align-content: start; position: sticky; top: calc(var(--nav-height) + 34px); height: fit-content; max-height: calc(100dvh - var(--nav-height) - 48px); overflow-y: auto; scrollbar-width: thin; }
-  #pulse section { margin: 0; padding: 18px; border: 1px solid var(--line); border-radius: 18px; background: var(--surface); }
+#tabs #find-symbol, .position-extra, .quote-time, .quote-change, .month-gap { display:none; }
+.symbol-finder .row:focus-visible, .list .row:focus-visible { outline-offset:-3px; }
+.symbol-finder .row > small { max-width:42%; overflow-wrap:anywhere; }
+@media (min-width:800px) {
+  :root { --workspace:1440px; --gutter:clamp(22px, 2.5vw, 40px); --nav-height:66px; }
+  body { padding-top:var(--nav-height); }
+  html { scroll-padding-top:calc(var(--nav-height) + 82px); scroll-padding-bottom:16px; }
+  .workspace { max-width:var(--workspace); margin:auto; }
+  #tabs { inset:0 0 auto; border:0; border-bottom:1px solid var(--line); height:var(--nav-height); padding:0; z-index:3; }
+  #tabs > div { max-width:var(--workspace); padding:0 var(--gutter); align-items:center; gap:clamp(2px,.8vw,14px); height:100%; }
+  #tabs > div::before { content:''; flex:none; width:38px; height:38px; background:url("../icons/icon-192.png") center / cover; border-radius:11px; }
+  #tabs button { flex:0 0 auto; height:100%; display:flex; align-items:center; padding-inline:clamp(6px,.8vw,13px); gap:7px; font-size:min(.91rem,1.44vw); }
+  #tabs svg { width:20px; height:20px; }
+  #tabs #find-symbol { display:flex; margin-right:auto; min-height:38px; height:auto; background:var(--sunk); border-radius:24px; padding:0 14px; font-size:.83rem; }
+  #find-symbol svg { width:18px; height:18px; }
+  #find-symbol kbd { border:1px solid var(--edge); border-radius:5px; font:inherit; font-size:.73rem; padding:0 6px; margin-left:12px; background:var(--surface); }
+  #tab-thumb { inset:auto 8px 0; }
+  #bar, #view { max-width:none; }
+  #bar { top:var(--nav-height); padding-block:14px 10px; }
+  #bar:not(:has(.pt-toolbar)) { grid-template-columns:minmax(0,1fr) auto auto; gap:14px; }
+  #bar h1 { font-size:1.8rem; }
+  #add { grid-row:1; grid-column:3; width:39px; height:39px; min-height:39px; }
+  #status { grid-row:1; grid-column:2; justify-self:end; max-width:min(38vw,460px); }
+  #bar:has(#add[hidden]) #status { grid-column:2/-1; }
+  #status::after { inset:0; }
+  #note { bottom:24px; z-index:4; }
+  #vault-status { top:calc(var(--nav-height) + 68px); }
+  #view { padding-block:12px 44px; gap:16px; }
+  #view > *, .symbol-overview, .symbol-details { min-width:0; }
+  #view[data-screen=portfolio]:has(> .hero + .purchases) { grid-template-columns:minmax(0, 1fr) minmax(0,1.12fr); column-gap:24px; }
+  #view[data-screen=portfolio] > * { grid-column:1/-1; }
+  #view[data-screen=portfolio]:has(> .hero + .purchases) > :is(.hero,.purchases) { grid-column:auto; align-self:center; }
+  .hero .line { flex-wrap:wrap; }
+  .hero .quiet { margin:0; }
+  .hero .sum { line-height:1.15; }
+  .hero .sum:has(.extended) .balance { font-size:1.8rem; }
+  .portfolio-plot { margin-top:4px; }
+  .portfolio-plot .chart, .symbol-overview .chart { --height:clamp(215px,31vh,410px); }
+  .positions .position .figures { min-width:min(32%,12rem); max-width:35%; overflow-wrap:anywhere; }
+  .position-extra, .quote-time, .quote-change, .month-gap { display:block; text-align:right; overflow-wrap:anywhere; font-variant-numeric:tabular-nums; }
+  .position-extra { width:17%; font-size:.9rem; font-weight:600; }
+  .position-extra small { color:var(--soft); font-weight:400; }
+  .quote-time { color:var(--soft); width:17%; }
+  .quote-change { width:16%; }
+  .quote .quote-time { font-size:.8rem; }
+  .quote .quote-change { font-size:.9rem; font-weight:600; }
+  .month-gap { width:112px; text-align:center; color:var(--soft); }
+  .watch-prices .figures { max-width:24%; overflow-wrap:anywhere; }
+  .watch-prices .row { padding-block:9px; }
+  .chips:not([aria-label="Chart range"]) { flex-wrap:wrap; }
+  .chips button:focus-visible, .list button:focus-visible { outline-offset:-3px; }
+  .chips button:hover:not([aria-pressed=true]), .pt-chip:hover:not([aria-pressed=true]), .step:hover, .plot-tools button:hover:not(:disabled) { color:var(--accent); }
+  #sheet { max-width:min(92vw,680px); scroll-padding-top:70px; }
+  #sheet:has(.symbol-overview) { width:calc(100vw - 56px); max-width:1240px; }
+  #sheet:has(.tax-hub) { max-width:min(92vw,920px); }
+  .sheet-body { padding-block:8px; }
+  #privacy-cover form { width:min(100%,26rem); }
+}
+@media (min-width:800px) and (max-width:1079px) {
+  #tabs > div { gap:4px; }
+  #tabs #find-symbol { padding-inline:11px; margin-left:8px; }
+  #find-symbol :is(span,kbd) { display:none; }
+  #tabs button { font-size:.85rem; padding-inline:7px; }
+}
+@media (min-width:800px) and (max-width:939px) {
+  #tabs [data-tab] svg { display:none; }
+}
+@media (min-width:960px) {
+  #sheet:has(.symbol-overview) .sheet-body { display:grid; grid-template-columns:minmax(0,1fr) minmax(326px,35%); gap:26px; }
+  .symbol-details { border-left:1px solid var(--line); padding-left:24px; overflow-wrap:anywhere; }
+  .symbol-details > div:nth-child(2) > .part:first-child { margin-top:0; }
+  .symbol-overview { align-self:start; }
+  .symbol-overview > .secondary { margin-top:14px; }
+}
+@media (min-width:960px) and (min-height:850px) {
+  .symbol-overview:not(:has(.expanded)) { position:sticky; top:76px; }
+}
+@media (min-width:1000px) {
+  .workspace { display:grid; grid-template-columns:minmax(0,1fr) clamp(298px,27%,382px); padding-right:var(--gutter); }
+  .workspace:has(#pulse:empty):not(:has([data-screen=trade])) { display:block; padding-right:0; max-width:1120px; }
+  #pulse:empty { display:none; }
+  #pulse { display:grid; gap:16px; align-content:start; position:sticky; top:calc(var(--nav-height) + 22px); height:fit-content; max-height:calc(100dvh - var(--nav-height) - 44px); overflow-y:auto; scrollbar-width:thin; min-width:0; }
+  #pulse section { min-width:0; margin:0; padding:18px; border:1px solid var(--line); border-radius:18px; background:var(--surface); overflow-wrap:anywhere; }
   #pulse h2 { font-size: 1.04rem; }
   #pulse small { color: var(--soft); font-size: .74rem; }
   #pulse .story b, .mover { font-size: .85rem; }
@@ -516,9 +582,6 @@ input::-webkit-date-and-time-value { text-align: left; }
   .mover b:first-child { text-align: left; }
   .mover + .mover { border-top: 1px solid var(--line); }
   .mover:first-of-type { margin-top: 8px; }
-  #sheet { max-width: 680px; }
-  .sheet-body { padding-block: 8px; }
-  .setting, .plot { scroll-margin-top: 208px; }
 }
 
 /* Chart style, zoom and navigation */
@@ -708,11 +771,8 @@ fieldset.stack select { min-width:0; max-width:100%; }
 .pattern-controls select[hidden] + select { grid-column:1/-1; }
 
 /* Preserve all seven navigation targets at phone widths. */
-@media (max-width:999px) {
+@media (max-width:799px) {
   #tabs button { font-size:min(.69rem,2.62vw,14px) }
-}
-@media (min-width:1000px) and (max-width:1110px) {
-  #tabs button { padding-inline:7px }
 }
 
 /* Tax hub */
